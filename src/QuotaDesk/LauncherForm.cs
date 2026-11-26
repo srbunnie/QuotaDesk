@@ -26,6 +26,8 @@ internal sealed class LauncherForm : Form
     private int _dragRow = -1;
 
     public event Action? OpenPanelRequested;
+    public event Action? ProvidersRequested;
+    public event Action? SettingsRequested;
     public event Action? ConnectOpenRouterRequested;
     public event Action? ConnectMagnificRequested;
     public event Action? RestartRequested;
@@ -72,6 +74,15 @@ internal sealed class LauncherForm : Form
         minimize.Size = new Size(92, 34);
         minimize.Location = new Point(438, 20);
         minimize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var settingsButton = Button("", Color.FromArgb(34, 42, 64), () => SettingsRequested?.Invoke(), "settings");
+        settingsButton.AutoSize = false;
+        settingsButton.MinimumSize = Size.Empty;
+        settingsButton.Size = new Size(42, 34);
+        settingsButton.Location = new Point(388, 20);
+        settingsButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        settingsButton.AccessibleName = L.T("Configurações", "Settings");
+        settingsButton.AccessibleDescription = L.T("Abre o menu principal de configurações.", "Opens the main settings menu.");
+        _toolTips.SetToolTip(settingsButton, L.T("Configurações principais", "Main settings"));
         var shutdown = Button("", Color.FromArgb(94, 32, 50), () => ExitRequested?.Invoke());
         shutdown.AutoSize = false;
         shutdown.MinimumSize = Size.Empty;
@@ -84,7 +95,7 @@ internal sealed class LauncherForm : Form
         shutdown.AccessibleName = L.T("Desligar o QuotaDesk", "Quit QuotaDesk");
         shutdown.AccessibleDescription = L.T("Encerra o programa e fecha a bandeja do sistema.", "Closes the program and removes it from the system tray.");
         _toolTips.SetToolTip(shutdown, L.T("Desligar o QuotaDesk", "Quit QuotaDesk"));
-        Controls.AddRange([minimize, shutdown]);
+        Controls.AddRange([settingsButton, minimize, shutdown]);
 
         var actions = new FlowLayoutPanel
         {
@@ -92,6 +103,7 @@ internal sealed class LauncherForm : Form
             BackColor = Color.Transparent, FlowDirection = FlowDirection.LeftToRight
         };
         actions.Controls.Add(Button(L.T("Abrir painel", "Open panel"), Theme.Blue, () => OpenPanelRequested?.Invoke()));
+        actions.Controls.Add(Button(L.T("Provedores", "Providers"), Color.FromArgb(36, 46, 66), () => ProvidersRequested?.Invoke()));
         // Short labels keep the startup checkbox on the row; the tooltip spells out the login.
         var connectOpenRouter = Button("+ OpenRouter", Color.FromArgb(47, 43, 76), () => ConnectOpenRouterRequested?.Invoke());
         var connectMagnific = Button("+ Magnific", Color.FromArgb(48, 18, 74), () => ConnectMagnificRequested?.Invoke());

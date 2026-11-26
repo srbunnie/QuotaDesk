@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="QuotaDeskAutostartCleanup" Guid="*">
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\QuotaDesk\Open Source Dev\Installer"
+          Name="AutostartCleanupMarker"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature
+      Id="QuotaDeskAutostartCleanupFeature"
+      Title="QuotaDesk startup cleanup"
+      Level="1"
+      Display="hidden"
+      Absent="disallow">
+      <ComponentRef Id="QuotaDeskAutostartCleanup" />
+    </Feature>
+    <CustomAction
+      Id="UnregisterQuotaDeskAutostart"
+      FileKey="Path"
+      ExeCommand="--unregister-autostart=&quot;[ProductName]&quot;"
+      Execute="deferred"
+      Impersonate="yes"
+      Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="UnregisterQuotaDeskAutostart" Before="RemoveFiles">
+        REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE
+      </Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

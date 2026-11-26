@@ -19,6 +19,11 @@ internal sealed class MonitorContext : ApplicationContext
     private readonly ToolStripMenuItem _notifyItem;
     private readonly RenewalWatcher _renewals = new();
     private readonly AppSettings _settings = AppSettings.Load();
+    private readonly UsageStore _usageStore = new();
+    private readonly UsageConnectionStore _usageConnections = new();
+    private readonly UsageCredentialStore _usageCredentials = new();
+    private readonly List<IUsageSource> _usageSources = [];
+    private string? _usageStorageError;
     private readonly SkyService _sky;
     private readonly ToolStripMenuItem _weatherItem;
     private readonly ToolStripMenuItem _cityItem;
@@ -34,6 +39,9 @@ internal sealed class MonitorContext : ApplicationContext
 
     public MonitorContext(EventWaitHandle? showSignal = null, EventWaitHandle? launcherSignal = null, bool openNow = false, bool launcherNow = false, bool voxel = false)
     {
+        try { _usageStore.InitializeAsync().GetAwaiter().GetResult(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Data.Common.DbException or InvalidDataException)
+        { _usageStorageError = ex.Message; }
         if (voxel) { _settings.Compact = false; _settings.Save(); }
         _form = new MonitorForm();
         _form.FormClosing += (_, e) =>
@@ -50,6 +58,7 @@ internal sealed class MonitorContext : ApplicationContext
             UpdateForeground();
         };
         _form.RefreshRequested += () => _ = RefreshAllAsync(true);
+        _form.UsageProvidersRequested += ShowUsageProviders;
         _form.RefreshProviderRequested += id => _ = RefreshProviderAsync(id);
         _form.ConnectProviderRequested += id =>
         {
@@ -593,6 +602,8 @@ internal sealed class MonitorContext : ApplicationContext
         {
             _launcher = new LauncherForm(_settings, Collect(_sources));
             _launcher.OpenPanelRequested += () => { _launcher.Hide(); Open(); };
+            _launcher.ProvidersRequested += ShowUsageProviders;
+            _launcher.SettingsRequested += () => { _launcher.Hide(); Open(); _form.OpenMainSettings(); };
             if (_sources.OfType<OpenRouterAgent>().SingleOrDefault() is { } openRouter)
                 _launcher.ConnectOpenRouterRequested += () => _ = openRouter.ConnectAsync();
             if (_sources.OfType<MagnificAgent>().SingleOrDefault() is { } magnific)
@@ -611,6 +622,81 @@ internal sealed class MonitorContext : ApplicationContext
         if (_launcher.WindowState == FormWindowState.Minimized) _launcher.WindowState = FormWindowState.Normal;
         _launcher.BringToFront();
         _launcher.Activate();
+    }
+
+    private IUsageSource CreateUsageSource(UsageConnection connection)
+    {
+        if (connection.ProviderId == "claude" && connection.OptionId == "subscription")
+            return new ClaudeSubscriptionUsageSource(connection);
+        if (connection.ProviderId == "claude" && connection.OptionId == "api")
+            return new AnthropicApiUsageSource(connection, _usageCredentials);
+        if (connection.ProviderId == "codex" && connection.OptionId == "subscription")
+            return new CodexSubscriptionUsageSource(connection);
+        var agent = _sources.FirstOrDefault(x => x.Id == connection.ProviderId);
+        return agent is null ? new UnavailableUsageSource(connection) : new ExistingAgentUsageSource(connection, agent);
+    }
+
+    private void ShowUsageProviders()
+    {
+        if (_exiting) return;
+        using var form = new UsageProvidersForm(UsageProviderCatalog.All, _usageConnections, CreateUsageSource, _usageCredentials, ConnectUsageProviderAsync);
+        form.ConnectionsChanged += () =>
+        {
+            foreach (var source in _usageSources) source.Dispose();
+            _usageSources.Clear();
+        };
+        form.ShowDialog(_launcher is { Visible: true } ? _launcher : _form);
+    }
+
+    private Task ConnectUsageProviderAsync(UsageConnection connection)
+    {
+        if (connection.ProviderId == "magnific" && _sources.OfType<MagnificAgent>().SingleOrDefault() is { } magnific)
+            return magnific.ConnectAsync();
+        if (connection.ProviderId == "openrouter" && _sources.OfType<OpenRouterAgent>().SingleOrDefault() is { } openRouter)
+            return openRouter.ConnectAsync();
+        MessageBox.Show(L.T("Este tipo de conexão usa uma conta local já conectada; não há login separado.", "This connection uses the already connected local account; it has no separate login."),
+            L.T("Conexão local", "Local connection"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return Task.CompletedTask;
+    }
+
+    private async Task RefreshUsageDataAsync(CancellationToken cancellationToken)
+    {
+        if (_usageStorageError is not null) throw new InvalidOperationException("Local usage storage is unavailable.");
+        var errors = new List<string>();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var connection in _usageConnections.Load().Where(x => x.Enabled))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var source = CreateUsageSource(connection);
+            try
+            {
+                if (source.Capabilities.ReadsTokenUsage || source.Capabilities.ReadsActualCost)
+                {
+                    var records = await source.ReadUsageAsync(now.AddDays(-90), now, cancellationToken).ConfigureAwait(false);
+                    await _usageStore.UpsertUsageAsync(records, cancellationToken).ConfigureAwait(false);
+                }
+                if (source.Capabilities.ReadsLimits)
+                {
+                    var snapshot = await source.ReadLimitsAsync(cancellationToken).ConfigureAwait(false);
+                    await _usageStore.SaveLimitsAsync(snapshot with { CheckedAt = DateTimeOffset.UtcNow }, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                errors.Add(connection.DisplayName);
+                if (source.Capabilities.ReadsLimits)
+                {
+                    var range = new UsageQuery(DateTimeOffset.UtcNow.AddDays(-365), DateTimeOffset.UtcNow.AddMinutes(1), UsageResolution.Day, ConnectionId: connection.Id);
+                    var previous = await _usageStore.QueryLimitsAsync(range, CancellationToken.None).ConfigureAwait(false);
+                    var snapshot = previous.FirstOrDefault() ?? new UsageLimitSnapshot(connection.Id, connection.ProviderId,
+                        connection.AccountLabel ?? connection.DisplayName, [], DateTimeOffset.UtcNow);
+                    await _usageStore.SaveLimitsAsync(snapshot with { CheckedAt = DateTimeOffset.UtcNow, Stale = true,
+                        UnavailableReason = L.T("Atualização falhou; última leitura preservada.", "Refresh failed; last reading preserved.") }, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+        await _usageStore.PruneAsync(now.AddDays(-Math.Clamp(_settings.UsageRetentionDays, 30, 365)), cancellationToken).ConfigureAwait(false);
+        if (errors.Count > 0) throw new InvalidOperationException(L.T("Uma ou mais conexões não foram atualizadas.", "One or more connections could not be refreshed."));
     }
 
     private void Restart()
@@ -657,6 +743,8 @@ internal sealed class MonitorContext : ApplicationContext
         _serial.Dispose();
         _launcher?.Dispose();
         foreach (var source in _sources) source.Dispose();
+        foreach (var source in _usageSources) source.Dispose();
+        _usageSources.Clear();
         _sky.Dispose();
         _icon.Dispose();
         _trayIcon?.Dispose();

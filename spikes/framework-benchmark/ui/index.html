@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>QuotaDesk Framework Benchmark</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="benchmark.js"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="breadcrumbs"><b>Uso</b><span>/</span><span>Este computador</span><span>/</span><span>Todos os providers</span></div>
+      <div class="toolbar-actions">
+        <div class="segmented"><button>24 h</button><button>7 dias</button><button class="selected">30 dias</button><button>90 dias</button></div>
+        <div class="segmented"><button class="selected">Custo</button><button>Tokens</button><button>Limites</button></div>
+      </div>
+    </header>
+    <main>
+      <section class="overview">
+        <div class="summary">
+          <div class="total">US$ 1.462,75</div><div class="muted">260 sessões · estimativa local</div>
+          <div class="provider"><i class="dot claude"></i><span>Claude</span><small>116 sessões</small><b>US$ 1.236,98</b><small class="share">84,6% do custo · 4,59B tokens</small></div>
+          <div class="provider"><i class="dot codex"></i><span>Codex</span><small>127 sessões</small><b>US$ 225,11</b><small class="share">15,4% do custo · 3,24B tokens</small></div>
+          <div class="provider"><i class="dot gravity"></i><span>Antigravity</span><small>16 sessões</small><b>US$ 0,65</b><small class="share">&lt;0,1% do custo · 39,6M tokens</small></div>
+        </div>
+        <div class="chart-card"><h2>Custo por dia</h2><canvas id="costChart" width="600" height="230"></canvas></div>
+      </section>
+      <section class="totals">
+        <div><span>Tokens processados</span><b>7.88B</b></div><div><span>Entrada em cache</span><b>7.68B</b></div><div><span>Entrada sem cache</span><b>79.7M</b></div><div><span>Saída</span><b>26.2M</b></div><div><span>Economia com cache</span><b>US$ 14.316</b></div>
+      </section>
+      <section class="lower">
+        <article class="panel"><h2>Detalhamento por provider</h2><div class="table-head"><span>Provider / conexão</span><span>Modo</span><span>Custo</span><span>Tokens</span></div><div class="table-row"><span>Claude · Team</span><span>Assinatura</span><span>—</span><span>4,59B</span></div><div class="table-row"><span>Anthropic API</span><span>Tokens</span><span>US$ 1.236,98</span><span>4,59B</span></div><div class="table-row"><span>Codex</span><span>Assinatura</span><span>—</span><span>3,24B</span></div></article>
+        <article class="panel limits"><h2>Limites · conexões locais</h2><div class="limit"><div><b>Codex · Sessão</b><span>94% restante · reinicia em 2 h 9 min</span></div><div class="track"><i style="width:94%"></i></div></div><div class="limit"><div><b>Claude Team · Semanal</b><span>22% restante · reinicia em 5 d</span></div><div class="track"><i class="orange" style="width:22%"></i></div></div></article>
+      </section>
+      <section class="turing panel">
+        <div class="turing-heading"><div><h2>Monitor serial Turing 320×480</h2><p class="muted">Simulação local de composição RGB565 e diff de regiões; não abre a porta serial.</p></div><span id="mode" class="pill">Idle</span></div>
+        <canvas id="turingCanvas" width="320" height="480" aria-label="Prévia de frame Turing"></canvas>
+        <span id="frameStats" class="muted">Simulação desligada</span>
+      </section>
+    </main>
+  </body>
+</html>

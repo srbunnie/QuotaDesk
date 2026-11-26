@@ -1,0 +1,1823 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tauri::{
+    Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+};
+
+mod antigravity;
+mod claude;
+mod claude_hooks;
+mod codex;
+mod connections;
+mod figma;
+mod mcp;
+mod profile_storage;
+mod renewals;
+mod startup;
+mod turing;
+mod weather;
+
+#[cfg(all(windows, not(debug_assertions), feature = "windows-autostart"))]
+pub fn unregister_startup_for_uninstall(app_name: &str) -> Result<(), String> {
+    startup::unregister_for_uninstall(app_name)
+}
+
+const PROVIDER_ORDER: [&str; 6] = [
+    "codex",
+    "claude",
+    "magnific",
+    "antigravity",
+    "figma",
+    "openrouter",
+];
+const LEGACY_DEFAULT_PROVIDER_ORDER: [&str; 6] = [
+    "codex",
+    "claude",
+    "antigravity",
+    "magnific",
+    "figma",
+    "openrouter",
+];
+
+#[derive(Serialize)]
+struct LocalProfile {
+    profile: &'static str,
+}
+
+#[derive(Clone, Serialize)]
+struct ProviderStatus {
+    id: &'static str,
+    name: &'static str,
+    state: &'static str,
+    detail: String,
+    source: String,
+    updated_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ProviderStatuses {
+    providers: Vec<ProviderStatus>,
+    checked_at: u64,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+struct WindowPreferences {
+    schema_version: u8,
+    always_on_top: bool,
+    position_locked: bool,
+    compact: bool,
+    scene_mode: String,
+    background_mode: String,
+    animate_personas: bool,
+    animate_monitors: bool,
+    turing_enabled: bool,
+    turing_landscape: bool,
+    notify_pending: bool,
+    sound_on_attention: bool,
+    notify_renewals: bool,
+    refresh_interval_seconds: u8,
+    dock_enabled: bool,
+    dock_pinned: bool,
+    dock_edge: String,
+    dock_monitor: Option<String>,
+    dock_style: String,
+    antigravity_group: Option<String>,
+    weather_enabled: bool,
+    weather_city: Option<String>,
+    weather_latitude: Option<f64>,
+    weather_longitude: Option<f64>,
+    provider_order: Vec<String>,
+    visible_providers: Vec<String>,
+    x: Option<i32>,
+    y: Option<i32>,
+}
+
+struct WindowPreferencesState {
+    preferences: Mutex<WindowPreferences>,
+    path: PathBuf,
+    last_saved: Mutex<Instant>,
+}
+
+impl WindowPreferencesState {
+    fn new(path: PathBuf) -> Self {
+        let mut preferences: WindowPreferences = fs::read_to_string(&path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_default();
+        if preferences.schema_version < 1 {
+            // The first Loft prototype used a full-size window and saved its position.
+            preferences.x = None;
+            preferences.y = None;
+        }
+        if preferences.provider_order.is_empty() {
+            preferences.provider_order = PROVIDER_ORDER.iter().map(|id| (*id).to_owned()).collect();
+        }
+        if preferences.schema_version < 10
+            && preferences.provider_order == LEGACY_DEFAULT_PROVIDER_ORDER.map(str::to_owned)
+        {
+            preferences.provider_order = PROVIDER_ORDER.iter().map(|id| (*id).to_owned()).collect();
+        }
+        if preferences.visible_providers.is_empty() && preferences.schema_version < 2 {
+            preferences.visible_providers =
+                PROVIDER_ORDER.iter().map(|id| (*id).to_owned()).collect();
+        }
+        preferences.provider_order = normalize_provider_order(preferences.provider_order)
+            .unwrap_or_else(|_| PROVIDER_ORDER.iter().map(|id| (*id).to_owned()).collect());
+        preferences.visible_providers = normalize_visible_providers(preferences.visible_providers)
+            .unwrap_or_else(|_| PROVIDER_ORDER.iter().map(|id| (*id).to_owned()).collect());
+        if preferences.schema_version < 5 {
+            preferences.notify_pending = true;
+        }
+        if preferences.schema_version < 6 {
+            preferences.notify_renewals = true;
+        }
+        if preferences.schema_version < 7 {
+            preferences.refresh_interval_seconds = 15;
+        }
+        if preferences.schema_version < 8 {
+            preferences.sound_on_attention = false;
+        }
+        if preferences.schema_version < 9 {
+            preferences.dock_edge = "right".into();
+            preferences.dock_style = "notch".into();
+        }
+        if preferences.schema_version < 11 {
+            preferences.scene_mode = "loft".into();
+            preferences.background_mode = "dynamic".into();
+            preferences.animate_personas = true;
+            preferences.animate_monitors = true;
+            preferences.weather_enabled = false;
+            preferences.weather_city = None;
+            preferences.weather_latitude = None;
+            preferences.weather_longitude = None;
+        }
+        preferences.scene_mode =
+            normalize_scene_mode(&preferences.scene_mode).unwrap_or_else(|_| "loft".into());
+        preferences.background_mode = normalize_background_mode(&preferences.background_mode)
+            .unwrap_or_else(|_| "dynamic".into());
+        if preferences
+            .weather_city
+            .as_deref()
+            .is_none_or(str::is_empty)
+            || preferences.weather_latitude.is_none()
+            || preferences.weather_longitude.is_none()
+        {
+            preferences.weather_enabled = false;
+        }
+        preferences.dock_edge =
+            normalize_dock_edge(&preferences.dock_edge).unwrap_or_else(|_| "right".into());
+        preferences.dock_style =
+            normalize_dock_style(&preferences.dock_style).unwrap_or_else(|_| "notch".into());
+        preferences.refresh_interval_seconds =
+            normalize_refresh_interval(preferences.refresh_interval_seconds).unwrap_or(15);
+        preferences.schema_version = 11;
+        Self {
+            preferences: Mutex::new(preferences),
+            path,
+            last_saved: Mutex::new(Instant::now() - Duration::from_secs(1)),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, WindowPreferences> {
+        self.preferences
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let contents =
+            serde_json::to_vec_pretty(&*self.lock()).map_err(|error| error.to_string())?;
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        fs::write(&self.path, contents).map_err(|error| error.to_string())
+    }
+
+    fn remember_position(&self, x: i32, y: i32) {
+        {
+            let mut preferences = self.lock();
+            if preferences.x == Some(x) && preferences.y == Some(y) {
+                return;
+            }
+            preferences.x = Some(x);
+            preferences.y = Some(y);
+        }
+        let should_save = self
+            .last_saved
+            .lock()
+            .map(|mut last_saved| {
+                if last_saved.elapsed() >= Duration::from_millis(400) {
+                    *last_saved = Instant::now();
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(true);
+        if should_save {
+            let _ = self.save();
+        }
+    }
+
+    fn remember_position_now(&self, x: i32, y: i32) {
+        {
+            let mut preferences = self.lock();
+            preferences.x = Some(x);
+            preferences.y = Some(y);
+        }
+        let _ = self.save();
+    }
+
+    fn remember_pin(&self, pinned: bool) -> Result<(), String> {
+        self.lock().always_on_top = pinned;
+        self.save()
+    }
+
+    fn remember_position_locked(&self, locked: bool) -> Result<(), String> {
+        self.lock().position_locked = locked;
+        self.save()
+    }
+
+    fn remember_compact(&self, compact: bool) -> Result<(), String> {
+        self.lock().compact = compact;
+        self.save()
+    }
+
+    fn remember_visual_preferences(
+        &self,
+        scene_mode: &str,
+        background_mode: &str,
+        animate_personas: bool,
+        animate_monitors: bool,
+    ) -> Result<WindowPreferences, String> {
+        let scene_mode = normalize_scene_mode(scene_mode)?;
+        let background_mode = normalize_background_mode(background_mode)?;
+        {
+            let mut preferences = self.lock();
+            preferences.scene_mode = scene_mode;
+            preferences.background_mode = background_mode;
+            preferences.animate_personas = animate_personas;
+            preferences.animate_monitors = animate_monitors;
+        }
+        self.save()?;
+        Ok(self.snapshot())
+    }
+
+    fn remember_weather_location(
+        &self,
+        location: weather::WeatherLocation,
+    ) -> Result<WindowPreferences, String> {
+        {
+            let mut preferences = self.lock();
+            preferences.weather_city = Some(location.city);
+            preferences.weather_latitude = Some(location.latitude);
+            preferences.weather_longitude = Some(location.longitude);
+            preferences.weather_enabled = false;
+        }
+        self.save()?;
+        Ok(self.snapshot())
+    }
+
+    fn remember_weather_enabled(&self, enabled: bool) -> Result<bool, String> {
+        {
+            let mut preferences = self.lock();
+            if enabled
+                && (preferences.weather_city.is_none()
+                    || preferences.weather_latitude.is_none()
+                    || preferences.weather_longitude.is_none())
+            {
+                return Err("Escolha e salve uma cidade antes de ativar o clima.".into());
+            }
+            preferences.weather_enabled = enabled;
+        }
+        self.save()?;
+        Ok(enabled)
+    }
+
+    fn remember_turing_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.lock().turing_enabled = enabled;
+        self.save()
+    }
+
+    fn remember_turing_landscape(&self, landscape: bool) -> Result<(), String> {
+        self.lock().turing_landscape = landscape;
+        self.save()
+    }
+
+    fn remember_pending_notifications(&self, enabled: bool) -> Result<(), String> {
+        self.lock().notify_pending = enabled;
+        self.save()
+    }
+
+    fn remember_attention_sound(&self, enabled: bool) -> Result<(), String> {
+        self.lock().sound_on_attention = enabled;
+        self.save()
+    }
+
+    fn remember_renewal_notifications(&self, enabled: bool) -> Result<(), String> {
+        self.lock().notify_renewals = enabled;
+        self.save()
+    }
+
+    fn remember_refresh_interval(&self, seconds: u8) -> Result<u8, String> {
+        let seconds = normalize_refresh_interval(seconds)?;
+        self.lock().refresh_interval_seconds = seconds;
+        self.save()?;
+        Ok(seconds)
+    }
+
+    fn remember_dock_settings(
+        &self,
+        enabled: bool,
+        pinned: bool,
+        edge: String,
+        monitor: Option<String>,
+        style: String,
+    ) -> Result<(), String> {
+        let edge = normalize_dock_edge(&edge)?;
+        let style = normalize_dock_style(&style)?;
+        {
+            let mut preferences = self.lock();
+            preferences.dock_enabled = enabled;
+            preferences.dock_pinned = pinned;
+            preferences.dock_edge = edge;
+            preferences.dock_monitor = monitor;
+            preferences.dock_style = style;
+        }
+        self.save()
+    }
+
+    fn remember_dock_pinned(&self, pinned: bool) -> Result<(), String> {
+        self.lock().dock_pinned = pinned;
+        self.save()
+    }
+
+    fn remember_antigravity_group(&self, group: Option<String>) -> Result<Option<String>, String> {
+        let group = group
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        if group
+            .as_ref()
+            .is_some_and(|value| value.chars().count() > 80 || value.chars().any(char::is_control))
+        {
+            return Err("Nome do grupo Antigravity invÃ¡lido".into());
+        }
+        self.lock().antigravity_group = group.clone();
+        self.save()?;
+        Ok(group)
+    }
+
+    fn remember_provider_preferences(
+        &self,
+        order: Vec<String>,
+        visible: Vec<String>,
+    ) -> Result<WindowPreferences, String> {
+        let order = normalize_provider_order(order)?;
+        let visible = normalize_visible_providers(visible)?;
+        {
+            let mut preferences = self.lock();
+            preferences.provider_order = order;
+            preferences.visible_providers = visible;
+        }
+        self.save()?;
+        Ok(self.snapshot())
+    }
+
+    fn snapshot(&self) -> WindowPreferences {
+        let preferences = self.lock();
+        WindowPreferences {
+            schema_version: preferences.schema_version,
+            always_on_top: preferences.always_on_top,
+            position_locked: preferences.position_locked,
+            compact: preferences.compact,
+            scene_mode: preferences.scene_mode.clone(),
+            background_mode: preferences.background_mode.clone(),
+            animate_personas: preferences.animate_personas,
+            animate_monitors: preferences.animate_monitors,
+            turing_enabled: preferences.turing_enabled,
+            turing_landscape: preferences.turing_landscape,
+            notify_pending: preferences.notify_pending,
+            sound_on_attention: preferences.sound_on_attention,
+            notify_renewals: preferences.notify_renewals,
+            refresh_interval_seconds: preferences.refresh_interval_seconds,
+            dock_enabled: preferences.dock_enabled,
+            dock_pinned: preferences.dock_pinned,
+            dock_edge: preferences.dock_edge.clone(),
+            dock_monitor: preferences.dock_monitor.clone(),
+            dock_style: preferences.dock_style.clone(),
+            antigravity_group: preferences.antigravity_group.clone(),
+            weather_enabled: preferences.weather_enabled,
+            weather_city: preferences.weather_city.clone(),
+            weather_latitude: preferences.weather_latitude,
+            weather_longitude: preferences.weather_longitude,
+            provider_order: preferences.provider_order.clone(),
+            visible_providers: preferences.visible_providers.clone(),
+            x: preferences.x,
+            y: preferences.y,
+        }
+    }
+}
+
+fn normalize_scene_mode(mode: &str) -> Result<String, String> {
+    match mode {
+        "loft" | "cards" => Ok(mode.into()),
+        _ => Err("Visual do painel inválido".into()),
+    }
+}
+
+fn normalize_background_mode(mode: &str) -> Result<String, String> {
+    match mode {
+        "dynamic" | "night" => Ok(mode.into()),
+        _ => Err("Plano de fundo inválido".into()),
+    }
+}
+
+fn normalize_refresh_interval(seconds: u8) -> Result<u8, String> {
+    if matches!(seconds, 15 | 30 | 60) {
+        Ok(seconds)
+    } else {
+        Err("Intervalo de atualização inválido".into())
+    }
+}
+
+fn normalize_dock_edge(edge: &str) -> Result<String, String> {
+    match edge.trim().to_ascii_lowercase().as_str() {
+        "left" | "right" | "top" | "bottom" => Ok(edge.trim().to_ascii_lowercase()),
+        _ => Err("Escolha uma borda válida para a barra lateral".into()),
+    }
+}
+
+fn normalize_dock_style(style: &str) -> Result<String, String> {
+    match style.trim().to_ascii_lowercase().as_str() {
+        "notch" | "classic" => Ok(style.trim().to_ascii_lowercase()),
+        _ => Err("Escolha um estilo válido para a barra lateral".into()),
+    }
+}
+
+fn normalize_provider_order(order: Vec<String>) -> Result<Vec<String>, String> {
+    let order = order
+        .into_iter()
+        .map(|id| id.trim().to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    let unique = order.iter().collect::<std::collections::HashSet<_>>();
+    if order.len() != PROVIDER_ORDER.len()
+        || unique.len() != PROVIDER_ORDER.len()
+        || order
+            .iter()
+            .any(|id| !PROVIDER_ORDER.contains(&id.as_str()))
+    {
+        return Err("A ordem deve conter cada um dos seis providers uma única vez".into());
+    }
+    Ok(order)
+}
+
+fn normalize_visible_providers(visible: Vec<String>) -> Result<Vec<String>, String> {
+    let mut normalized = Vec::new();
+    for id in visible.into_iter().map(|id| id.trim().to_ascii_lowercase()) {
+        if !PROVIDER_ORDER.contains(&id.as_str()) {
+            return Err(
+                "A lista de providers visíveis contém um identificador desconhecido".into(),
+            );
+        }
+        if !normalized.contains(&id) {
+            normalized.push(id);
+        }
+    }
+    Ok(normalized)
+}
+
+#[tauri::command]
+fn local_profile() -> LocalProfile {
+    LocalProfile {
+        profile: "opensource-dev",
+    }
+}
+
+#[derive(Serialize)]
+struct AppBuildInfo {
+    version: &'static str,
+    target: &'static str,
+    build_epoch: &'static str,
+    startup_setting_available: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DockMonitorOption {
+    id: String,
+    label: String,
+}
+
+fn is_main_panel_window(label: &str) -> bool {
+    label == "main"
+}
+
+fn dock_monitor_id(monitor: &tauri::Monitor) -> String {
+    if let Some(name) = monitor.name() {
+        return name.clone();
+    }
+    let position = monitor.position();
+    let size = monitor.size();
+    format!(
+        "{}x{}@{},{}",
+        size.width, size.height, position.x, position.y
+    )
+}
+
+#[tauri::command]
+fn edge_dock_monitors(window: WebviewWindow) -> Result<Vec<DockMonitorOption>, String> {
+    window
+        .available_monitors()
+        .map_err(|_| "Não foi possível listar os monitores disponíveis".to_owned())
+        .map(|monitors| {
+            monitors
+                .iter()
+                .enumerate()
+                .map(|(index, monitor)| {
+                    let size = monitor.size();
+                    let label = monitor
+                        .name()
+                        .cloned()
+                        .unwrap_or_else(|| format!("Monitor {}", index + 1));
+                    DockMonitorOption {
+                        id: dock_monitor_id(monitor),
+                        label: format!("{} · {} × {}", label, size.width, size.height),
+                    }
+                })
+                .collect()
+        })
+}
+
+fn dock_bounds(
+    monitor: &tauri::Monitor,
+    preferences: &WindowPreferences,
+    expanded: bool,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let area = monitor.work_area();
+    let x = area.position.x;
+    let y = area.position.y;
+    let work_width = area.size.width;
+    let work_height = area.size.height;
+    let horizontal = matches!(preferences.dock_edge.as_str(), "top" | "bottom");
+    let thickness = if expanded {
+        if preferences.dock_style == "classic" {
+            220
+        } else {
+            88
+        }
+    } else {
+        10
+    };
+    let extent = if horizontal {
+        (work_width.min(720) as i32).max(260)
+    } else {
+        (work_height.min(640) as i32).max(260)
+    };
+    let (width, height) = if horizontal {
+        (extent as u32, thickness as u32)
+    } else {
+        (thickness as u32, extent as u32)
+    };
+    let left = match preferences.dock_edge.as_str() {
+        "left" => x,
+        "right" => x + work_width as i32 - width as i32,
+        _ => x + (work_width as i32 - width as i32) / 2,
+    };
+    let top = match preferences.dock_edge.as_str() {
+        "top" => y,
+        "bottom" => y + work_height as i32 - height as i32,
+        _ => y + (work_height as i32 - height as i32) / 2,
+    };
+    (
+        PhysicalPosition::new(left, top),
+        PhysicalSize::new(width, height),
+    )
+}
+
+fn place_edge_dock(
+    dock: &WebviewWindow,
+    main: &WebviewWindow,
+    preferences: &WindowPreferences,
+    expanded: bool,
+) -> Result<(), String> {
+    let monitors = main
+        .available_monitors()
+        .map_err(|_| "Não foi possível consultar os monitores disponíveis".to_owned())?;
+    let primary = main.primary_monitor().ok().flatten();
+    let monitor = monitors
+        .iter()
+        .find(|monitor| {
+            preferences.dock_monitor.as_deref() == Some(dock_monitor_id(monitor).as_str())
+        })
+        .or_else(|| {
+            primary.as_ref().and_then(|primary| {
+                monitors
+                    .iter()
+                    .find(|monitor| dock_monitor_id(monitor) == dock_monitor_id(primary))
+            })
+        })
+        .or_else(|| monitors.first())
+        .ok_or_else(|| "Nenhum monitor disponível para posicionar a barra".to_owned())?;
+    let (position, size) = dock_bounds(monitor, preferences, expanded || preferences.dock_pinned);
+    dock.set_size(size)
+        .map_err(|_| "Não foi possível redimensionar a barra lateral".to_owned())?;
+    dock.set_position(position)
+        .map_err(|_| "Não foi possível posicionar a barra lateral".to_owned())
+}
+
+#[tauri::command]
+async fn set_edge_dock_settings(
+    enabled: bool,
+    pinned: bool,
+    edge: String,
+    monitor: Option<String>,
+    style: String,
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let edge = normalize_dock_edge(&edge)?;
+    let style = normalize_dock_style(&style)?;
+    let monitor_ids = window
+        .available_monitors()
+        .map_err(|_| "Não foi possível consultar os monitores disponíveis".to_owned())?
+        .iter()
+        .map(dock_monitor_id)
+        .collect::<Vec<_>>();
+    let monitor = monitor.filter(|id| monitor_ids.contains(id));
+    let mut candidate = state.snapshot();
+    candidate.dock_enabled = enabled;
+    candidate.dock_pinned = pinned;
+    candidate.dock_edge = edge.clone();
+    candidate.dock_monitor = monitor.clone();
+    candidate.dock_style = style.clone();
+
+    if enabled {
+        if let Some(dock) = app.get_webview_window("edge-dock") {
+            place_edge_dock(&dock, &window, &candidate, pinned)?;
+        } else {
+            create_edge_dock(&app, &window, &candidate)?;
+        }
+    } else if let Some(dock) = app.get_webview_window("edge-dock") {
+        dock.close()
+            .map_err(|_| "Não foi possível fechar a barra lateral".to_owned())?;
+    }
+    state.remember_dock_settings(enabled, pinned, edge, monitor, style)?;
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+fn edge_dock_set_expanded(
+    expanded: bool,
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<(), String> {
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
+    place_edge_dock(&window, &main, &state.snapshot(), expanded)
+}
+
+#[tauri::command]
+fn edge_dock_set_pinned(
+    pinned: bool,
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    state.remember_dock_pinned(pinned)?;
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
+    place_edge_dock(&window, &main, &state.snapshot(), pinned)?;
+    Ok(pinned)
+}
+
+#[tauri::command]
+fn edge_dock_open_panel(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
+    show_panel(&window);
+    Ok(())
+}
+
+fn create_edge_dock(
+    app: &tauri::AppHandle,
+    main: &WebviewWindow,
+    preferences: &WindowPreferences,
+) -> Result<WebviewWindow, String> {
+    let dock = WebviewWindowBuilder::new(app, "edge-dock", WebviewUrl::App("dock.html".into()))
+        .title("QuotaDesk · Barra lateral")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focusable(false)
+        .visible(false)
+        .inner_size(10.0, 300.0)
+        .build()
+        .map_err(|_| "Não foi possível criar a janela opcional da barra lateral".to_owned())?;
+    place_edge_dock(&dock, main, preferences, preferences.dock_pinned)?;
+    dock.show()
+        .map_err(|_| "Não foi possível mostrar a barra lateral".to_owned())?;
+    Ok(dock)
+}
+
+#[tauri::command]
+fn app_build_info() -> AppBuildInfo {
+    AppBuildInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        target: match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("windows", "x86_64") => "Windows x64",
+            ("windows", "aarch64") => "Windows ARM64",
+            ("macos", "x86_64") => "macOS Intel",
+            ("macos", "aarch64") => "macOS Apple Silicon",
+            ("linux", "x86_64") => "Linux x64",
+            ("linux", "aarch64") => "Linux ARM64",
+            ("windows", _) => "Windows",
+            ("macos", _) => "macOS",
+            ("linux", _) => "Linux",
+            _ => "Outro",
+        },
+        build_epoch: env!("QDESK_BUILD_EPOCH"),
+        startup_setting_available: cfg!(all(
+            windows,
+            not(debug_assertions),
+            feature = "windows-autostart"
+        )),
+    }
+}
+
+#[tauri::command]
+fn provider_statuses(
+    force: bool,
+    figma: tauri::State<'_, figma::FigmaHealthCache>,
+    claude_hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    mcp_cache: tauri::State<'_, mcp::McpQuotaCache>,
+) -> ProviderStatuses {
+    let now = std::time::SystemTime::now();
+    let codex = codex_status(now);
+    let claude_enabled = database.has_enabled_connection("claude", "subscription");
+    let claude_snapshot = if claude_enabled {
+        claude::cached_plan_history(force)
+    } else {
+        codex::QuotaSnapshot::default()
+    };
+    let claude = claude_status(claude_enabled, claude_snapshot, claude_hooks.activity(now));
+    let (magnific_state, magnific_detail) = mcp_cache.connection_status(&database, "magnific");
+    let (openrouter_state, openrouter_detail) =
+        mcp_cache.connection_status(&database, "openrouter");
+    let providers = vec![
+        codex,
+        claude,
+        ProviderStatus {
+            id: "magnific",
+            name: "Magnific",
+            state: magnific_state,
+            detail: magnific_detail,
+            source: "MCP OAuth · account_balance".into(),
+            updated_at: None,
+        },
+        ProviderStatus {
+            id: "openrouter",
+            name: "OpenRouter",
+            state: openrouter_state,
+            detail: openrouter_detail,
+            source: "MCP OAuth · get-credits".into(),
+            updated_at: None,
+        },
+    ];
+    let mut providers = providers;
+    let health = figma.snapshot();
+    providers.push(figma_status(health));
+    ProviderStatuses {
+        providers,
+        checked_at: now
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    }
+}
+
+#[tauri::command]
+async fn refresh_figma_health(
+    state: tauri::State<'_, figma::FigmaHealthCache>,
+) -> Result<figma::FigmaHealthSnapshot, String> {
+    state.refresh_if_due().await;
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+async fn mcp_quota(
+    provider_id: String,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    cache: tauri::State<'_, mcp::McpQuotaCache>,
+) -> Result<codex::QuotaSnapshot, String> {
+    Ok(cache.read_provider(&database, &provider_id).await)
+}
+
+#[tauri::command]
+async fn connect_provider(
+    id: String,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    cache: tauri::State<'_, mcp::McpQuotaCache>,
+) -> Result<codex::QuotaSnapshot, String> {
+    let connection = database
+        .list()?
+        .into_iter()
+        .find(|connection| connection.id == id)
+        .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
+    cache.connect(&database, &connection).await
+}
+
+#[tauri::command]
+async fn codex_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    state: tauri::State<'_, codex::CodexQuotaCache>,
+    notifications: tauri::State<'_, renewals::RenewalNotifications>,
+) -> Result<codex::QuotaSnapshot, String> {
+    if !database.has_enabled_connection("codex", "subscription") {
+        return Ok(codex::QuotaSnapshot {
+            error: Some("Adicione e ative uma conexão de assinatura do Codex".into()),
+            ..codex::QuotaSnapshot::default()
+        });
+    }
+    state.refresh_if_due(force).await;
+    let snapshot = state.snapshot();
+    notifications.observe("codex", "Codex", &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn claude_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    notifications: tauri::State<'_, renewals::RenewalNotifications>,
+) -> codex::QuotaSnapshot {
+    if !database.has_enabled_connection("claude", "subscription") {
+        return codex::QuotaSnapshot {
+            error: Some("Adicione e ative uma conexão de assinatura do Claude".into()),
+            ..codex::QuotaSnapshot::default()
+        };
+    }
+    let snapshot = claude::cached_plan_history(force);
+    notifications.observe("claude", "Claude Code", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+fn claude_pending_sessions(
+    hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
+) -> Vec<claude_hooks::PendingSession> {
+    hooks.pending_sessions(std::time::SystemTime::now())
+}
+
+#[tauri::command]
+async fn antigravity_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    cache: tauri::State<'_, antigravity::AntigravityQuotaCache>,
+) -> Result<antigravity::AntigravitySnapshot, String> {
+    if !database.has_enabled_connection("antigravity", "subscription") {
+        return Ok(antigravity::AntigravitySnapshot {
+            quota: codex::QuotaSnapshot {
+                error: Some("Adicione e ative uma conexão local do Antigravity".into()),
+                ..codex::QuotaSnapshot::default()
+            },
+            activity_state: "unknown".into(),
+            activity_detail: "Ative a conexão para consultar limites locais".into(),
+        });
+    }
+    cache.refresh_if_due(force).await;
+    Ok(cache.snapshot())
+}
+
+fn claude_status(
+    enabled: bool,
+    snapshot: codex::QuotaSnapshot,
+    activity: claude_hooks::ClaudeActivity,
+) -> ProviderStatus {
+    let quota_detail = if !enabled {
+        "Conexão de assinatura desativada".to_owned()
+    } else if snapshot.windows.is_empty() {
+        snapshot
+            .error
+            .unwrap_or_else(|| "Histórico local do Claude sem cotas disponíveis".into())
+    } else if snapshot.stale {
+        "Amostra local de cota desatualizada".into()
+    } else {
+        "Cotas de assinatura locais disponíveis".into()
+    };
+    let checked_at = activity.updated_at.or_else(|| {
+        snapshot.checked_at.and_then(|seconds| {
+            u64::try_from(seconds)
+                .ok()
+                .map(|seconds| std::time::UNIX_EPOCH + Duration::from_secs(seconds))
+        })
+    });
+    ProviderStatus {
+        id: "claude",
+        name: "Claude Code",
+        state: activity.state,
+        detail: format!("{} · {}", activity.detail, quota_detail),
+        source: format!("{} · amostras locais de cota", activity.source),
+        updated_at: checked_at.and_then(|time| {
+            time.duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|duration| duration.as_secs().to_string())
+        }),
+    }
+}
+
+fn figma_status(health: figma::FigmaHealthSnapshot) -> ProviderStatus {
+    ProviderStatus {
+        id: "figma",
+        name: "Figma Agent",
+        state: if health.service_state == "operational" {
+            "idle"
+        } else {
+            "unknown"
+        },
+        detail: format!("{} · {}", health.label, health.detail),
+        source: "Status público global do Figma · não consulta conta ou créditos".into(),
+        updated_at: health.checked_at.map(|time| time.to_string()),
+    }
+}
+
+fn codex_status(now: std::time::SystemTime) -> ProviderStatus {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dirs_home().join(".codex"));
+    let sessions = home.join("sessions");
+    let files = match recent_session_files(&sessions, now) {
+        Ok(files) => files,
+        Err(_) => {
+            return ProviderStatus {
+                id: "codex",
+                name: "Codex",
+                state: "idle",
+                detail: "Nenhuma sessão local encontrada".into(),
+                source: "Pasta local de sessões do Codex".into(),
+                updated_at: None,
+            };
+        }
+    };
+
+    let mut best: Option<(u64, &'static str, &'static str)> = None;
+    for path in files {
+        let modified = match path.metadata().and_then(|metadata| metadata.modified()) {
+            Ok(time) => time,
+            Err(_) => continue,
+        };
+        let age = now.duration_since(modified).unwrap_or_default();
+        let Some(markers) = inspect_codex_tail(&path) else {
+            continue;
+        };
+        let (state, detail) =
+            if markers.approval > markers.started && markers.approval > markers.ended {
+                ("waiting", "Aguardando sua aprovação")
+            } else if markers.started > markers.ended && age < Duration::from_secs(15 * 60) {
+                ("working", "Executando tarefa")
+            } else if markers.ended > 0 && age < Duration::from_secs(15 * 60) {
+                ("waiting", "Tarefa concluída · aguardando você")
+            } else {
+                ("idle", "Sem atividade recente")
+            };
+        let timestamp = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        if best
+            .as_ref()
+            .is_none_or(|(previous, _, _)| timestamp > *previous)
+        {
+            best = Some((timestamp, state, detail));
+        }
+    }
+
+    match best {
+        Some((timestamp, state, detail)) => ProviderStatus {
+            id: "codex",
+            name: "Codex",
+            state,
+            detail: detail.into(),
+            source: "Marcadores de eventos nos logs locais · conteúdo não armazenado".into(),
+            updated_at: Some(timestamp.to_string()),
+        },
+        None => ProviderStatus {
+            id: "codex",
+            name: "Codex",
+            state: "idle",
+            detail: "Nenhuma sessão recente".into(),
+            source: "Pasta local de sessões do Codex".into(),
+            updated_at: None,
+        },
+    }
+}
+
+struct CodexMarkers {
+    started: usize,
+    ended: usize,
+    approval: usize,
+}
+
+fn inspect_codex_tail(path: &Path) -> Option<CodexMarkers> {
+    let mut file = fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    let take = length.min(96 * 1024);
+    file.seek(SeekFrom::Start(length.saturating_sub(take)))
+        .ok()?;
+    let mut bytes = vec![0; take as usize];
+    file.read_exact(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let last = |marker: &str| text.rfind(marker).map(|at| at + 1).unwrap_or(0);
+    Some(CodexMarkers {
+        started: text
+            .rfind("\"type\":\"task_started\"")
+            .map(|at| at + 1)
+            .unwrap_or(0),
+        ended: [
+            text.rfind("\"type\":\"task_complete\""),
+            text.rfind("\"type\":\"turn_aborted\""),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .map(|at| at + 1)
+        .unwrap_or(0),
+        approval: [
+            last("_approval_request\""),
+            last("\"type\":\"request_user_input\""),
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0),
+    })
+}
+
+fn recent_session_files(root: &Path, now: std::time::SystemTime) -> Result<Vec<PathBuf>, ()> {
+    if !root.is_dir() {
+        return Err(());
+    }
+    let mut pending = vec![root.to_path_buf()];
+    let mut files = Vec::new();
+    let mut inspected = 0usize;
+    while let Some(directory) = pending.pop().filter(|_| inspected < 2_000) {
+        let Ok(entries) = fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            inspected += 1;
+            if inspected > 2_000 {
+                break;
+            }
+            let path = entry.path();
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(_) => continue,
+            };
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+            {
+                let recent = path
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .ok()
+                    .is_some_and(|modified| {
+                        now.duration_since(modified).unwrap_or_default()
+                            < Duration::from_secs(3 * 24 * 60 * 60)
+                    });
+                if recent {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.sort_by_key(|path| {
+        path.metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+    });
+    if files.len() > 12 {
+        files.drain(..files.len() - 12);
+    }
+    Ok(files)
+}
+
+fn dirs_home() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn window_preferences(state: tauri::State<'_, WindowPreferencesState>) -> WindowPreferences {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn set_provider_preferences(
+    order: Vec<String>,
+    visible_providers: Vec<String>,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let preferences = state.remember_provider_preferences(order, visible_providers)?;
+    let size = panel_size(&preferences);
+    window.set_size(size).map_err(|error| error.to_string())?;
+    position_near_tray(&window, &preferences, size);
+    Ok(preferences)
+}
+
+#[tauri::command]
+fn set_visual_preferences(
+    scene_mode: String,
+    background_mode: String,
+    animate_personas: bool,
+    animate_monitors: bool,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let preferences = state.remember_visual_preferences(
+        &scene_mode,
+        &background_mode,
+        animate_personas,
+        animate_monitors,
+    )?;
+    let size = panel_size(&preferences);
+    window.set_size(size).map_err(|error| error.to_string())?;
+    position_near_tray(&window, &preferences, size);
+    Ok(preferences)
+}
+
+#[tauri::command]
+async fn set_weather_city(
+    city: String,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let location = weather::geocode_city(&city).await?;
+    state.remember_weather_location(location)
+}
+
+#[tauri::command]
+fn set_weather_enabled(
+    enabled: bool,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    state.remember_weather_enabled(enabled)
+}
+
+#[tauri::command]
+async fn refresh_weather(
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<Option<weather::WeatherSnapshot>, String> {
+    let preferences = state.snapshot();
+    if !preferences.weather_enabled {
+        return Ok(None);
+    }
+    let (Some(city), Some(latitude), Some(longitude)) = (
+        preferences.weather_city,
+        preferences.weather_latitude,
+        preferences.weather_longitude,
+    ) else {
+        return Ok(None);
+    };
+    weather::fetch_weather(&city, latitude, longitude)
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+fn set_always_on_top(
+    enabled: bool,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|error| error.to_string())?;
+    state.remember_pin(enabled)?;
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn set_position_locked(
+    locked: bool,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    state.remember_position_locked(locked)?;
+    Ok(locked)
+}
+
+#[tauri::command]
+fn exit_application(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn ui_demo_mode() -> bool {
+    std::env::args().any(|argument| argument == "--mock-ui")
+        || std::env::var("QUOTADESK_UI_MOCK").is_ok_and(|value| value == "1")
+}
+
+#[tauri::command]
+fn set_turing_landscape(
+    landscape: bool,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    state.remember_turing_landscape(landscape)?;
+    Ok(landscape)
+}
+
+#[tauri::command]
+fn set_pending_notifications(
+    enabled: bool,
+    preferences: tauri::State<'_, WindowPreferencesState>,
+    hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
+) -> Result<bool, String> {
+    preferences.remember_pending_notifications(enabled)?;
+    hooks.set_notify_pending(enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn set_attention_sound(
+    enabled: bool,
+    preferences: tauri::State<'_, WindowPreferencesState>,
+    hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
+) -> Result<bool, String> {
+    preferences.remember_attention_sound(enabled)?;
+    hooks.set_sound_on_attention(enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn set_renewal_notifications(
+    enabled: bool,
+    preferences: tauri::State<'_, WindowPreferencesState>,
+    notifications: tauri::State<'_, renewals::RenewalNotifications>,
+) -> Result<bool, String> {
+    preferences.remember_renewal_notifications(enabled)?;
+    notifications.set_enabled(enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn set_refresh_interval(
+    seconds: u8,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<u8, String> {
+    state.remember_refresh_interval(seconds)
+}
+
+#[tauri::command]
+fn set_compact(
+    enabled: bool,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<bool, String> {
+    let mut preferences = state.snapshot();
+    preferences.compact = enabled;
+    let size = panel_size(&preferences);
+    window.set_size(size).map_err(|error| error.to_string())?;
+    position_near_tray(&window, &preferences, size);
+    state.remember_compact(enabled)?;
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn minimize_panel(window: WebviewWindow) -> Result<(), String> {
+    let _ = window.emit("quotadesk:panel-hidden", ());
+    window.hide().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn hide_panel(
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<(), String> {
+    remember_webview_position(&window, &state);
+    let _ = window.emit("quotadesk:panel-hidden", ());
+    window.hide().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn turing_benchmark_enabled() -> bool {
+    std::env::args().any(|argument| argument == "--turing-sim")
+}
+
+#[tauri::command]
+fn set_turing_enabled(
+    enabled: bool,
+    state: tauri::State<'_, WindowPreferencesState>,
+    screen: tauri::State<'_, turing::TuringDisplay>,
+) -> Result<bool, String> {
+    state.remember_turing_enabled(enabled)?;
+    if !enabled {
+        screen.disconnect();
+    }
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn set_antigravity_group(
+    group: Option<String>,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<Option<String>, String> {
+    state.remember_antigravity_group(group)
+}
+
+fn show_panel(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = window.emit("quotadesk:panel-shown", ());
+}
+
+fn remember_window_position(window: &tauri::Window, state: &WindowPreferencesState) {
+    if let Ok(position) = window.outer_position() {
+        state.remember_position_now(position.x, position.y);
+    }
+}
+
+fn remember_webview_position(window: &WebviewWindow, state: &WindowPreferencesState) {
+    if let Ok(position) = window.outer_position() {
+        state.remember_position_now(position.x, position.y);
+    }
+}
+
+fn panel_size(preferences: &WindowPreferences) -> tauri::LogicalSize<f64> {
+    let width = panel_width(preferences.visible_providers.len());
+    let height = if preferences.compact || preferences.scene_mode == "cards" {
+        350.0
+    } else {
+        494.0
+    };
+    tauri::LogicalSize::new(width, height)
+}
+
+fn panel_width(visible_count: usize) -> f64 {
+    match visible_count {
+        0 | 1 => 340.0,
+        2 => 600.0,
+        _ => 888.0,
+    }
+}
+
+fn position_near_tray(
+    window: &WebviewWindow,
+    preferences: &WindowPreferences,
+    logical_size: tauri::LogicalSize<f64>,
+) {
+    let monitors = window.available_monitors().unwrap_or_default();
+    if let (Some(x), Some(y)) = (preferences.x, preferences.y) {
+        let visible = monitors.iter().any(|monitor| {
+            let origin = monitor.position();
+            let extent = monitor.size();
+            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
+            let right = origin.x.saturating_add(extent.width as i32);
+            let bottom = origin.y.saturating_add(extent.height as i32);
+            x >= origin.x
+                && x.saturating_add(size.width as i32) <= right
+                && y >= origin.y
+                && y.saturating_add(size.height as i32) <= bottom
+        });
+        if visible && window.set_position(PhysicalPosition::new(x, y)).is_ok() {
+            return;
+        }
+    }
+
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let origin = monitor.position();
+        let extent = monitor.size();
+        let scale = monitor.scale_factor();
+        let window_size = logical_size.to_physical::<u32>(scale);
+        let right_margin = (18.0 * scale).round() as i32;
+        // Leave room for the taskbar (Windows/Linux) or dock (macOS).
+        let bottom_margin = (52.0 * scale).round() as i32;
+        let x = origin
+            .x
+            .saturating_add(extent.width as i32)
+            .saturating_sub(window_size.width as i32)
+            .saturating_sub(right_margin);
+        let y = origin
+            .y
+            .saturating_add(extent.height as i32)
+            .saturating_sub(window_size.height as i32)
+            .saturating_sub(bottom_margin);
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::{
+        PROVIDER_ORDER, WindowPreferencesState, app_build_info, is_main_panel_window,
+        normalize_dock_edge, normalize_dock_style, normalize_provider_order,
+        normalize_refresh_interval, normalize_visible_providers, panel_width,
+    };
+
+    #[test]
+    fn debug_build_cannot_change_windows_startup() {
+        if cfg!(debug_assertions) {
+            assert!(!app_build_info().startup_setting_available);
+        }
+    }
+
+    #[test]
+    fn build_info_identifies_version_target_and_compilation_time() {
+        let info = app_build_info();
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+        assert!(!info.target.is_empty());
+        assert!(info.build_epoch.parse::<u64>().is_ok());
+        if let Ok(expected_epoch) = std::env::var("SOURCE_DATE_EPOCH") {
+            assert_eq!(info.build_epoch, expected_epoch);
+        }
+    }
+
+    #[test]
+    fn panel_lifecycle_events_do_not_capture_edge_dock() {
+        assert!(is_main_panel_window("main"));
+        assert!(!is_main_panel_window("edge-dock"));
+        assert!(!is_main_panel_window("settings"));
+    }
+
+    #[test]
+    fn accepts_complete_provider_order_case_insensitively() {
+        let order = PROVIDER_ORDER.iter().map(|id| id.to_uppercase()).collect();
+        let normalized = normalize_provider_order(order).expect("valid provider order");
+        assert_eq!(normalized, PROVIDER_ORDER.map(str::to_owned));
+    }
+
+    #[test]
+    fn rejects_missing_duplicate_and_unknown_providers() {
+        assert!(normalize_provider_order(vec!["codex".into()]).is_err());
+        assert!(
+            normalize_provider_order(vec![
+                "codex".into(),
+                "codex".into(),
+                "claude".into(),
+                "antigravity".into(),
+                "magnific".into(),
+                "figma".into()
+            ])
+            .is_err()
+        );
+        assert!(
+            normalize_provider_order(vec![
+                "codex".into(),
+                "claude".into(),
+                "antigravity".into(),
+                "magnific".into(),
+                "figma".into(),
+                "unknown".into()
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn visibility_allows_empty_and_deduplicates_known_providers() {
+        assert!(normalize_visible_providers(Vec::new()).unwrap().is_empty());
+        assert_eq!(
+            normalize_visible_providers(vec!["CLAUDE".into(), "claude".into()]).unwrap(),
+            vec!["claude"]
+        );
+        assert!(normalize_visible_providers(vec!["unknown".into()]).is_err());
+    }
+
+    #[test]
+    fn floating_panel_width_tracks_visible_provider_count() {
+        assert_eq!(panel_width(0), 340.0);
+        assert_eq!(panel_width(1), 340.0);
+        assert_eq!(panel_width(2), 600.0);
+        assert_eq!(panel_width(3), 888.0);
+    }
+
+    #[test]
+    fn default_provider_order_places_creatives_in_the_reference_slot() {
+        let legacy = LEGACY_DEFAULT_PROVIDER_ORDER.map(str::to_owned);
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-provider-order-migration-{}.json",
+            std::process::id()
+        ));
+        let contents = serde_json::json!({ "schema_version": 9, "provider_order": legacy });
+        std::fs::write(&path, contents.to_string()).expect("write isolated preference fixture");
+        let migrated = WindowPreferencesState::new(path.clone()).snapshot();
+        assert_eq!(migrated.schema_version, 10);
+        assert_eq!(migrated.provider_order, PROVIDER_ORDER.map(str::to_owned));
+        std::fs::remove_file(path).expect("remove isolated preference fixture");
+    }
+
+    #[test]
+    fn full_panel_height_matches_the_original_floating_panel() {
+        let preferences = WindowPreferences::default();
+        let size = panel_size(&preferences);
+        assert_eq!(size.width, 888.0);
+        assert_eq!(size.height, 494.0);
+    }
+
+    #[test]
+    fn refresh_interval_is_limited_to_supported_values() {
+        assert_eq!(normalize_refresh_interval(15).unwrap(), 15);
+        assert_eq!(normalize_refresh_interval(30).unwrap(), 30);
+        assert_eq!(normalize_refresh_interval(60).unwrap(), 60);
+        assert!(normalize_refresh_interval(0).is_err());
+        assert!(normalize_refresh_interval(14).is_err());
+        assert!(normalize_refresh_interval(120).is_err());
+    }
+
+    #[test]
+    fn edge_dock_accepts_only_supported_edges_and_styles() {
+        for edge in ["left", "right", "top", "bottom"] {
+            assert_eq!(normalize_dock_edge(edge).unwrap(), edge);
+        }
+        for style in ["notch", "classic"] {
+            assert_eq!(normalize_dock_style(style).unwrap(), style);
+        }
+        assert!(normalize_dock_edge("center").is_err());
+        assert!(normalize_dock_style("unknown").is_err());
+    }
+
+    #[test]
+    fn prior_local_preferences_receive_safe_edge_dock_defaults() {
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-dock-preferences-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            r#"{"schema_version":8,"visible_providers":["codex"]}"#,
+        )
+        .unwrap();
+        let state = WindowPreferencesState::new(path.clone());
+        let preferences = state.snapshot();
+        assert!(!preferences.dock_enabled);
+        assert!(!preferences.dock_pinned);
+        assert_eq!(preferences.dock_edge, "right");
+        assert_eq!(preferences.dock_style, "notch");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn claude_status_combines_hook_activity_with_subscription_freshness() {
+        let activity = || crate::claude_hooks::ClaudeActivity {
+            state: "waiting",
+            detail: "Precisa da sua permissão".into(),
+            source: "Hooks locais do Claude Code".into(),
+            updated_at: None,
+        };
+        let disabled =
+            super::claude_status(false, crate::codex::QuotaSnapshot::default(), activity());
+        assert_eq!(disabled.state, "waiting");
+        assert!(disabled.detail.contains("desativada"));
+        assert!(disabled.detail.contains("permissão"));
+
+        let current = super::claude_status(
+            true,
+            crate::codex::QuotaSnapshot {
+                windows: vec![crate::codex::QuotaWindow {
+                    label: "Semanal".into(),
+                    group: None,
+                    amount: None,
+                    used_percent: 20.0,
+                    resets_at: None,
+                }],
+                ..crate::codex::QuotaSnapshot::default()
+            },
+            activity(),
+        );
+        assert!(current.detail.contains("disponíveis"));
+        assert!(current.detail.contains("permissão"));
+
+        let stale = super::claude_status(
+            true,
+            crate::codex::QuotaSnapshot {
+                windows: vec![crate::codex::QuotaWindow {
+                    label: "Semanal".into(),
+                    group: None,
+                    amount: None,
+                    used_percent: 20.0,
+                    resets_at: None,
+                }],
+                stale: true,
+                ..crate::codex::QuotaSnapshot::default()
+            },
+            activity(),
+        );
+        assert!(stale.detail.contains("desatualizada"));
+    }
+
+    #[test]
+    fn figma_operational_status_survives_general_provider_refresh() {
+        let mut health = crate::figma::FigmaHealthSnapshot::default();
+        health.service_state = "operational".into();
+        health.label = "Serviço OK".into();
+        let status = super::figma_status(health);
+        assert_eq!(status.state, "idle");
+        assert!(status.detail.contains("Serviço OK"));
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    let open_on_start = std::env::args().any(|argument| argument == "--open");
+    let ignore_initial_blur = Arc::new(AtomicBool::new(open_on_start));
+    let main_panel_focused = Arc::new(AtomicBool::new(false));
+    let main_panel_focused_for_event = Arc::clone(&main_panel_focused);
+    let ignore_initial_blur_for_event = Arc::clone(&ignore_initial_blur);
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            show_panel(&window);
+        }
+    }));
+    #[cfg(feature = "native-notifications")]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
+        .invoke_handler(tauri::generate_handler![
+            local_profile,
+            app_build_info,
+            provider_statuses,
+            refresh_figma_health,
+            mcp_quota,
+            connect_provider,
+            codex_quota,
+            claude_quota,
+            claude_pending_sessions,
+            antigravity_quota,
+            connections::connection_catalog,
+            connections::provider_connections,
+            connections::save_provider_connection,
+            connections::set_provider_connection_enabled,
+            connections::remove_provider_connection,
+            connections::verify_provider_connection,
+            turing::turing_screen_status,
+            turing::turing_rescan,
+            turing::turing_send_frame,
+            window_preferences,
+            set_provider_preferences,
+            set_visual_preferences,
+            set_weather_city,
+            set_weather_enabled,
+            refresh_weather,
+            set_always_on_top,
+            set_position_locked,
+            exit_application,
+            ui_demo_mode,
+            set_turing_landscape,
+            set_pending_notifications,
+            set_attention_sound,
+            set_renewal_notifications,
+            set_refresh_interval,
+            set_compact,
+            set_turing_enabled,
+            set_antigravity_group,
+            startup::startup_is_enabled,
+            startup::startup_set_enabled,
+            edge_dock_monitors,
+            set_edge_dock_settings,
+            edge_dock_set_expanded,
+            edge_dock_set_pinned,
+            edge_dock_open_panel,
+            minimize_panel,
+            hide_panel,
+            turing_benchmark_enabled
+        ])
+        .setup(move |app| {
+            let legacy_data_dir = app.path().app_data_dir()?;
+            let data_dir = app.path().app_local_data_dir()?;
+            profile_storage::migrate_existing_profile(&legacy_data_dir, &data_dir)?;
+            fs::create_dir_all(&data_dir)?;
+            let database_path = data_dir.join("quotadesk.sqlite3");
+            profile_storage::validate_existing_profile(&database_path)
+                .map_err(std::io::Error::other)?;
+            let database = connections::LocalDatabase::open(database_path)?;
+
+            let preferences_state = WindowPreferencesState::new(data_dir.join("window-state.json"));
+            let preferences = preferences_state.snapshot();
+            app.manage(preferences_state);
+            app.manage(claude_hooks::ClaudeHooks::start(
+                app.handle().clone(),
+                preferences.notify_pending,
+                preferences.sound_on_attention,
+            ));
+            app.manage(renewals::RenewalNotifications::new(
+                app.handle().clone(),
+                preferences.notify_renewals,
+            ));
+            app.manage(database);
+            app.manage(codex::CodexQuotaCache::default());
+            app.manage(antigravity::AntigravityQuotaCache::default());
+            app.manage(figma::FigmaHealthCache::default());
+            app.manage(mcp::McpQuotaCache::default());
+            app.manage(turing::TuringDisplay::default());
+            if let Some(window) = app.get_webview_window("main") {
+                let size = panel_size(&preferences);
+                let _ = window.set_size(size);
+                position_near_tray(&window, &preferences, size);
+                let _ = window.set_always_on_top(preferences.always_on_top);
+                if preferences.dock_enabled {
+                    let _ = create_edge_dock(app.handle(), &window, &preferences);
+                }
+            }
+
+            let open = MenuItem::with_id(app, "open", "Abrir QuotaDesk", true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", "Configurações", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &settings, &quit])?;
+            let icon = app.default_window_icon().expect("default app icon").clone();
+            let _tray = TrayIconBuilder::new()
+                .icon(icon)
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .build(app)?;
+            if open_on_start {
+                if let Some(window) = app.get_webview_window("main") {
+                    show_panel(&window);
+                }
+            }
+            Ok(())
+        })
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    show_panel(&window);
+                }
+            }
+            "settings" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    show_panel(&window);
+                    let _ = window.emit("quotadesk:open-settings", ());
+                }
+            }
+            "quit" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let state = app.state::<WindowPreferencesState>();
+                    remember_webview_position(&window, &state);
+                }
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_window_event(move |window, event| match event {
+            WindowEvent::Moved(position) if is_main_panel_window(window.label()) => {
+                window
+                    .state::<WindowPreferencesState>()
+                    .remember_position(position.x, position.y);
+            }
+            WindowEvent::Focused(true) if is_main_panel_window(window.label()) => {
+                main_panel_focused_for_event.store(true, Ordering::Release);
+            }
+            WindowEvent::Focused(false) if is_main_panel_window(window.label()) => {
+                if ignore_initial_blur_for_event.swap(false, Ordering::AcqRel) {
+                    main_panel_focused_for_event.store(false, Ordering::Release);
+                    return;
+                }
+                if !main_panel_focused_for_event.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                let state = window.state::<WindowPreferencesState>();
+                remember_window_position(window, &state);
+                if !state.lock().always_on_top {
+                    let _ = window.emit("quotadesk:panel-hidden", ());
+                    let _ = window.hide();
+                }
+            }
+            WindowEvent::CloseRequested { api, .. } if is_main_panel_window(window.label()) => {
+                api.prevent_close();
+                let state = window.state::<WindowPreferencesState>();
+                remember_window_position(window, &state);
+                let _ = window.emit("quotadesk:panel-hidden", ());
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

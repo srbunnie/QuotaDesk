@@ -193,6 +193,37 @@ internal static class Program
                 return 1;
             }
         }
+        if (args.Length == 2 && args[0] == "--selftest-usage")
+        {
+            try { UsageChecks.Run(args[1]); return 0; }
+            catch (Exception ex)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
+                File.WriteAllText(args[1], "FAIL: " + ex);
+                return 1;
+            }
+        }
+        if (args.Length == 2 && args[0] == "--preview-usage-providers")
+        {
+            try { return UsageProvidersForm.RenderPreview(args[1]); }
+            catch (Exception ex)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
+                File.WriteAllText(Path.ChangeExtension(args[1], ".error.txt"), ex.ToString());
+                return 1;
+            }
+        }
+        if (args.Length is 2 or 3 && args[0] == "--preview-usage-dashboard")
+        {
+            ApplicationConfiguration.Initialize();
+            try { return UsageDashboardForm.RenderPreview(args[1], args.Length == 3 && args[2] is "cost" or "tokens" or "limits" ? args[2] : "cost"); }
+            catch (Exception ex)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
+                File.WriteAllText(Path.ChangeExtension(args[1], ".error.txt"), ex.ToString());
+                return 1;
+            }
+        }
         if (args.Length == 2 && args[0] == "--selftest-office")
         {
             ApplicationConfiguration.Initialize();

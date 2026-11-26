@@ -17,6 +17,8 @@
 
 </div>
 
+> **Desktop migration in progress — Windows first.** The published version is still the WinForms app described on this page. The Tauri implementation in [`apps/desktop`](apps/desktop/README.md) is the replacement candidate under validation and is not a release yet. See [migration status and gaps](apps/desktop/MIGRATION_STATUS.md). The dashboard is deferred.
+
 Each AI has a room in the office and a character. It types when the AI works, thinks when it waits for you, drinks coffee or naps when idle, and looks for signal on its phone when there is no reading. While it works, it tells you what it is doing: the task title and the last action ("Ran the command"). The cards show the 5-hour and weekly limits, how fast you are using them, when the limit runs out at that pace and when it resets.
 
 > Every image on this page uses **simulated data**.
@@ -111,11 +113,14 @@ Step-by-step instructions for each tool, including what to do when something doe
 
 ## Privacy and security
 
-- Everything runs on your machine. It doesn't send prompts, doesn't call models and doesn't read Claude or Codex credentials.
+- There is no QuotaDesk telemetry, account, cloud sync, or prompt upload; the app never calls models. Usage connections query provider data only when you select **Refresh**.
+- Claude/Codex subscription connections read local limits already exposed by those apps. The optional **Anthropic API** connection sends its Admin/Analytics key and requested date range directly to `https://api.anthropic.com`; it receives aggregated token/cost data, never prompts or responses. It does not read the key stored by Claude Code.
 - The hook receiver only listens on `127.0.0.1:32871` and refuses requests coming from web pages. From the hook body it only uses the session id, the tool name, the notification type and the folder name; nothing is saved.
 - The Antigravity session token stays in memory only. Magnific and OpenRouter logins are stored with DPAPI (only your Windows user can read them).
-- The network is used only for the Magnific and OpenRouter MCPs, the Figma status page and the optional Open-Meteo weather (which only gets latitude and longitude).
-- Preferences, caches and the error log live in `%LOCALAPPDATA%\AIUsageMonitor` (or the environment folder, see [Environments](#environments)). The log masks tokens, OAuth codes and the user folder.
+- Other network destinations are `https://mcp.magnific.com`, `https://mcp.openrouter.ai/mcp`, `https://status.figma.com`, `https://api.open-meteo.com` and `https://geocoding-api.open-meteo.com` (optional weather; receives location/coordinates).
+- Connections live in `%LOCALAPPDATA%\AIUsageMonitor` (or the isolated environment folder): `usage-connections.json` and one DPAPI-protected `usage-credential-<id>.dat` per connection. The SQLite `usage.db` foundation does not collect usage data in this iteration; it stores no prompts, responses, or raw payloads.
+
+Open **Providers** from the control center to add connections. A provider can have independent connections: Claude subscription and Anthropic API stay on separate rows, each with its own billing mode, status, and local configuration. The consolidated cost, token, and limits dashboard is planned for a later step.
 
 Security issues: see [SECURITY.md](SECURITY.md#english).
 
@@ -135,13 +140,14 @@ To use it in Claude Code, copy the folder to `.claude/skills/` (or `~/.claude/sk
 
 ## Code structure
 
-Everything lives in `src/QuotaDesk` (project `AIUsageMonitor.csproj`, assembly `QuotaDesk`). NuGet dependencies: `ModelContextProtocol.Core` and `System.IO.Ports`.
+Everything lives in `src/QuotaDesk` (project `AIUsageMonitor.csproj`, assembly `QuotaDesk`). NuGet dependencies: `ModelContextProtocol.Core`, `System.IO.Ports`, and `Microsoft.Data.Sqlite`.
 
 | Files | Role |
 |---|---|
 | `Program.cs`, `MonitorContext.cs`, `AppPaths.cs` | entry point, single instance, data folder per environment, tray, timers and lifecycle |
 | `Models.cs`, `ProviderModule.cs`, `ProviderCategories.cs`, `ProviderPresentation.cs` | `IAgentSource` / `AgentStatus` contract, provider catalog, order and visibility |
 | `*Agent.cs`, `CodexClient.cs`, `ClaudeIntegration.cs`, `ClaudeQuota.cs`, `OpenRouterMcpClient.cs`, `OpenRouterTokenCache.cs`, `CreditUsage.cs` | reading each tool |
+| `Usage*`, `AnthropicApiUsageSource.cs`, `ClaudeSubscriptionUsageSource.cs` | local connection manager and SQLite history foundation; dashboards are a later step |
 | `RenewalWatcher.cs` | reset alerts and `AppSettings` (`settings.json`) |
 | `MonitorForm*.cs`, `SettingsForm.cs`, `LauncherForm.cs`, `DockForm.cs`, `NotchForm.cs`, `MiniScreen.cs`, `SerialMiniScreen.cs`, `UsbSerialScreen.cs` | windows and surfaces |
 | `SharedOfficeScene.cs`, `ClassicOffice.cs`, `PixelOffice.cs`, `OfficeViewport.cs`, `SkyService.cs`, `Theme.cs`, `PixelFont.cs`, `TrayIconRenderer.cs`, `LucideIcons.cs` | scene, sky, colors and drawing |

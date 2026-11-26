@@ -1,0 +1,37 @@
+:root { color-scheme: dark; font: 12px "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { color: #edf1f8; user-select: none; }
+#dock { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 5px; padding: 5px; background: rgba(5, 8, 14, .96); border: 1px solid #263144; border-radius: 10px; overflow: hidden; }
+#dock-pin { flex: 0 0 24px; align-self: center; width: 28px; height: 24px; border: 0; border-radius: 6px; color: #8995aa; background: #121a27; cursor: pointer; }
+#dock-pin[aria-pressed="true"] { color: #42d5ec; background: #173340; }
+#dock-items { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.dock-item { min-width: 0; flex: 1; display: flex; align-items: center; gap: 7px; padding: 3px 6px; overflow: hidden; border: 1px solid #1b2431; border-radius: 6px; background: #0b111a; cursor: pointer; }
+.dock-mark { flex: 0 0 5px; height: 70%; min-height: 10px; border-radius: 5px; background: var(--accent); }
+.dock-copy { min-width: 0; flex: 1; display: none; }
+.dock-title { display: flex; justify-content: space-between; gap: 5px; font-weight: 650; }
+.dock-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-value { color: #c2c9d5; white-space: nowrap; }
+.dock-track { height: 4px; margin-top: 5px; overflow: hidden; border-radius: 4px; background: #222b38; }
+.dock-fill { height: 100%; width: var(--used, 0%); border-radius: inherit; background: var(--accent); }
+.dock-detail { margin-top: 4px; color: #8f9aac; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-limit { min-width: 0; margin-top: 4px; }
+.dock-limit-title { color: #adb6c5; font-size: 10px; font-weight: 500; }
+.dock-limit-title .dock-value { max-width: 72%; overflow: hidden; text-overflow: ellipsis; }
+.dock-limit .dock-track { height: 3px; margin-top: 3px; }
+.state-unknown .dock-mark, .state-unknown .dock-fill { background: #677386; }
+.state-working .dock-mark { box-shadow: 0 0 8px var(--accent); }
+body:not(.is-expanded) #dock { padding: 0; border-color: transparent; border-radius: 0; background: transparent; }
+body:not(.is-expanded) #dock-pin { display: none; }
+body:not(.is-expanded) #dock-items { gap: 1px; }
+body:not(.is-expanded) .dock-item { padding: 0; border: 0; border-radius: 0; background: transparent; }
+body:not(.is-expanded) .dock-mark { flex: 1; width: auto; height: 75%; min-height: 0; }
+body.is-expanded #dock { padding: 7px; }
+body.is-expanded #dock-items { gap: 6px; }
+body.is-expanded .dock-copy { display: block; }
+body.is-expanded .dock-item { padding: 5px 7px; }
+body.edge-top #dock, body.edge-bottom #dock { flex-direction: row; }
+body.edge-top #dock-items, body.edge-bottom #dock-items { flex-direction: row; }
+body.edge-top .dock-item, body.edge-bottom .dock-item { flex-direction: column; justify-content: center; }
+body.edge-top .dock-mark, body.edge-bottom .dock-mark { flex-basis: 4px; width: 70%; height: 5px; }
+body.edge-top #dock-pin, body.edge-bottom #dock-pin { align-self: center; }

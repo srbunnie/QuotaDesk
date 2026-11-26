@@ -187,6 +187,8 @@ internal sealed partial class MonitorForm
         _settingsWindow.Show(this);
     }
 
+    internal void OpenMainSettings() => ShowSettingsWindow();
+
     /// <summary>The panel menu is the settings window; the anchor only mattered to the old drop-down.</summary>
     private void ShowSettingsMenu(RectangleF anchor) => ShowSettingsWindow();
 

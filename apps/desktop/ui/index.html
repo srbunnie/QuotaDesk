@@ -1,0 +1,120 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>QuotaDesk - Loft</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+        <div><h1>QUOTA <span>DESK</span></h1><p class="eyebrow">MONITOR DE IA // LOCAL<span id="demo-label" hidden> · DEMONSTRAÇÃO</span></p></div>
+      </div>
+      <div class="panel-clock" aria-label="Data e hora local"><span id="panel-date"></span><strong id="panel-time"></strong></div>
+      <div class="window-actions">
+        <button class="panel-action" id="sound-header-toggle" aria-label="Som ao pedir atenção" aria-pressed="false" title="Som ao pedir atenção"><img class="panel-icon" src="icons/lucide/volume-x.svg" alt=""></button>
+        <button class="panel-action pending-header" id="pending-open" aria-label="Avisos pendentes" aria-haspopup="dialog" aria-controls="pending-dialog" title="Avisos pendentes"><img class="panel-icon" src="icons/lucide/bell.svg" alt=""><span class="pending-count" id="pending-count" hidden>0</span></button>
+        <button class="panel-action" id="position-lock-header" aria-label="Fixar posição" aria-pressed="false" title="Fixar posição"><img class="panel-icon" src="icons/lucide/pin.svg" alt=""></button>
+        <button class="pin-toggle panel-action" id="pin-toggle" aria-label="Sempre no topo" aria-pressed="false" title="Sempre no topo"><img class="panel-icon" src="icons/lucide/panels-top-left.svg" alt=""></button>
+        <button class="refresh-toggle panel-action" id="refresh-providers" aria-label="Atualizar providers agora" title="Atualizar providers agora · F5"><img class="panel-icon refresh-symbol" src="icons/lucide/refresh-cw.svg" alt=""></button>
+        <button class="compact-toggle panel-action" id="compact-toggle" aria-label="Compactar janela" aria-pressed="false" title="Compactar"><img class="panel-icon compact-symbol" src="icons/lucide/chevron-up.svg" alt=""></button>
+        <button class="minimize-window panel-action" id="minimize-window" aria-label="Recolher para a bandeja" title="Recolher para a bandeja"><img class="panel-icon" src="icons/lucide/minus.svg" alt=""></button>
+        <button class="panel-action" id="exit-app" aria-label="Sair do QuotaDesk" title="Sair do QuotaDesk"><img class="panel-icon" src="icons/lucide/power.svg" alt=""></button>
+        <button class="panel-action" id="panel-menu-toggle" aria-label="Abrir menu do painel" aria-expanded="false" title="Menu do painel"><img class="panel-icon" src="icons/lucide/ellipsis.svg" alt=""></button>
+      </div>
+      <div class="panel-menu-items" id="panel-menu-items" role="menu" hidden>
+        <button id="manage-connections" role="menuitem">Conexões de provedores</button>
+        <button id="settings-open" role="menuitem">Configurações</button>
+        <button id="turing-toggle" role="menuitem" aria-pressed="false">Tela Turing: desligada</button>
+        <button id="hide-window" role="menuitem">Ocultar no tray</button>
+      </div>
+    </header>
+    <div class="window-body">
+      <section class="scene-panel" aria-label="Escritório voxel">
+        <canvas id="loft" width="1089" height="224" aria-label="Loft voxel"></canvas>
+        <span id="room-range" class="sr-only" aria-live="polite">Salas 1–3 de 6</span>
+        <button class="scene-nav scene-nav-prev" id="previous" aria-label="Salas anteriores"><img class="panel-icon" src="icons/lucide/chevron-left.svg" alt=""></button>
+        <button class="scene-nav scene-nav-next" id="next" aria-label="Próximas salas"><img class="panel-icon" src="icons/lucide/chevron-right.svg" alt=""></button>
+        <canvas id="turing-frame" width="320" height="480" hidden aria-hidden="true"></canvas>
+      </section>
+      <div class="providers" id="providers"></div>
+    </div>
+  <dialog id="pending-dialog" aria-labelledby="pending-title">
+    <div class="pending-shell">
+      <header class="connections-header"><div><p class="eyebrow">QUOTADESK · CLAUDE CODE</p><h2 id="pending-title">Aguardando você</h2></div><button id="close-pending" class="dialog-close" aria-label="Fechar">×</button></header>
+      <div id="pending-list" class="pending-list"></div>
+      <div class="connections-footer"><span class="connections-note">A lista fica somente na memória. Para responder, abra a conversa na ferramenta.</span><button id="dismiss-all-pending" type="button">Dispensar todos</button></div>
+    </div>
+  </dialog>
+    <footer><span>Dados e credenciais no perfil local · sem telemetria</span><span id="profile">Preparando armazenamento local…</span></footer>
+  </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="settings-shell">
+      <header class="connections-header"><div><p class="eyebrow">QUOTADESK · PERFIL LOCAL</p><h2 id="settings-title">Configurações</h2></div><button id="close-settings" class="dialog-close" aria-label="Fechar">×</button></header>
+      <p class="settings-build" data-settings-page="geral">Build <strong id="build-version">…</strong> <span id="build-target"></span><span id="build-time"></span></p>
+      <nav class="settings-tabs" aria-label="Abas de configurações" role="tablist">
+        <button type="button" role="tab" data-settings-tab="geral" aria-selected="true">Geral</button>
+        <button type="button" role="tab" data-settings-tab="aparencia" aria-selected="false">Aparência</button>
+        <button type="button" role="tab" data-settings-tab="avisos" aria-selected="false">Avisos</button>
+        <button type="button" role="tab" data-settings-tab="dados" aria-selected="false">Dados</button>
+        <button type="button" role="tab" data-settings-tab="ferramentas" aria-selected="false">Ferramentas</button>
+      </nav>
+      <section class="settings-section settings-startup" data-settings-page="geral"><h3>Inicialização</h3><div><span id="startup-description">Iniciar o QuotaDesk ao entrar no Windows</span><button id="startup-toggle" type="button" disabled>Verificando…</button></div><small id="startup-note"></small></section>
+      <label class="settings-orientation" data-settings-page="geral">Atualizar providers<select id="refresh-interval" class="settings-select"><option value="15">A cada 15 segundos</option><option value="30">A cada 30 segundos</option><option value="60">A cada 60 segundos</option></select></label>
+      <small class="settings-hint" data-settings-page="geral">A atualização da tela Turing continua independente, a cada 8 segundos.</small>
+      <section class="settings-section" data-settings-page="avisos"><h3>Avisos</h3><div class="settings-turing"><span>Avisar quando o Claude Code aguardar você</span><button id="pending-notifications-toggle" type="button" aria-pressed="true">Ligado</button></div><div class="settings-turing"><span>Som ao pedir atenção</span><button id="attention-sound-toggle" type="button" aria-pressed="false">Desligado</button></div><div class="settings-turing"><span>Avisar quando cotas forem renovadas</span><button id="renewal-notifications-toggle" type="button" aria-pressed="true">Ligado</button></div></section>
+      <div class="settings-turing" data-settings-page="aparencia"><span>Fixar a posição · impede arrastar a janela</span><button id="position-lock-toggle" type="button" aria-pressed="false">Desligado</button></div>
+      <section class="settings-section" data-settings-page="aparencia"><h3>Aparência do Loft</h3>
+        <label class="settings-orientation">Visual do painel<select id="scene-mode" class="settings-select"><option value="loft">Escritório voxel</option><option value="cards">Somente cartões</option></select></label>
+        <label class="settings-orientation">Plano de fundo<select id="background-mode" class="settings-select"><option value="dynamic">Céu dinâmico · hora local</option><option value="night">Noite permanente</option></select></label>
+        <div class="settings-turing"><span>Animação das personas</span><button id="animate-personas-toggle" type="button" aria-pressed="true">Ligada</button></div>
+        <div class="settings-turing"><span>Animação dos monitores</span><button id="animate-monitors-toggle" type="button" aria-pressed="true">Ligada</button></div>
+      </section>
+      <section class="settings-section settings-weather" data-settings-page="aparencia"><h3>Registro de clima</h3>
+        <label class="settings-orientation">Cidade<input id="weather-city" class="settings-select" type="text" maxlength="100" placeholder="Ex.: São Paulo, SP"></label>
+        <button id="weather-city-save" type="button">Buscar e salvar cidade</button>
+        <small id="weather-status">Clima real desligado. O céu e o ciclo de dia/noite continuam locais.</small>
+        <div class="settings-turing"><span>Usar clima real na janela</span><button id="weather-enabled-toggle" type="button" aria-pressed="false">Desligado</button></div>
+        <small>Ao buscar a cidade, o nome informado é enviado à Open-Meteo. Com o clima ligado, as coordenadas salvas localmente são consultadas a cada 30 minutos. Desligado por padrão; sem telemetria.</small>
+      </section>
+      <section class="settings-section" data-settings-page="aparencia"><h3>Provedores do Loft</h3><p>Escolha quais cartões aparecem e ajuste a ordem dos providers.</p><div id="provider-settings-list" class="provider-settings-list"></div></section>
+      <section class="settings-section settings-dock-section" data-settings-page="aparencia"><h3>Barra lateral</h3><p>Faixa opcional de cotas na borda da tela. Fica recolhida quando o ponteiro sai.</p>
+        <div class="settings-turing"><span>Mostrar barra lateral</span><button id="dock-enabled-toggle" type="button" aria-pressed="false">Desligada</button></div>
+        <label class="settings-orientation">Monitor<select id="dock-monitor" class="settings-select"></select></label>
+        <label class="settings-orientation">Borda<select id="dock-edge" class="settings-select"><option value="left">Esquerda</option><option value="right">Direita</option><option value="top">Em cima</option><option value="bottom">Embaixo</option></select></label>
+        <label class="settings-orientation">Estilo<select id="dock-style" class="settings-select"><option value="notch">Minimalista</option><option value="classic">Expandido</option></select></label>
+        <div class="settings-turing"><span>Manter a barra aberta</span><button id="dock-pinned-toggle" type="button" aria-pressed="false">Desligado</button></div>
+      </section>
+      <section class="settings-section settings-turing-section" data-settings-page="ferramentas"><h3>Tela Turing · escritórios voxel</h3><div class="settings-turing"><span id="turing-status">Verificando tela USB…</span><div><button id="turing-rescan" type="button">Procurar novamente</button><button id="settings-turing" type="button">Desligada</button></div></div></section>
+      <label class="settings-orientation" data-settings-page="ferramentas">Orientação do Loft na tela USB<select id="turing-orientation"><option value="portrait">Retrato</option><option value="landscape">Paisagem · tela montada de lado</option></select></label>
+      <section class="settings-section settings-local-data" data-settings-page="dados"><h3>Dados locais</h3><p>Preferências, conexões e credenciais ficam isoladas neste perfil do Windows. O QuotaDesk não envia telemetria nem sincroniza dados.</p><p>Esta edição não importa conexões nem credenciais do QuotaDesk WinForms.</p></section>
+      <div id="settings-status" class="settings-status" role="status">Preferências salvas neste perfil local.</div>
+      <div class="settings-actions"><button id="settings-connections" type="button" class="primary-button">Gerenciar conexões</button></div>
+    </div>
+  </dialog>
+  <dialog id="connections-dialog" aria-labelledby="connections-title">
+    <div class="connections-shell">
+      <header class="connections-header"><div><p class="eyebrow">QUOTADESK · PERFIL LOCAL</p><h2 id="connections-title">Provedores e conexões</h2></div><button id="close-connections" class="dialog-close" aria-label="Fechar">×</button></header>
+      <p class="connections-note">Assinatura e cobrança por uso podem coexistir no mesmo provider. Credenciais ficam protegidas pelo Windows e não são retornadas à interface.</p>
+      <div id="connection-list" class="connection-list"></div>
+      <div id="connection-editor" class="connection-editor" hidden>
+        <h3 id="connection-editor-title">Nova conexão</h3>
+        <label>Provider<select id="connection-provider"></select></label>
+        <label>Tipo de conexão<select id="connection-option"></select></label>
+        <label>Nome<input id="connection-name" maxlength="80" autocomplete="off"></label>
+        <label>Conta ou observação<input id="connection-account" maxlength="120" autocomplete="off"></label>
+        <label id="workspace-field" hidden>Workspace ID<input id="connection-workspace" maxlength="120" autocomplete="off"></label>
+        <label id="secret-field" hidden>Chave Admin/Analytics<input id="connection-secret" type="password" autocomplete="new-password"></label>
+        <small id="secret-hint" class="secret-hint"></small>
+        <div class="editor-actions"><button id="cancel-connection">Cancelar</button><button id="save-connection" class="primary-button">Salvar conexão</button></div>
+      </div>
+      <div class="connections-footer"><span id="connections-status">Configurações armazenadas neste perfil local.</span><div><button id="connections-settings" type="button">Configurações principais</button><button id="add-connection" class="primary-button">+ Adicionar conexão</button></div></div>
+    </div>
+  </dialog>
+  <script type="module" src="loft.js"></script>
+</body>
+</html>

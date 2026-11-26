@@ -1,0 +1,1547 @@
+import { createLoftAnimation } from "./loft-animation.js";
+import { buildMonitorModel, buildQuotaRows, isSettingsPageVisible, transitionPanelState } from "./monitor-model.js";
+
+const $ = (selector) => document.querySelector(selector);
+const uiDemoMode = await window.__TAURI__.core.invoke("ui_demo_mode").catch(() => false);
+if (uiDemoMode) $("#demo-label").hidden = false;
+let traySettingsRequested = false, settingsHandlerReady = false;
+let panelVisible = true, providerUiReady = false, refreshRequestedWhileLoading = false;
+let notifyPending = true, notifyRenewals = true, soundOnAttention = false;
+let attentionAudioContext = null;
+let refreshIntervalSeconds = 15, providerPollTimers = [];
+let loftAnimationReady = false, loftAnimation = null;
+let sceneMode = "loft", backgroundMode = "dynamic", animatePersonas = true, animateMonitors = true;
+let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherTimer = null, monitorFrame = 0;
+let pendingSessions = [];
+const dismissedPendingKeys = new Set();
+void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
+  if (settingsHandlerReady) void openSettings();
+  else traySettingsRequested = true;
+}).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:panel-hidden", () => {
+  panelVisible = false;
+  stopLoftAnimation();
+}).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:panel-shown", () => {
+  panelVisible = true;
+  startLoftAnimation();
+  if (providerUiReady) refreshAllProviders();
+  else refreshRequestedWhileLoading = true;
+}).catch(() => {});
+window.addEventListener("focus", startLoftAnimation);
+window.addEventListener("blur", stopLoftAnimation);
+const canvas = $("#loft"), ctx = canvas.getContext("2d", { alpha: false });
+const turingCanvas = $("#turing-frame"), turingCtx = turingCanvas.getContext("2d");
+const landscapeCanvas = document.createElement("canvas");
+landscapeCanvas.width = 480; landscapeCanvas.height = 320;
+const landscapeCtx = landscapeCanvas.getContext("2d");
+const order = ["codex", "claude", "magnific", "antigravity", "figma", "openrouter"];
+let providerOrder = [...order], visibleProviders = [...order];
+const labels = { codex: "ChatGPT Codex", claude: "Claude Code", antigravity: "Antigravity", magnific: "Magnific", figma: "Figma Agent", openrouter: "OpenRouter" };
+const manifest = await fetch("assets/office/manifest.json").then((r) => r.json());
+const plate = await loadImage("assets/office/voxel-loft.png"), sprites = new Map();
+for (const id of order) for (const pose of ["type-a", "type-b", "look", "coffee"]) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
+let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingFrameInFlight = false, turingRetryAfter = 0, lastTuringFrameKey = null;
+loftAnimation = createLoftAnimation({
+  isReady: () => loftAnimationReady,
+  isVisible: () => panelVisible,
+  hasFocus: () => document.hasFocus(),
+  onFrame: () => { if (animatePersonas) frame++; if (animateMonitors) monitorFrame++; render(); },
+  schedule: (callback, intervalMs) => window.setInterval(callback, intervalMs),
+  cancel: (timer) => window.clearInterval(timer),
+});
+let positionLocked = false, turingLandscape = false;
+let providerStates = new Map();
+let categoryMembers = {};
+let antigravityGroup = null, antigravityGroups = [], lastAntigravitySnapshot = null, lastManualGroupStep = 0;
+let lastPersistedAntigravityGroup, preferencesLoaded = false;
+function loadImage(src) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = src; }); }
+function updatePanelClock() {
+  const now = new Date();
+  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(now).replace(".", "").toUpperCase();
+  const date = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(now);
+  $("#panel-date").textContent = weekday + ", " + date;
+  $("#panel-time").textContent = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(now);
+}
+updatePanelClock();
+setInterval(updatePanelClock, 15000);
+function render() {
+ const model = buildMonitorModel(order.map((id) => ({
+   id,
+   label: labels[id],
+   ...(id === "magnific" ? { category: "criativos", categoryLabel: "Criativos" } : {}),
+ })), {
+   provider_order: providerOrder,
+   visible_providers: visibleProviders,
+   category_members: categoryMembers,
+   page: page + 1,
+ }, 3);
+ page = model.page - 1;
+ const visibleOrder = model.visibleProviders.map((provider) => provider.selectedMember.id);
+ const pageCount = model.pageCount;
+ const selected = model.selected.map((provider) => provider.selectedMember.id);
+ $("#providers").dataset.count = String(selected.length);
+ for (const [id, item] of providerCards) item.card.hidden = !selected.includes(id);
+ model.selected.forEach((slot) => {
+   const member = slot.selectedMember;
+   const item = providerCards.get(member.id);
+   if (!item) return;
+   item.card.hidden = false;
+   item.card.dataset.provider = member.id;
+   item.card.dataset.category = slot.category ?? "";
+   item.card.style.setProperty("--provider-accent", providerAccent[member.id] ?? providerAccent.fallback);
+   item.icon.src = `assets/logos/${member.id}.png`;
+   item.icon.alt = "";
+   item.name.textContent = slot.category ? slot.label : member.label;
+   item.pill.textContent = slot.category ? member.label.toUpperCase() : statusPill(providerStates.get(member.id));
+   item.card.title = item.detail.title;
+   item.cycle.hidden = !slot.category || slot.members.length < 2;
+   if (!item.cycle.hidden) item.cycleLabel.textContent = `${slot.members.findIndex((entry) => entry.id === member.id) + 1}/${slot.members.length}`;
+ });
+ const roomWidth = manifest.providers[1].room[1];
+ if (canvas.width !== roomWidth * selected.length) canvas.width = roomWidth * selected.length;
+ ctx.clearRect(0, 0, canvas.width, canvas.height);
+ drawSceneSky(ctx, canvas.width, canvas.height, monitorFrame);
+ ctx.imageSmoothingEnabled = false;
+ selected.forEach((id, slot) => {
+   const room = manifest.providers.find((entry) => entry.id === id);
+   if (!room) return;
+   const sourceX = room.room[0], destX = slot * roomWidth;
+   ctx.drawImage(plate, sourceX * 2, 0, roomWidth * 2, manifest.height * 2, destX, 0, roomWidth, manifest.height);
+   const index = order.indexOf(id);
+   if (room.screen) paintMonitorScreen(ctx, destX + room.screen[0] - sourceX, room.screen[1], room.screen[2], room.screen[3], id, providerStates.get(id) ?? "unknown", monitorFrame + index * 5);
+   const cycle = Math.floor(frame / 7 + index * 5) % 4;
+   const state = providerStates.get(id) ?? "unknown";
+   const pose = !animatePersonas ? (state === "working" ? "type-a" : state === "idle" ? "coffee" : "look")
+     : state === "working" ? (cycle % 2 ? "type-a" : "type-b") : state === "idle" ? (cycle % 2 ? "coffee" : "look") : state === "waiting" ? "look" : (cycle % 2 ? "type-a" : "look");
+   const sprite = sprites.get(id + ":" + pose) || sprites.get(id + ":type-a");
+   if (sprite) {
+     const w = sprite.width * room.spriteScale, h = sprite.height * room.spriteScale;
+     const x = destX + room.seat - sourceX;
+     ctx.drawImage(sprite, x - w / 2, manifest.floorY - h, w, h);
+   }
+ });
+ const first = selected.length ? page * 3 + 1 : 0;
+ const last = Math.min(visibleOrder.length, page * 3 + selected.length);
+ $("#room-range").textContent = "Salas " + first + "–" + last + " de " + visibleOrder.length;
+ $("#previous").disabled = page === 0;
+ $("#next").disabled = page >= pageCount - 1;
+}
+function drawSceneSky(target, width, height, tick) {
+  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
+  const toHour = (value) => { const match = value?.match(/T(\d{2}):(\d{2})/); return match ? Number(match[1]) + Number(match[2]) / 60 : null; };
+  const sunrise = weatherSnapshot ? (toHour(weatherSnapshot.sunrise) ?? 6) : 6;
+  const sunset = weatherSnapshot ? (toHour(weatherSnapshot.sunset) ?? 19) : 19;
+  const night = backgroundMode === "night" || hour < sunrise || hour >= sunset;
+  const gradient = target.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, night ? "#11172b" : "#4d88c4");
+  gradient.addColorStop(.7, night ? "#303653" : "#d88464");
+  gradient.addColorStop(1, night ? "#42364b" : "#f0b076");
+  target.fillStyle = gradient; target.fillRect(0, 0, width, height);
+  if (night) {
+    target.fillStyle = "rgba(235,241,255,.78)";
+    for (let i = 0; i < 34; i++) target.fillRect((i * 137 + 31) % width, (i * 71 + 17) % Math.max(1, Math.floor(height * .55)), 1 + (i % 5 === 0 ? 1 : 0), 1 + (i % 5 === 0 ? 1 : 0));
+    target.fillStyle = "#f4e6bf"; target.beginPath(); target.arc(width * .78, height * .22, Math.max(5, height * .055), 0, Math.PI * 2); target.fill();
+  } else {
+    target.fillStyle = "#ffe39a"; target.beginPath(); target.arc(width * Math.min(.88, Math.max(.12, (hour - sunrise) / Math.max(1, sunset - sunrise))), height * .27, Math.max(7, height * .08), 0, Math.PI * 2); target.fill();
+  }
+  const code = weatherSnapshot ? weatherSnapshot.weather_code : 0;
+  const clouds = weatherSnapshot && weatherSnapshot.cloud_cover > 45 ? Math.min(7, 2 + Math.floor(weatherSnapshot.cloud_cover / 18)) : code >= 45 ? 5 : 1;
+  for (let i = 0; i < clouds; i++) {
+    const x = ((i * 181 + tick * (i % 2 ? -.15 : .1)) % (width + 80) + width + 80) % (width + 80) - 40;
+    const y = height * (.18 + (i % 3) * .09); target.fillStyle = night ? "rgba(103,116,147,.5)" : "rgba(229,239,247,.68)";
+    target.fillRect(x, y + 4, 34, 8); target.fillRect(x + 8, y, 18, 9); target.fillRect(x + 22, y + 2, 16, 10);
+  }
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95 || (code >= 71 && code <= 77)) {
+    const snow = code >= 71 && code <= 77; target.strokeStyle = snow ? "rgba(230,240,255,.6)" : "rgba(175,207,244,.55)";
+    for (let i = 0; i < Math.min(45, width / 7); i++) { const x = (i * 47 + tick * .65) % width, y = (i * 83 + tick * (snow ? .2 : 1)) % height; target.beginPath(); target.moveTo(x,y); target.lineTo(x - (snow ? 0 : 2), y + (snow ? 2 : 6)); target.stroke(); }
+  }
+}
+function paintMonitorScreen(target, x, y, width, height, id, state, tick) {
+  target.save(); target.beginPath(); target.rect(x,y,width,height); target.clip();
+  target.fillStyle = "#080b12"; target.fillRect(x,y,width,height);
+  const u = Math.max(1,width/38), v = Math.max(1,height/13), accent = providerAccent[id] || "#73b7ff";
+  const pixel = (color,px,py,w,h) => { target.fillStyle=color; target.fillRect(x+px*u,y+py*v,Math.max(1,w*u),Math.max(1,h*v)); };
+  if (state === "working") {
+    pixel("#202637",0,0,38,2); pixel(accent,2,1,7,1);
+    for(let row=0;row<Math.max(3,Math.floor(height/(v*2.3)));row++){const hash=((row+Math.floor(tick/3))*31+order.indexOf(id)*67)>>>0;pixel("#56627a",1,3+row*2,1,1);pixel(row%3===0?accent:row%3===1?"#77c9ef":"#d7dff0",4+hash%4,3+row*2,7+hash%11,1);}
+  } else if(state === "waiting") { pixel("#66748d",3,3,22,1);pixel("#414c63",3,5,17,1);pixel("#414c63",3,7,12,1);pixel(accent,3,10,Math.floor(tick/4)%2?3:1,2);
+  } else if(state === "unknown") { for(let i=0;i<28;i++){target.fillStyle="rgba(160,180,220,"+(.18+(i%5)*.08)+")";target.fillRect(x+((i*17+Math.floor(tick/2)*11)%38)*u,y+((i*7+tick)%13)*v,u,v);}
+  } else if(id === "claude") { const cx=19,cy=6,r=3+Math.floor((Math.sin(tick/4)+1)*2);for(let a=0;a<8;a++){const angle=a*Math.PI/4+tick/26;for(let k=1;k<r+3;k++)pixel(accent,Math.round(cx+Math.cos(angle)*k),Math.round(cy+Math.sin(angle)*k),1,1);}
+  } else if(id === "antigravity") { const colors=["#4285f4","#ea4335","#fbbc05","#34a853"],c=colors[Math.floor(tick/6)%4];for(let r=0;r<6;r++){pixel(c,18-Math.floor(r/2),6-r,1+Math.floor(r/2)*2,1);pixel(c,18-Math.floor(r/2),6+r,1+Math.floor(r/2)*2,1);}
+  } else if(id === "figma") { const colors=["#f24e1e","#a259ff","#1abcfe"];for(let i=0;i<3;i++){pixel("#272b36",2+i*12,2,10,9);pixel(colors[i],3+i*12,3,8,2);pixel("#9aa7bd",3+i*12,6,6,1);}
+  } else if(id === "openrouter") { const nodes=[[4,3],[34,3],[4,10],[34,10]],cx=19,cy=6;target.strokeStyle=accent;target.globalAlpha=.65;for(const n of nodes){target.beginPath();target.moveTo(x+cx*u,y+cy*v);target.lineTo(x+n[0]*u,y+n[1]*v);target.stroke();pixel("#e6e8f0",n[0],n[1],1,1);}const n=nodes[Math.floor(tick/12)%4],t=tick%12/12;pixel("#fff",Math.round(cx+(n[0]-cx)*t),Math.round(cy+(n[1]-cy)*t),1,1);pixel(accent,cx,cy,2,2);
+  } else { const bx=tick%Math.max(1,Math.floor(width/u-8)),by=Math.round((Math.sin(tick/5)+1)*3);pixel(accent,bx,by,6,4);pixel("rgba(90,160,255,.35)",Math.max(0,bx-2),Math.max(0,by-1),6,4); }
+  target.restore();
+}
+const providerAccent = { codex: "#249eff", claude: "#ff6b16", magnific: "#d345f5", antigravity: "#8772ff", figma: "#55b9ff", openrouter: "#55b9ff", fallback: "#55b9ff" };
+function statusPill(state) {
+  return ({ working: "TRABALHANDO", waiting: "AGUARDANDO", idle: "OCIOSO", unknown: "SEM SINAL" })[state] ?? "SEM SINAL";
+}
+function cycleCategory(category, step) {
+  const model = buildMonitorModel(order.map((id) => ({ id, label: labels[id], ...(id === "magnific" ? { category: "criativos", categoryLabel: "Criativos" } : {}) })), {
+    provider_order: providerOrder, visible_providers: visibleProviders, category_members: categoryMembers, page: page + 1,
+  }, 3);
+  const next = model.cycleCategoryMember(`category:${category}`, step);
+  if (!next) return;
+  categoryMembers = { ...categoryMembers, [category]: next.id };
+  render();
+  if (next.id === "codex") void refreshProviderQuota(next.id, "codex_quota");
+  else if (next.id === "claude") void refreshProviderQuota(next.id, "claude_quota");
+  else if (next.id === "magnific" || next.id === "openrouter") void refreshMcpQuota(next.id);
+  else if (next.id === "figma") void refreshFigmaHealth();
+}
+function startLoftAnimation() {
+  if (sceneMode === "loft" && (animatePersonas || animateMonitors)) loftAnimation?.start();
+  else loftAnimation?.stop();
+}
+
+function stopLoftAnimation() {
+  loftAnimation?.stop();
+}
+
+function scheduleProviderPolling(seconds) {
+  for (const timer of providerPollTimers) clearInterval(timer);
+  refreshIntervalSeconds = seconds;
+  if (uiDemoMode) { providerPollTimers = []; return; }
+  const interval = seconds * 1000;
+  providerPollTimers = [
+    setInterval(() => { if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); } }, interval),
+    setInterval(() => {
+      if (!panelVisible) return;
+      if (visibleProviders.includes("codex")) void refreshProviderQuota("codex", "codex_quota");
+      if (visibleProviders.includes("claude")) void refreshProviderQuota("claude", "claude_quota");
+    }, interval),
+    setInterval(() => {
+      if ((panelVisible && visibleProviders.includes("antigravity")) || turingEnabled) void refreshAntigravity();
+    }, interval),
+    setInterval(() => {
+      if (!panelVisible) return;
+      if (visibleProviders.includes("magnific")) void refreshMcpQuota("magnific");
+      if (visibleProviders.includes("openrouter")) void refreshMcpQuota("openrouter");
+    }, Math.max(60000, interval)),
+  ];
+}
+$("#previous").addEventListener("click",()=>{page=Math.max(0,page-1);render();}); $("#next").addEventListener("click",()=>{page++;render();});
+const providerCards = new Map();
+for (const id of order) {
+  const card = document.createElement("div");
+  card.className = "provider";
+  card.dataset.provider = id;
+  card.dataset.state = "unknown";
+  const head = document.createElement("div"); head.className = "provider-head";
+  const icon = document.createElement("img"); icon.className = "provider-icon"; icon.src = `assets/logos/${id}.png`; icon.alt = "";
+  const identity = document.createElement("div"); identity.className = "provider-identity";
+  const name = document.createElement("strong");
+  name.textContent = labels[id];
+  const detail = document.createElement("small");
+  detail.textContent = "Consultando estado local…";
+  const pillRow = document.createElement("div"); pillRow.className = "provider-pill-row";
+  const pill = document.createElement("span"); pill.className = "provider-pill"; pill.textContent = "SEM SINAL";
+  const cycle = document.createElement("div"); cycle.className = "category-cycle"; cycle.hidden = true;
+  const cyclePrevious = document.createElement("button"); cyclePrevious.type = "button"; cyclePrevious.innerHTML = '<img src="icons/lucide/chevron-left.svg" alt="">'; cyclePrevious.setAttribute("aria-label", "Provider criativo anterior");
+  const cycleLabel = document.createElement("span"); cycleLabel.className = "category-cycle-label";
+  const cycleNext = document.createElement("button"); cycleNext.type = "button"; cycleNext.innerHTML = '<img src="icons/lucide/chevron-right.svg" alt="">'; cycleNext.setAttribute("aria-label", "Próximo provider criativo");
+  cyclePrevious.addEventListener("click", () => cycleCategory("criativos", -1));
+  cycleNext.addEventListener("click", () => cycleCategory("criativos", 1));
+  cycle.append(cyclePrevious, cycleLabel, cycleNext);
+  pillRow.append(pill, cycle);
+  identity.append(name, pillRow);
+  const menu = document.createElement("button"); menu.type = "button"; menu.className = "provider-menu"; menu.innerHTML = '<img src="icons/lucide/ellipsis.svg" alt="">';
+  menu.setAttribute("aria-label", `Opções de ${labels[id]}`);
+  menu.addEventListener("click", () => { $("#manage-connections").click(); });
+  head.append(icon, identity, menu);
+  const divider = document.createElement("div"); divider.className = "provider-divider";
+  const limits = document.createElement("div");
+  limits.className = "provider-limits";
+  limits.hidden = true;
+  const groupPicker = document.createElement("div");
+  groupPicker.className = "provider-group-picker";
+  groupPicker.hidden = true;
+  const previousGroup = document.createElement("button");
+  previousGroup.type = "button"; previousGroup.innerHTML = '<img src="icons/lucide/chevron-left.svg" alt="">'; previousGroup.setAttribute("aria-label", "Grupo de modelos anterior");
+  const groupLabel = document.createElement("small"); groupLabel.className = "provider-group-label";
+  const nextGroup = document.createElement("button");
+  nextGroup.type = "button"; nextGroup.innerHTML = '<img src="icons/lucide/chevron-right.svg" alt="">'; nextGroup.setAttribute("aria-label", "Próximo grupo de modelos");
+  previousGroup.addEventListener("click", () => stepAntigravityGroup(-1));
+  nextGroup.addEventListener("click", () => stepAntigravityGroup(1));
+  groupPicker.append(previousGroup, groupLabel, nextGroup);
+  card.append(head, divider, limits, detail, groupPicker);
+  $("#providers").append(card);
+  providerCards.set(id, { card, detail, icon, name, pill, cycle, cycleLabel, menu, limits, groupPicker, groupLabel });
+}
+const stateLabels = { working: "Trabalhando", waiting: "Aguardando", idle: "Ocioso", unknown: "Sem sinal" };
+async function refreshStatuses(force = false) {
+  if (uiDemoMode) return;
+  try {
+    const snapshot = await window.__TAURI__.core.invoke("provider_statuses", { force });
+    providerStates = new Map(snapshot.providers.map((provider) => [provider.id, provider.state]));
+    for (const provider of snapshot.providers) {
+      const card = providerCards.get(provider.id);
+      if (!card) continue;
+      card.card.dataset.state = provider.state;
+      card.detail.textContent = `${stateLabels[provider.state] ?? "Sem sinal"} · ${provider.detail}`;
+      card.detail.title = `${provider.source}${provider.updated_at ? ` · atualizado em ${new Date(Number(provider.updated_at) * 1000).toLocaleTimeString()}` : ""}`;
+    }
+    render();
+  } catch {
+    for (const { card, detail } of providerCards.values()) {
+      if (card.dataset.state === "unknown") detail.textContent = "Estado local indisponível";
+    }
+  }
+}
+
+function pendingSessionKey(session) {
+  return `${session.project}\u0000${session.kind}\u0000${session.since_ms}`;
+}
+
+function pendingAge(sinceMs) {
+  const seconds = Math.max(0, Math.floor((Date.now() - sinceMs) / 1000));
+  if (seconds < 60) return "agora";
+  if (seconds < 3600) return `há ${Math.floor(seconds / 60)} min`;
+  return `há ${Math.floor(seconds / 3600)} h`;
+}
+
+function renderPendingSessions() {
+  const list = $("#pending-list"), button = $("#pending-open"), dismissAll = $("#dismiss-all-pending");
+  const currentKeys = new Set(pendingSessions.map(pendingSessionKey));
+  for (const key of dismissedPendingKeys) if (!currentKeys.has(key)) dismissedPendingKeys.delete(key);
+  const visible = pendingSessions.filter((session) => !dismissedPendingKeys.has(pendingSessionKey(session)));
+  const count = $("#pending-count");
+  count.textContent = String(visible.length);
+  count.hidden = visible.length === 0;
+  button.title = visible.length ? `${visible.length} sessÃ£o(Ãµes) aguardando vocÃª` : "Avisos pendentes";
+  button.classList.toggle("has-pending", visible.length > 0);
+  button.setAttribute("aria-label", `${visible.length} sessão(ões) aguardando você`);
+  dismissAll.disabled = visible.length === 0;
+  list.replaceChildren();
+  if (!visible.length) {
+    const empty = document.createElement("p");
+    empty.className = "pending-empty";
+    empty.textContent = pendingSessions.length ? "Todos os avisos foram dispensados." : "Nenhuma sessão aguardando você.";
+    list.append(empty);
+    return;
+  }
+  for (const session of visible) {
+    const entry = document.createElement("div"); entry.className = "pending-entry";
+    const main = document.createElement("div"); main.className = "pending-entry-main";
+    const title = document.createElement("strong"); title.textContent = `Claude Code · ${session.project}`;
+    const detail = document.createElement("small"); detail.textContent = `${session.kind} · ${pendingAge(session.since_ms)}`;
+    const dismiss = document.createElement("button"); dismiss.type = "button"; dismiss.textContent = "Dispensar";
+    dismiss.addEventListener("click", () => { dismissedPendingKeys.add(pendingSessionKey(session)); renderPendingSessions(); });
+    main.append(title, detail); entry.append(main, dismiss); list.append(entry);
+  }
+}
+
+async function refreshPendingSessions() {
+  if (uiDemoMode) return;
+  try {
+    pendingSessions = await window.__TAURI__.core.invoke("claude_pending_sessions");
+    renderPendingSessions();
+  } catch { /* Keep the last in-memory view if the local listener is unavailable. */ }
+}
+
+$("#pending-open").addEventListener("click", () => {
+  renderPendingSessions();
+  $("#pending-dialog").showModal();
+});
+void window.__TAURI__.event.listen("quotadesk:attention-sound", () => { void playAttentionSound(); }).catch(() => {});
+
+async function enableAttentionSound() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return false;
+  try {
+    attentionAudioContext ??= new AudioContextClass();
+    await attentionAudioContext.resume();
+    return attentionAudioContext.state === "running";
+  } catch { return false; }
+}
+
+async function playAttentionSound() {
+  const context = attentionAudioContext;
+  if (!context || context.state === "closed") return;
+  try {
+    await context.resume();
+    const oscillator = context.createOscillator(), gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = 660;
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.18);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.19);
+  } catch {}
+}
+$("#close-pending").addEventListener("click", () => $("#pending-dialog").close());
+$("#dismiss-all-pending").addEventListener("click", () => {
+  for (const session of pendingSessions) dismissedPendingKeys.add(pendingSessionKey(session));
+  renderPendingSessions();
+});
+
+async function refreshProviderQuota(id, command, force = false) {
+  if (uiDemoMode) return;
+  const card = providerCards.get(id);
+  if (!card) return;
+  try {
+    const quota = await window.__TAURI__.core.invoke(command, { force });
+    renderQuota(card, quota);
+  } catch {
+    card.limits.hidden = false;
+    card.limits.textContent = "Limites locais indisponíveis";
+  }
+}
+
+async function refreshFigmaHealth() {
+  if (uiDemoMode) return;
+  const card = providerCards.get("figma");
+  if (!card) return;
+  try {
+    const health = await window.__TAURI__.core.invoke("refresh_figma_health");
+    card.detail.textContent = `${health.label} · ${health.detail}`;
+    card.card.dataset.state = health.service_state === "operational" ? "idle" : "unknown";
+    card.card.title = `Status público do Figma · ${health.checked_at ? new Date(health.checked_at * 1000).toLocaleString() : "sem consulta"}`;
+    card.limits.hidden = false;
+    card.limits.textContent = health.quota_notice;
+  } catch {
+    card.detail.textContent = "Status público do Figma indisponível";
+    card.limits.hidden = false;
+    card.limits.textContent = "Créditos individuais não disponíveis pela API pública";
+  }
+}
+
+function renderQuota(card, quota) {
+  card.limits.replaceChildren();
+  const presentedRows = buildQuotaRows(quota, card.card.dataset.provider);
+  if (quota.windows?.length) {
+    card.limits.hidden = false;
+    for (const [index, source] of quota.windows.slice(0, 2).entries()) {
+      const window = presentedRows[index];
+      const used = window.usedPercent;
+      const row = document.createElement("div"); row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${window.status === "expired" ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}`;
+      const heading = createQuotaHeading(source.label || "Uso", used === null ? "--" : used.toFixed(0)+"%");
+      const track = document.createElement("div"); track.className = "quota-track";
+      if (used !== null) { track.setAttribute("role", "meter"); track.setAttribute("aria-valuenow", String(used)); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); }
+      else track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("span"); fill.style.width = used === null ? "0%" : used+"%"; track.append(fill);
+      const footer = document.createElement("div"); footer.className = "quota-footer";
+      const baseRemaining = window.amount ?? (window.remainingPercent === null ? window.resetHint : `${window.remainingPercent.toFixed(0)}% restante`);
+      const baseReset = window.resetAt ? (window.status === "expired" ? "renovação pendente" : `renova em ${formatResetDuration(window.resetAt)}`) : "";
+      const remaining = document.createElement("span"); remaining.textContent = baseRemaining;
+      const reset = document.createElement("span"); reset.textContent = baseReset;
+      footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
+      if (window.status !== "missing" && window.detailText) {
+        row.setAttribute("role", "button"); row.tabIndex = 0;
+        row.setAttribute("aria-label", `${window.label}: alternar detalhe de renovação e ritmo`);
+        const toggleDetail = () => {
+          const showing = row.dataset.detailOpen !== "true";
+          row.dataset.detailOpen = String(showing);
+          row.classList.toggle("is-detail-open", showing);
+          remaining.textContent = showing ? window.detailText : baseRemaining;
+          reset.textContent = showing ? "" : baseReset;
+        };
+        row.addEventListener("click", toggleDetail);
+        row.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleDetail(); }
+        });
+      }
+    }
+    if (["magnific", "openrouter"].includes(card.card.dataset.provider)) appendCreditPacePlaceholder(card.limits, quota.demo_pace);
+    if (quota.stale) { const stale = document.createElement("small"); stale.className = "quota-stale"; stale.textContent = "Leitura desatualizada"; card.limits.append(stale); }
+  } else if (quota.error) {
+    card.limits.hidden = false;
+    for (const window of presentedRows) {
+      const row = document.createElement("div"); row.className = "quota-row is-unknown";
+      const heading = createQuotaHeading(window.label, "--");
+      const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("span"); fill.style.width = "0%"; track.append(fill);
+      const footer = document.createElement("div"); footer.className = "quota-footer";
+      const remaining = document.createElement("span"); remaining.textContent = "Sem leitura local disponível";
+      const reset = document.createElement("span"); reset.textContent = "";
+      footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
+    }
+    if (["magnific", "openrouter"].includes(card.card.dataset.provider)) appendCreditPacePlaceholder(card.limits);
+  } else {
+    card.limits.hidden = false;
+    const id = card.card.dataset.provider;
+    const windows = id === "codex" || id === "claude" ? ["5 HORAS", "SEMANAL"] : [id === "magnific" || id === "openrouter" ? "CRÉDITOS" : "LIMITES"];
+    for (const label of windows) {
+      const row = document.createElement("div"); row.className = "quota-row is-unknown";
+      const heading = createQuotaHeading(label, "--");
+      const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("span"); fill.style.width = "0%"; track.append(fill);
+      const footer = document.createElement("div"); footer.className = "quota-footer";
+      const remaining = document.createElement("span"); remaining.textContent = "Conecte uma conta para consultar";
+      const reset = document.createElement("span"); reset.textContent = "";
+      footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
+    }
+    if (["magnific", "openrouter"].includes(id)) appendCreditPacePlaceholder(card.limits);
+  }
+}
+function createQuotaHeading(label, value) {
+  const heading = document.createElement("div"); heading.className = "quota-heading";
+  const title = document.createElement("strong"); title.textContent = label;
+  const used = document.createElement("span"); used.className = "quota-used";
+  const caption = document.createElement("small"); caption.textContent = "usado";
+  const amount = document.createElement("strong"); amount.textContent = value;
+  used.append(caption, amount); heading.append(title, used);
+  return heading;
+}
+function formatResetDuration(resetAt) {
+  const minutes = Math.max(0, Math.round((resetAt * 1000 - Date.now()) / 60000));
+  const days = Math.floor(minutes / 1440), hours = Math.floor((minutes % 1440) / 60), remainder = minutes % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${remainder}min`;
+  return `${remainder}min`;
+}
+function appendCreditPacePlaceholder(container, pace = null) {
+  const row = document.createElement("div"); row.className = `quota-row quota-pace${pace ? "" : " is-unknown"}`;
+  row.append(createQuotaHeading("RITMO", pace?.value ?? "--/dia"));
+  const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
+  const fill = document.createElement("span"); fill.style.width = `${pace?.percent ?? 0}%`; track.append(fill);
+  const footer = document.createElement("div"); footer.className = "quota-footer"; footer.textContent = pace?.detail ?? "Histórico de ritmo indisponível";
+  row.append(track, footer); container.append(row);
+}
+function applyDemoData() {
+  const now = Math.floor(Date.now() / 1000);
+  weatherSnapshot = { city: "São Paulo, SP", weather_code: 3, cloud_cover: 78, temperature_c: 22, sunrise: "2026-11-26T05:12", sunset: "2026-11-26T18:18", observed_at: "simulado" };
+  const hours = (value) => value * 3600, days = (value) => value * 86400;
+  const quota = (rows, extra = {}) => ({
+    windows: rows.map(([label, used, reset, amount]) => ({ label, used_percent: used, resets_at: reset ? now + reset : null, ...(amount ? { amount } : {}) })),
+    ...extra,
+  });
+  const data = {
+    codex: quota([["5 HORAS", 7, hours(3) + 24 * 60], ["SEMANAL", 16, days(6) + hours(11)]]),
+    claude: quota([["5 HORAS", 2, hours(4) + 38 * 60], ["SEMANAL", 87, days(3) + hours(22)]]),
+    magnific: quota([["CRÉDITOS", 48, 0, "23.400 disponíveis de 45.000"]], {
+      demo_pace: { value: "~1.665/dia", percent: 50, detail: "acaba em ~13d 16h (10/12)" },
+    }),
+    antigravity: quota([["GEMINI · SEMANAL", 30, days(6) + hours(23)]]),
+    figma: quota([["SERVIÇO", 0, 0, "Operacional (simulado)"]]),
+    openrouter: quota([["CRÉDITOS", 42, days(23), "Saldo de demonstração"]]),
+  };
+  providerStates = new Map([["codex", "idle"], ["claude", "idle"], ["magnific", "idle"], ["antigravity", "working"], ["figma", "idle"], ["openrouter", "idle"]]);
+  render();
+  for (const [id, item] of providerCards) {
+    item.detail.textContent = "Dados demonstrativos · sem consulta ao provider";
+    item.detail.title = "Amostra sintética local";
+    item.card.title = "Demonstração: valores fictícios";
+    renderQuota(item, data[id]);
+  }
+}
+async function refreshMcpQuota(providerId) {
+  if (uiDemoMode) return;
+  const card = providerCards.get(providerId);
+  if (!card) return;
+  try {
+    const quota = await window.__TAURI__.core.invoke("mcp_quota", { providerId });
+    renderQuota(card, quota);
+    if (quota.windows?.length) {
+      card.card.dataset.state = "idle";
+      card.detail.textContent = quota.stale ? "Saldo desatualizado · mostrando a última leitura" : "Conta conectada · leitura somente de créditos";
+    } else if (quota.error) {
+      card.card.dataset.state = "unknown";
+      card.detail.textContent = quota.error;
+    }
+  } catch {
+    card.card.dataset.state = "unknown";
+    card.detail.textContent = "Não foi possível ler os créditos";
+  }
+}
+
+async function refreshAntigravity(force = false) {
+  if (uiDemoMode) return;
+  const card = providerCards.get("antigravity");
+  if (!card) return;
+  try {
+    const snapshot = await window.__TAURI__.core.invoke("antigravity_quota", { force });
+    applyAntigravitySnapshot(card, snapshot);
+  } catch {
+    card.card.dataset.state = "unknown";
+    card.detail.textContent = "Estado local do Antigravity indisponível";
+    card.limits.hidden = false;
+    card.limits.textContent = "Limites locais indisponíveis";
+  }
+}
+
+function groupForWindow(window) {
+  if (window.group) return window.group;
+  return window.label.includes(" · ") ? window.label.split(" · ", 1)[0] : window.label;
+}
+
+function applyAntigravitySnapshot(card, snapshot) {
+  providerStates.set("antigravity", snapshot.activity_state);
+  card.card.dataset.state = snapshot.activity_state;
+  card.detail.textContent = `${stateLabels[snapshot.activity_state] ?? "Sem sinal"} · ${snapshot.activity_detail}`;
+  card.card.title = "Servidor local do Antigravity em loopback";
+  const groups = [...new Set((snapshot.quota.windows ?? []).map(groupForWindow))];
+  if (lastAntigravitySnapshot && Date.now() - lastManualGroupStep >= 30 * 60 * 1000) {
+    const previous = new Map(lastAntigravitySnapshot.quota.windows.map((window) => [window.label, window.used_percent]));
+    const increased = snapshot.quota.windows
+      .filter((window) => previous.has(window.label) && window.used_percent > previous.get(window.label) + 0.05)
+      .sort((left, right) => right.used_percent - left.used_percent)[0];
+    if (increased) antigravityGroup = groupForWindow(increased);
+  }
+  antigravityGroups = groups;
+  if (groups.length && !groups.includes(antigravityGroup)) antigravityGroup = groups[0];
+  const selected = groups.includes(antigravityGroup) ? antigravityGroup : null;
+  card.groupPicker.hidden = groups.length < 2;
+  if (selected) {
+    const index = groups.indexOf(selected);
+    card.groupLabel.textContent = `${selected} (${index + 1}/${groups.length})`;
+    card.groupLabel.title = selected;
+    renderQuota(card, {
+      ...snapshot.quota,
+      windows: snapshot.quota.windows.filter((window) => groupForWindow(window) === selected)
+    });
+  } else {
+    renderQuota(card, snapshot.quota);
+  }
+  if (preferencesLoaded && antigravityGroup !== lastPersistedAntigravityGroup) {
+    lastPersistedAntigravityGroup = antigravityGroup;
+    void window.__TAURI__.core.invoke("set_antigravity_group", { group: antigravityGroup }).catch(() => {});
+  }
+  lastAntigravitySnapshot = snapshot;
+}
+
+function stepAntigravityGroup(step) {
+  if (antigravityGroups.length < 2) return;
+  const index = Math.max(0, antigravityGroups.indexOf(antigravityGroup));
+  antigravityGroup = antigravityGroups[(index + step + antigravityGroups.length) % antigravityGroups.length];
+  lastManualGroupStep = Date.now();
+  const card = providerCards.get("antigravity");
+  if (card && lastAntigravitySnapshot) applyAntigravitySnapshot(card, lastAntigravitySnapshot);
+}
+
+function visibleTuringProviders() {
+  return buildMonitorModel(order.map((id) => ({ id, label: labels[id] })), {
+    provider_order: providerOrder,
+    visible_providers: visibleProviders,
+  }, 3).visibleProviders.map((provider) => provider.selectedMember.id);
+}
+
+function turingPagesCount() {
+  return Math.max(1, Math.ceil(visibleTuringProviders().length / 3));
+}
+
+function drawTuringFrame(view) {
+  const turingProviders = visibleTuringProviders();
+  if (turingLandscape) {
+    drawTuringLandscape(view, turingProviders);
+    return;
+  }
+  const rowHeight = 160, scale = 148 / manifest.height, roomWidth = 363 * scale;
+  drawSceneSky(turingCtx, 320, 480, monitorFrame);
+  turingCtx.imageSmoothingEnabled = false;
+  for (const [row, id] of turingProviders.slice(view * 3, view * 3 + 3).entries()) {
+    const room = manifest.providers.find((candidate) => candidate.id === id);
+    if (!room) continue;
+    const x = (320 - roomWidth) / 2, y = row * rowHeight + 6;
+    turingCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
+      x, y, roomWidth, 148);
+    const state = providerStates.get(id) ?? "unknown";
+    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(turingCtx, x + (sx - room.room[0]) * scale, y + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6)); }
+    const pose = state === "working" ? (Math.floor(turingFrame / 7 + row * 5) % 2 ? "type-a" : "type-b")
+      : state === "idle" ? "coffee" : "look";
+    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
+    if (sprite) {
+      const width = sprite.width * room.spriteScale * scale, height = sprite.height * room.spriteScale * scale;
+      const seatX = x + (room.seat - room.room[0]) * scale;
+      turingCtx.drawImage(sprite, seatX - width / 2, y + manifest.floorY * scale - height, width, height);
+    }
+  }
+}
+
+function drawTuringLandscape(view, turingProviders) {
+  landscapeCtx.fillStyle = "#080a0e";
+  landscapeCtx.fillRect(0, 0, 480, 320);
+  landscapeCtx.imageSmoothingEnabled = false;
+  for (const [column, id] of turingProviders.slice(view * 3, view * 3 + 3).entries()) {
+    const room = manifest.providers.find((candidate) => candidate.id === id);
+    if (!room) continue;
+    const x = column * 160, scale = 148 / room.room[1], roomHeight = manifest.height * scale;
+    landscapeCtx.save(); landscapeCtx.translate(x, 0); drawSceneSky(landscapeCtx, 160, 320, monitorFrame); landscapeCtx.restore();
+    landscapeCtx.fillStyle = "#dce5f5";
+    landscapeCtx.font = "12px system-ui";
+    landscapeCtx.textAlign = "center";
+    landscapeCtx.fillText(labels[id], x + 80, 20, 148);
+    const artY = 43 + (220 - roomHeight) / 2;
+    landscapeCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
+      x + 6, artY, 148, roomHeight);
+    const state = providerStates.get(id) ?? "unknown";
+    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(landscapeCtx, x + 6 + (sx - room.room[0]) * scale, artY + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6)); }
+    const pose = state === "working" ? (Math.floor(turingFrame / 7 + column * 5) % 2 ? "type-a" : "type-b")
+      : state === "idle" ? "coffee" : "look";
+    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
+    if (sprite) {
+      const spriteScale = scale * room.spriteScale;
+      const width = sprite.width * spriteScale, height = sprite.height * spriteScale;
+      const seatX = x + 6 + (room.seat - room.room[0]) * scale;
+      const floorY = artY + manifest.floorY * scale;
+      landscapeCtx.drawImage(sprite, seatX - width / 2, floorY - height, width, height);
+    }
+    if (column < 2) {
+      landscapeCtx.fillStyle = "#30394b";
+      landscapeCtx.fillRect(x + 159, 0, 1, 320);
+    }
+  }
+  turingCtx.setTransform(1, 0, 0, 1, 0, 0);
+  turingCtx.clearRect(0, 0, 320, 480);
+  turingCtx.translate(320, 0);
+  turingCtx.rotate(Math.PI / 2);
+  turingCtx.drawImage(landscapeCanvas, 0, 0);
+  turingCtx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+async function pushTuringFrame(view = turingPage) {
+  if (!turingEnabled || turingFrameInFlight || Date.now() < turingRetryAfter) return;
+  const turingProviders = visibleTuringProviders();
+  const ids = turingProviders.slice(view * 3, view * 3 + 3);
+  const states = ids.map((id) => providerStates.get(id) ?? "unknown");
+  const animationStep = animatePersonas || animateMonitors ? Math.floor(turingFrame / 64) : 0;
+  const frameKey = JSON.stringify([view, turingLandscape, ids, states, animationStep]);
+  if (frameKey === lastTuringFrameKey) return;
+  turingFrameInFlight = true;
+  try {
+    drawTuringFrame(view);
+    const image = turingCanvas.toDataURL("image/png").split(",", 2)[1];
+    await window.__TAURI__.core.invoke("turing_send_frame", { framePngBase64: image });
+    lastTuringFrameKey = frameKey;
+    $("#turing-toggle").title = "Tela Turing conectada · somente escritórios voxel";
+  } catch (error) {
+    lastTuringFrameKey = null;
+    turingRetryAfter = Date.now() + 5000;
+    $("#turing-toggle").title = String(error);
+  } finally {
+    turingFrameInFlight = false;
+  }
+}
+
+async function refreshTuringStatus() {
+  try {
+    const status = await window.__TAURI__.core.invoke("turing_screen_status");
+    const button = $("#turing-toggle");
+    button.textContent = `Tela Turing: ${turingEnabled ? "ligada" : "desligada"}`;
+    button.setAttribute("aria-pressed", String(turingEnabled));
+    const settingsButton = $("#settings-turing");
+    if (settingsButton) settingsButton.textContent = turingEnabled ? "Ligada" : "Desligada";
+    const statusLabel = $("#turing-status");
+    if (statusLabel) statusLabel.textContent = status.connected ? `Conectada em ${status.port_name}`
+      : status.port_name ? `Encontrada em ${status.port_name} · desligada`
+        : status.supported ? "Nenhuma tela USB encontrada" : "Saída indisponível neste sistema";
+    button.title = status.connected ? `Conectada em ${status.port_name} · somente escritórios voxel`
+      : status.port_name ? `Tela Turing encontrada em ${status.port_name}`
+        : status.supported ? "Tela Turing não encontrada" : "Saída Turing indisponível neste sistema";
+  } catch {}
+}
+
+$("#turing-rescan").addEventListener("click", async () => {
+  const button = $("#turing-rescan"), statusLabel = $("#turing-status");
+  button.disabled = true;
+  lastTuringFrameKey = null;
+  turingRetryAfter = 0;
+  statusLabel.textContent = "Procurando a tela USB…";
+  try {
+    const status = await window.__TAURI__.core.invoke("turing_rescan");
+    statusLabel.textContent = status.connected ? `Conectada em ${status.port_name}`
+      : status.port_name ? `Encontrada em ${status.port_name} · desligada`
+        : status.supported ? "Nenhuma tela USB encontrada" : "Saída indisponível neste sistema";
+    if (turingEnabled) {
+      await pushTuringFrame();
+      await refreshTuringStatus();
+    }
+  } catch (error) {
+    statusLabel.textContent = `Falha ao procurar: ${error}`;
+  } finally { button.disabled = false; }
+});
+
+$("#turing-toggle").addEventListener("click", async () => {
+  try {
+    turingEnabled = await window.__TAURI__.core.invoke("set_turing_enabled", { enabled: !turingEnabled });
+    if (turingEnabled) { turingRetryAfter = 0; lastTuringFrameKey = null; }
+    $("#turing-toggle").setAttribute("aria-pressed", String(turingEnabled));
+    await refreshTuringStatus();
+    if (turingEnabled) await pushTuringFrame();
+  } catch (error) { $("#turing-toggle").title = String(error); }
+});
+
+let connectionCatalog = [], connections = [], editingConnection = null;
+const verificationResults = new Map();
+const connectionDialog = $("#connections-dialog");
+const connectionList = $("#connection-list");
+const connectionEditor = $("#connection-editor");
+const connectionStatus = $("#connections-status");
+const connectionProvider = $("#connection-provider");
+const connectionOption = $("#connection-option");
+function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "Por tokens", credits: "Créditos" })[mode] ?? mode; }
+async function loadConnections() {
+  [connectionCatalog, connections] = await Promise.all([
+    window.__TAURI__.core.invoke("connection_catalog"),
+    window.__TAURI__.core.invoke("provider_connections")
+  ]);
+  renderConnections();
+}
+function renderConnections() {
+  connectionList.replaceChildren();
+  if (!connections.length) {
+    const empty = document.createElement("div");
+    empty.className = "connection-empty";
+    empty.textContent = "Nenhuma conexão cadastrada neste perfil local.";
+    connectionList.append(empty);
+    return;
+  }
+  for (const connection of connections) {
+    const provider = connectionCatalog.find((item) => item.id === connection.providerId);
+    const option = provider?.options.find((item) => item.id === connection.optionId);
+    const row = document.createElement("div"); row.className = "connection-row";
+    const enabled = document.createElement("input"); enabled.type = "checkbox"; enabled.checked = connection.enabled;
+    enabled.setAttribute("aria-label", `Ativar ${connection.displayName}`);
+    enabled.addEventListener("change", async () => {
+      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); }
+      catch (error) { enabled.checked = connection.enabled; connectionStatus.textContent = String(error); }
+    });
+    const info = document.createElement("div"); info.className = "connection-info";
+    const title = document.createElement("strong"); title.textContent = connection.displayName;
+    const detail = document.createElement("small");
+    const verified = verificationResults.get(connection.id);
+    detail.textContent = verified?.message ?? `${provider?.label ?? connection.providerId} · ${option?.label ?? connection.optionId} · ${billingLabel(connection.billingMode)}${connection.accountLabel ? ` · ${connection.accountLabel}` : ""}${connection.hasSecret ? " · credencial protegida" : ""}`;
+    info.append(title, detail);
+    const actions = document.createElement("div"); actions.className = "connection-actions";
+    if (connection.optionId === "subscription" && ["codex", "claude", "antigravity"].includes(connection.providerId)) {
+      const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
+      verify.addEventListener("click", async () => {
+        verify.disabled = true;
+        connectionStatus.textContent = `Verificando a fonte local de ${provider?.label ?? connection.providerId}…`;
+        try {
+          const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
+          verificationResults.set(connection.id, result);
+          connectionStatus.textContent = result.message;
+          renderConnections();
+        } catch (error) { connectionStatus.textContent = String(error); }
+      });
+      actions.append(verify);
+    }
+    if (connection.providerId === "claude" && connection.optionId === "api") {
+      const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
+      verify.addEventListener("click", async () => {
+        verify.disabled = true; connectionStatus.textContent = "Consultando Anthropic Analytics por solicitação explícita…";
+        try {
+          const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
+          verificationResults.set(connection.id, result);
+          connectionStatus.textContent = result.message;
+          renderConnections();
+        } catch (error) { connectionStatus.textContent = String(error); }
+      });
+      actions.append(verify);
+    }
+    if (["magnific", "openrouter"].includes(connection.providerId) && connection.optionId === "credits") {
+      const connect = document.createElement("button"); connect.type = "button";
+      connect.textContent = connection.hasSecret ? "Reconectar" : "Conectar";
+      connect.addEventListener("click", async () => {
+        connect.disabled = true;
+        connectionStatus.textContent = `Aguardando autorização OAuth do ${provider?.label ?? connection.providerId} no navegador…`;
+        try {
+          const result = await window.__TAURI__.core.invoke("connect_provider", { id: connection.id });
+          verificationResults.set(connection.id, {
+            connected: Boolean(result.windows?.length),
+            message: result.windows?.length
+              ? "OAuth aceito; saldo lido pelo MCP oficial e credencial protegida no perfil local"
+              : result.error ?? "OAuth concluído, mas o provider não retornou saldo reconhecido"
+          });
+          connectionStatus.textContent = "Conta conectada; credencial protegida no perfil local.";
+          await refreshMcpQuota(connection.providerId);
+          await loadConnections();
+        } catch (error) { connectionStatus.textContent = String(error); }
+        finally { connect.disabled = false; }
+      });
+      actions.append(connect);
+      if (connection.hasSecret) {
+        const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
+        verify.addEventListener("click", async () => {
+          verify.disabled = true;
+          connectionStatus.textContent = `Consultando o saldo local de ${provider?.label ?? connection.providerId} pelo MCP…`;
+          try {
+            const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
+            verificationResults.set(connection.id, result);
+            connectionStatus.textContent = result.message;
+            await refreshMcpQuota(connection.providerId);
+            renderConnections();
+          } catch (error) { connectionStatus.textContent = String(error); }
+          finally { verify.disabled = false; }
+        });
+        actions.append(verify);
+      }
+    }
+    const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
+    edit.addEventListener("click", () => showConnectionEditor(connection));
+    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remover";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`Remover “${connection.displayName}” e a credencial local desta conexão?`)) return;
+      try { await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id }); verificationResults.delete(connection.id); await loadConnections(); connectionStatus.textContent = "Conexão e credencial local removidas."; }
+      catch (error) { connectionStatus.textContent = String(error); }
+    });
+    actions.append(edit, remove); row.append(enabled, info, actions); connectionList.append(row);
+  }
+}
+function updateOptionFields() {
+  const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
+  const option = provider?.options.find((item) => item.id === connectionOption.value);
+  const isAnthropicApi = provider?.id === "claude" && option?.id === "api";
+  $("#workspace-field").hidden = !isAnthropicApi;
+  $("#secret-field").hidden = !option?.requiresCredential;
+  $("#secret-hint").textContent = option?.requiresCredential
+    ? editingConnection?.hasSecret ? "Deixe vazio para manter a chave protegida neste perfil local."
+      : "A chave será protegida para este perfil Windows; o teste Analytics só consulta a API quando você solicitar."
+    : "Somente os campos necessários ao método selecionado serão usados.";
+}
+function updateOptionChoices(providerId, selectedId) {
+  const provider = connectionCatalog.find((item) => item.id === providerId);
+  connectionOption.replaceChildren();
+  for (const option of provider?.options ?? []) {
+    const item = document.createElement("option"); item.value = option.id; item.textContent = `${option.label} · ${billingLabel(option.billingMode)}`;
+    connectionOption.append(item);
+  }
+  if (selectedId) connectionOption.value = selectedId;
+  updateOptionFields();
+}
+function showConnectionEditor(existing = null) {
+  editingConnection = existing;
+  $("#connection-editor-title").textContent = existing ? "Editar conexão local" : "Nova conexão local";
+  connectionProvider.replaceChildren();
+  for (const provider of connectionCatalog) {
+    const item = document.createElement("option"); item.value = provider.id; item.textContent = provider.label;
+    connectionProvider.append(item);
+  }
+  connectionProvider.disabled = Boolean(existing);
+  connectionProvider.value = existing?.providerId ?? connectionCatalog[0]?.id ?? "";
+  updateOptionChoices(connectionProvider.value, existing?.optionId);
+  connectionOption.disabled = Boolean(existing);
+  $("#connection-name").value = existing?.displayName ?? connectionCatalog.find((item) => item.id === connectionProvider.value)?.label ?? "";
+  $("#connection-account").value = existing?.accountLabel ?? "";
+  $("#connection-workspace").value = existing?.workspaceId ?? "";
+  $("#connection-secret").value = "";
+  connectionList.hidden = true;
+  $("#add-connection").hidden = true;
+  connectionEditor.hidden = false;
+  $("#connection-name").focus();
+}
+function hideConnectionEditor() {
+  editingConnection = null;
+  $("#connection-secret").value = "";
+  connectionEditor.hidden = true;
+  connectionList.hidden = false;
+  $("#add-connection").hidden = false;
+}
+connectionProvider.addEventListener("change", () => updateOptionChoices(connectionProvider.value));
+connectionOption.addEventListener("change", updateOptionFields);
+$("#add-connection").addEventListener("click", () => showConnectionEditor());
+$("#cancel-connection").addEventListener("click", hideConnectionEditor);
+$("#close-connections").addEventListener("click", () => connectionDialog.close());
+connectionDialog.addEventListener("close", hideConnectionEditor);
+$("#manage-connections").addEventListener("click", async () => {
+  connectionDialog.showModal();
+  try { await loadConnections(); connectionStatus.textContent = "Conexões ficam neste perfil local. Leitores migrados: Codex, assinatura Claude e Antigravity local."; }
+  catch (error) { connectionStatus.textContent = String(error); }
+});
+$("#save-connection").addEventListener("click", async () => {
+  const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
+  const option = provider?.options.find((item) => item.id === connectionOption.value);
+  if (!provider || !option) return;
+  const id = editingConnection?.id ?? crypto.randomUUID().replaceAll("-", "");
+  const connection = {
+    id, providerId: provider.id, optionId: option.id,
+    displayName: $("#connection-name").value,
+    billingMode: option.billingMode,
+    enabled: editingConnection?.enabled ?? true,
+    accountLabel: $("#connection-account").value || null,
+    workspaceId: $("#connection-workspace").value || null,
+    endpoint: editingConnection?.endpoint ?? null
+  };
+  const secretInput = $("#connection-secret");
+  let secret = secretInput.value || null;
+  try {
+    await window.__TAURI__.core.invoke("save_provider_connection", { connection, secret });
+  } catch (error) {
+    connectionStatus.textContent = `${String(error)} A credencial foi limpa do formulário; informe-a novamente para tentar salvar.`;
+    return;
+  } finally {
+    secretInput.value = "";
+    secret = null;
+  }
+  verificationResults.delete(id);
+  hideConnectionEditor();
+  try {
+    await loadConnections();
+    connectionStatus.textContent = "Conexão salva neste perfil local. Limites disponíveis conforme o leitor migrado e o método escolhido.";
+  } catch (error) {
+    connectionStatus.textContent = `Conexão salva, mas a lista não foi atualizada: ${String(error)}`;
+  }
+});
+
+loftAnimationReady = true;
+render();
+if (uiDemoMode) applyDemoData();
+else { await refreshStatuses(); await refreshPendingSessions(); }
+startLoftAnimation();
+if (!uiDemoMode) setInterval(() => { if (panelVisible && visibleProviders.includes("figma")) void refreshFigmaHealth(); }, 15 * 60 * 1000);
+scheduleProviderPolling(refreshIntervalSeconds);
+setInterval(() => { if (turingEnabled) { turingFrame++; void pushTuringFrame(); } }, 125);
+setInterval(async () => {
+  if (!turingEnabled) return;
+  await refreshTuringStatus();
+  const pageCount = turingPagesCount();
+  turingPage = (turingPage + 1) % pageCount;
+  await pushTuringFrame();
+}, 8000);
+try { const p=await window.__TAURI__.core.invoke("local_profile"); $("#profile").textContent=`Perfil ${p.profile} · banco local isolado`; } catch { $("#profile").textContent="Perfil local isolado"; }
+
+let pinned = false;
+const pinToggle = $("#pin-toggle");
+function updatePinButton() {
+  pinToggle.classList.toggle("is-pinned", pinned);
+  pinToggle.setAttribute("aria-pressed", String(pinned));
+  pinToggle.title = pinned ? "Desafixar da frente das janelas" : "Sempre no topo";
+  pinToggle.setAttribute("aria-label", pinToggle.title);
+}
+pinToggle.addEventListener("click", async () => {
+  try {
+    const next = transitionPanelState({ pinned }, "toggle-pin");
+    pinned = await window.__TAURI__.core.invoke("set_always_on_top", { enabled: next.pinned });
+    updatePinButton();
+  } catch (error) {
+    pinToggle.title = `Não foi possível alterar: ${error}`;
+  }
+});
+$("#hide-window").addEventListener("click", () => window.__TAURI__.core.invoke("hide_panel"));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "F5") {
+    event.preventDefault();
+    void requestManualRefresh();
+  }
+  if (event.key === "Escape" && !$("#settings-dialog").open && !$("#connections-dialog").open) {
+    window.__TAURI__.core.invoke("hide_panel");
+  }
+});
+try {
+  const prefs = await window.__TAURI__.core.invoke("window_preferences");
+  pinned = Boolean(prefs.always_on_top);
+  positionLocked = Boolean(prefs.position_locked);
+  sceneMode = prefs.scene_mode === "cards" ? "cards" : "loft";
+  backgroundMode = prefs.background_mode === "night" ? "night" : "dynamic";
+  animatePersonas = prefs.animate_personas !== false;
+  animateMonitors = prefs.animate_monitors !== false;
+  weatherEnabled = !uiDemoMode && Boolean(prefs.weather_enabled);
+  weatherCity = prefs.weather_city ?? null;
+  $("#weather-city").value = weatherCity ?? "";
+  syncAppearanceControls();
+  turingEnabled = !uiDemoMode && Boolean(prefs.turing_enabled);
+  turingLandscape = Boolean(prefs.turing_landscape);
+  notifyPending = prefs.notify_pending !== false;
+  soundOnAttention = prefs.sound_on_attention === true;
+  notifyRenewals = prefs.notify_renewals !== false;
+  refreshIntervalSeconds = [15, 30, 60].includes(Number(prefs.refresh_interval_seconds)) ? Number(prefs.refresh_interval_seconds) : 15;
+  $("#refresh-interval").value = String(refreshIntervalSeconds);
+  scheduleProviderPolling(refreshIntervalSeconds);
+  antigravityGroup = prefs.antigravity_group ?? null;
+  providerOrder = Array.isArray(prefs.provider_order) && prefs.provider_order.length === order.length ? prefs.provider_order : [...order];
+  visibleProviders = Array.isArray(prefs.visible_providers) ? prefs.visible_providers : [...order];
+  applyProviderPreferences();
+  lastPersistedAntigravityGroup = antigravityGroup;
+  preferencesLoaded = true;
+  updatePinButton();
+  updatePositionLock();
+  updatePendingNotificationsButton();
+  updateAttentionSoundButton();
+  updateRenewalNotificationsButton();
+  $("#turing-orientation").value = turingLandscape ? "landscape" : "portrait";
+  if (!uiDemoMode) await refreshTuringStatus();
+  if (turingEnabled) await pushTuringFrame();
+} catch { updatePinButton(); }
+startLoftAnimation();
+if (weatherEnabled) { void refreshSceneWeather(); weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000); }
+providerUiReady = true;
+refreshRequestedWhileLoading = false;
+void refreshAllProviders();
+let compact = false;
+const compactToggle = $("#compact-toggle");
+function updateCompactButton() {
+  document.body.classList.toggle("is-compact", compact);
+  compactToggle.classList.toggle("is-compact", compact);
+  compactToggle.setAttribute("aria-pressed", String(compact));
+  compactToggle.title = compact ? "Expandir janela" : "Compactar janela";
+  compactToggle.setAttribute("aria-label", compactToggle.title);
+  compactToggle.querySelector(".compact-symbol").src = compact ? "icons/lucide/maximize.svg" : "icons/lucide/chevron-up.svg";
+}
+compactToggle.addEventListener("click", async () => {
+  try {
+    const next = transitionPanelState({ compact }, "toggle-compact");
+    compact = await window.__TAURI__.core.invoke("set_compact", { enabled: next.compact });
+    updateCompactButton();
+  } catch (error) {
+    compactToggle.title = `Não foi possível redimensionar: ${error}`;
+  }
+});
+$("#minimize-window").addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
+try {
+  const prefs = await window.__TAURI__.core.invoke("window_preferences");
+  compact = Boolean(prefs.compact);
+  updateCompactButton();
+} catch { updateCompactButton(); }
+
+function applyProviderPreferences() {
+  for (const id of providerOrder) {
+    const card = providerCards.get(id)?.card;
+    if (!card) continue;
+    card.hidden = !visibleProviders.includes(id);
+    $("#providers").append(card);
+  }
+  const pageCount = turingPagesCount();
+  turingPage = Math.min(turingPage, pageCount - 1);
+  lastTuringFrameKey = null;
+  render();
+  if (turingEnabled) void pushTuringFrame();
+}
+
+const settingsDialog = $("#settings-dialog");
+const providerSettingsList = $("#provider-settings-list");
+let dockEnabled = false, dockPinned = false;
+function syncAppearanceControls() {
+  document.body.classList.toggle("is-cards-only", sceneMode === "cards");
+  $("#scene-mode").value = sceneMode;
+  $("#background-mode").value = backgroundMode;
+  for (const [id, enabled] of [["animate-personas-toggle", animatePersonas], ["animate-monitors-toggle", animateMonitors]]) {
+    const button = $("#" + id); button.textContent = enabled ? "Ligada" : "Desligada"; button.setAttribute("aria-pressed", String(enabled));
+  }
+  const weatherToggle = $("#weather-enabled-toggle"); weatherToggle.textContent = uiDemoMode ? "Simulado" : weatherEnabled ? "Ligado" : "Desligado"; weatherToggle.setAttribute("aria-pressed", String(weatherEnabled));
+  $("#weather-enabled-toggle").disabled = uiDemoMode;
+  $("#weather-city-save").disabled = uiDemoMode;
+  if (uiDemoMode) $("#weather-status").textContent = weatherSnapshot ? describeWeather(weatherSnapshot) + " · demonstração, sem consulta à rede." : "Clima simulado; não consulta a rede.";
+}
+
+async function saveAppearancePreferences() {
+  const status = $("#settings-status");
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_visual_preferences", {
+      sceneMode, backgroundMode, animatePersonas, animateMonitors,
+    });
+    sceneMode = prefs.scene_mode; backgroundMode = prefs.background_mode;
+    animatePersonas = prefs.animate_personas; animateMonitors = prefs.animate_monitors;
+    syncAppearanceControls(); startLoftAnimation(); render();
+    status.textContent = "Aparência e animações salvas neste perfil local.";
+  } catch (error) { status.textContent = "Não foi possível salvar a aparência: " + error; }
+}
+
+$("#scene-mode").addEventListener("change", () => { sceneMode = $("#scene-mode").value; void saveAppearancePreferences(); });
+$("#background-mode").addEventListener("change", () => { backgroundMode = $("#background-mode").value; void saveAppearancePreferences(); });
+$("#animate-personas-toggle").addEventListener("click", () => { animatePersonas = !animatePersonas; void saveAppearancePreferences(); });
+$("#animate-monitors-toggle").addEventListener("click", () => { animateMonitors = !animateMonitors; void saveAppearancePreferences(); });
+
+function describeWeather(snapshot) {
+  const code = snapshot.weather_code;
+  const condition = code === 0 ? "céu limpo" : code <= 2 ? "parcialmente nublado" : code === 3 ? "nublado" : code === 45 || code === 48 ? "neblina" : code <= 57 ? "garoa" : code <= 67 || (code >= 80 && code <= 82) ? "chuva" : code <= 77 ? "neve" : code >= 95 ? "tempestade" : "nublado";
+  return snapshot.city + " · " + condition + (snapshot.temperature_c == null ? "" : " · " + Math.round(snapshot.temperature_c) + "°C");
+}
+
+async function refreshSceneWeather() {
+  if (uiDemoMode || !weatherEnabled) return;
+  try {
+    weatherSnapshot = await window.__TAURI__.core.invoke("refresh_weather");
+    if (weatherSnapshot) $("#weather-status").textContent = describeWeather(weatherSnapshot) + " · atualizado " + (weatherSnapshot.observed_at ?? "agora");
+    render(); if (turingEnabled) void pushTuringFrame();
+  } catch (error) { $("#weather-status").textContent = "Clima indisponível agora; mantendo a última leitura e o céu local. " + error; }
+}
+
+$("#weather-city-save").addEventListener("click", async () => {
+  const city = $("#weather-city").value.trim();
+  if (!city) { $("#weather-status").textContent = "Informe uma cidade para buscar."; return; }
+  $("#weather-city-save").disabled = true;
+  $("#weather-status").textContent = "Consultando a cidade na Open-Meteo…";
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_weather_city", { city });
+    weatherCity = prefs.weather_city; weatherEnabled = false; weatherSnapshot = null;
+    clearInterval(weatherTimer); weatherTimer = null;
+    $("#weather-city").value = weatherCity; syncAppearanceControls();
+    $("#weather-status").textContent = "Cidade salva neste perfil. Ative o clima real quando quiser; a consulta usa apenas as coordenadas salvas.";
+    $("#settings-status").textContent = "Cidade do clima salva localmente.";
+  } catch (error) { $("#weather-status").textContent = String(error); }
+  finally { $("#weather-city-save").disabled = uiDemoMode; }
+});
+
+$("#weather-enabled-toggle").addEventListener("click", async () => {
+  const next = !weatherEnabled;
+  try {
+    weatherEnabled = await window.__TAURI__.core.invoke("set_weather_enabled", { enabled: next });
+    syncAppearanceControls();
+    if (weatherEnabled) { $("#weather-status").textContent = "Atualizando clima da cidade salva…"; await refreshSceneWeather(); clearInterval(weatherTimer); weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000); }
+    else { clearInterval(weatherTimer); weatherTimer = null; weatherSnapshot = null; $("#weather-status").textContent = "Clima real desligado. O céu e o ciclo de dia/noite continuam locais."; render(); }
+    $("#settings-status").textContent = weatherEnabled ? "Clima real ligado para a cidade salva." : "Clima real desligado.";
+  } catch (error) { $("#weather-status").textContent = String(error); }
+});
+
+function renderProviderSettings() {
+  providerSettingsList.replaceChildren();
+  providerOrder.forEach((id, index) => {
+    const row = document.createElement("div");
+    row.className = "provider-setting-row";
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = visibleProviders.includes(id);
+    checkbox.addEventListener("change", async () => {
+      const next = checkbox.checked ? [...visibleProviders, id] : visibleProviders.filter((value) => value !== id);
+      await saveProviderPreferences(providerOrder, next);
+    });
+    const title = document.createElement("span");
+    title.textContent = labels[id];
+    label.append(checkbox, title);
+    const actions = document.createElement("div");
+    actions.className = "provider-order-actions";
+    for (const [step, glyph, name] of [[-1, "↑", "Mover para cima"], [1, "↓", "Mover para baixo"]]) {
+      const button = document.createElement("button");
+      button.type = "button"; button.textContent = glyph; button.title = name; button.setAttribute("aria-label", `${name}: ${labels[id]}`);
+      button.disabled = step < 0 ? index === 0 : index === providerOrder.length - 1;
+      button.addEventListener("click", async () => {
+        const next = [...providerOrder];
+        [next[index], next[index + step]] = [next[index + step], next[index]];
+        await saveProviderPreferences(next, visibleProviders);
+      });
+      actions.append(button);
+    }
+    row.append(label, actions);
+    providerSettingsList.append(row);
+  });
+}
+
+async function saveProviderPreferences(nextOrder, nextVisible) {
+  const status = $("#settings-status");
+  try {
+    const saved = await window.__TAURI__.core.invoke("set_provider_preferences", { order: nextOrder, visibleProviders: nextVisible });
+    providerOrder = saved.provider_order;
+    visibleProviders = saved.visible_providers;
+    applyProviderPreferences();
+    renderProviderSettings();
+    void refreshAllProviders();
+    status.textContent = "Preferências salvas neste perfil local.";
+  } catch (error) {
+    status.textContent = `Não foi possível salvar: ${error}`;
+    renderProviderSettings();
+  }
+}
+
+function renderDockSettings() {
+  const enabled = $("#dock-enabled-toggle"), pinned = $("#dock-pinned-toggle");
+  enabled.textContent = dockEnabled ? "Ligada" : "Desligada";
+  enabled.setAttribute("aria-pressed", String(dockEnabled));
+  pinned.textContent = dockPinned ? "Ligado" : "Desligado";
+  pinned.setAttribute("aria-pressed", String(dockPinned));
+  for (const id of ["dock-monitor", "dock-edge", "dock-style", "dock-pinned-toggle"])
+    $("#" + id).disabled = !dockEnabled;
+}
+
+async function refreshDockSettings() {
+  const [prefs, monitors] = await Promise.all([
+    window.__TAURI__.core.invoke("window_preferences"),
+    window.__TAURI__.core.invoke("edge_dock_monitors")
+  ]);
+  dockEnabled = Boolean(prefs.dock_enabled);
+  dockPinned = Boolean(prefs.dock_pinned);
+  const monitorSelect = $("#dock-monitor"), prior = prefs.dock_monitor;
+  monitorSelect.replaceChildren();
+  for (const monitor of monitors) {
+    const option = document.createElement("option");
+    option.value = monitor.id; option.textContent = monitor.label;
+    monitorSelect.append(option);
+  }
+  monitorSelect.value = prior && monitors.some((monitor) => monitor.id === prior) ? prior : (monitors[0]?.id ?? "");
+  $("#dock-edge").value = prefs.dock_edge ?? "right";
+  $("#dock-style").value = prefs.dock_style ?? "notch";
+  renderDockSettings();
+}
+
+async function saveDockSettings(overrides = {}) {
+  const status = $("#settings-status");
+  const next = {
+    enabled: overrides.enabled ?? dockEnabled,
+    pinned: overrides.pinned ?? dockPinned,
+    edge: $("#dock-edge").value,
+    monitor: $("#dock-monitor").value || null,
+    style: $("#dock-style").value
+  };
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_edge_dock_settings", next);
+    dockEnabled = Boolean(prefs.dock_enabled);
+    dockPinned = Boolean(prefs.dock_pinned);
+    renderDockSettings();
+    status.textContent = dockEnabled ? "Barra lateral ativa neste perfil local." : "Barra lateral desligada.";
+  } catch (error) {
+    status.textContent = `Não foi possível atualizar a barra lateral: ${error}`;
+    await refreshDockSettings().catch(() => {});
+  }
+}
+
+async function openSettings() {
+  activateSettingsTab(activeSettingsTab);
+  if (!settingsDialog.open) settingsDialog.showModal();
+  renderProviderSettings();
+  try {
+    const info = await window.__TAURI__.core.invoke("app_build_info");
+    $("#build-version").textContent = info.version;
+    $("#build-target").textContent = `· ${info.target}`;
+    const epoch = Number(info.build_epoch);
+    $("#build-time").textContent = Number.isFinite(epoch)
+      ? `· compilada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }).format(new Date(epoch * 1000))} UTC`
+      : "";
+    await refreshStartupSetting(info.startup_setting_available);
+  } catch { $("#build-version").textContent = "indisponível"; }
+  await refreshDockSettings().catch((error) => { $("#settings-status").textContent = `Não foi possível carregar monitores: ${error}`; });
+  await refreshTuringStatus();
+}
+let activeSettingsTab = "geral";
+function activateSettingsTab(tab) {
+  const valid = new Set(["geral", "aparencia", "avisos", "dados", "ferramentas"]);
+  activeSettingsTab = valid.has(tab) ? tab : "geral";
+  for (const button of document.querySelectorAll("[data-settings-tab]")) {
+    const selected = button.dataset.settingsTab === activeSettingsTab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  for (const page of document.querySelectorAll("[data-settings-page]"))
+    page.hidden = !isSettingsPageVisible(page.dataset.settingsPage, activeSettingsTab);
+}
+for (const button of document.querySelectorAll("[data-settings-tab]")) {
+  button.addEventListener("click", () => activateSettingsTab(button.dataset.settingsTab));
+  button.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll("[data-settings-tab]")];
+    const index = tabs.indexOf(button);
+    const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[nextIndex].focus();
+    activateSettingsTab(tabs[nextIndex].dataset.settingsTab);
+  });
+}
+activateSettingsTab(activeSettingsTab);
+$("#settings-open").addEventListener("click", () => { closePanelMenu(); openSettings(); });
+settingsHandlerReady = true;
+if (traySettingsRequested) void openSettings();
+$("#close-settings").addEventListener("click", () => settingsDialog.close());
+$("#connections-settings").addEventListener("click", () => { $("#connections-dialog").close(); void openSettings(); });
+settingsDialog.addEventListener("click", (event) => { if (event.target === settingsDialog) settingsDialog.close(); });
+$("#settings-turing").addEventListener("click", () => $("#turing-toggle").click());
+$("#dock-enabled-toggle").addEventListener("click", () => void saveDockSettings({ enabled: !dockEnabled }));
+$("#dock-pinned-toggle").addEventListener("click", () => void saveDockSettings({ pinned: !dockPinned }));
+for (const id of ["dock-monitor", "dock-edge", "dock-style"])
+  $("#" + id).addEventListener("change", () => void saveDockSettings());
+$("#turing-orientation").addEventListener("change", async (event) => {
+  const landscape = event.target.value === "landscape";
+  try {
+    turingLandscape = await window.__TAURI__.core.invoke("set_turing_landscape", { landscape });
+    if (turingEnabled) await pushTuringFrame();
+  } catch (error) {
+    event.target.value = turingLandscape ? "landscape" : "portrait";
+    $("#settings-status").textContent = `Não foi possível salvar a orientação da tela: ${error}`;
+  }
+});
+$("#settings-connections").addEventListener("click", () => {
+  settingsDialog.close();
+  $("#manage-connections").click();
+});
+renderProviderSettings();
+
+function updatePositionLock() {
+  const titlebar = $(".titlebar"), brand = $(".brand"), button = $("#position-lock-toggle");
+  for (const element of [titlebar, brand]) {
+    if (positionLocked) element.removeAttribute("data-tauri-drag-region");
+    else element.setAttribute("data-tauri-drag-region", "");
+  }
+  document.body.classList.toggle("position-locked", positionLocked);
+  const headerButton = $("#position-lock-header");
+  headerButton.classList.toggle("is-active", positionLocked);
+  headerButton.setAttribute("aria-pressed", String(positionLocked));
+  headerButton.title = positionLocked ? "Desafixar posição" : "Fixar posição";
+  headerButton.querySelector("img").src = "icons/lucide/pin.svg";
+  if (button) {
+    button.textContent = positionLocked ? "Ligado" : "Desligado";
+    button.setAttribute("aria-pressed", String(positionLocked));
+  }
+}
+
+function updatePendingNotificationsButton() {
+  const button = $("#pending-notifications-toggle");
+  if (!button) return;
+  button.textContent = notifyPending ? "Ligado" : "Desligado";
+  button.setAttribute("aria-pressed", String(notifyPending));
+}
+
+function updateRenewalNotificationsButton() {
+  const button = $("#renewal-notifications-toggle");
+  if (!button) return;
+  button.textContent = notifyRenewals ? "Ligado" : "Desligado";
+  button.setAttribute("aria-pressed", String(notifyRenewals));
+}
+
+function updateAttentionSoundButton() {
+  const button = $("#attention-sound-toggle");
+  if (button) {
+    button.textContent = soundOnAttention ? "Ligado" : "Desligado";
+    button.setAttribute("aria-pressed", String(soundOnAttention));
+  }
+  const headerButton = $("#sound-header-toggle");
+  headerButton.classList.toggle("is-active", soundOnAttention);
+  headerButton.setAttribute("aria-pressed", String(soundOnAttention));
+  headerButton.title = soundOnAttention ? "Desativar som ao pedir atenção" : "Ativar som ao pedir atenção";
+  headerButton.querySelector("img").src = `icons/lucide/${soundOnAttention ? "volume-2" : "volume-x"}.svg`;
+}
+
+const panelMenu = $("#panel-menu-items"), panelMenuToggle = $("#panel-menu-toggle");
+function closePanelMenu() {
+  panelMenu.hidden = true;
+  panelMenuToggle.setAttribute("aria-expanded", "false");
+}
+panelMenuToggle.addEventListener("click", () => {
+  const open = panelMenu.hidden;
+  panelMenu.hidden = !open;
+  panelMenuToggle.setAttribute("aria-expanded", String(open));
+});
+$("#sound-header-toggle").addEventListener("click", () => $("#attention-sound-toggle").click());
+$("#position-lock-header").addEventListener("click", () => $("#position-lock-toggle").click());
+$("#exit-app").addEventListener("click", () => { void window.__TAURI__.core.invoke("exit_application"); });
+for (const id of ["settings-open", "manage-connections", "turing-toggle", "hide-window"])
+  $("#" + id).addEventListener("click", closePanelMenu);
+document.addEventListener("click", (event) => {
+  if (!panelMenu.hidden && !panelMenu.contains(event.target) && !panelMenuToggle.contains(event.target)) closePanelMenu();
+});
+
+$("#pending-notifications-toggle").addEventListener("click", async () => {
+  const button = $("#pending-notifications-toggle");
+  button.disabled = true;
+  try {
+    notifyPending = await window.__TAURI__.core.invoke("set_pending_notifications", { enabled: !notifyPending });
+    updatePendingNotificationsButton();
+    $("#settings-status").textContent = "Preferência de avisos salva neste perfil local.";
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${error}`;
+  } finally { button.disabled = false; }
+});
+
+$("#attention-sound-toggle").addEventListener("click", async () => {
+  const button = $("#attention-sound-toggle");
+  button.disabled = true;
+  try {
+    const enabled = !soundOnAttention;
+    if (enabled && !(await enableAttentionSound())) throw new Error("Áudio indisponível nesta versão do Windows WebView.");
+    soundOnAttention = await window.__TAURI__.core.invoke("set_attention_sound", { enabled });
+    updateAttentionSoundButton();
+    if (soundOnAttention) await playAttentionSound();
+    $("#settings-status").textContent = "Preferência de som salva neste perfil local.";
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível salvar o som: ${error}`;
+  } finally { button.disabled = false; }
+});
+
+$("#renewal-notifications-toggle").addEventListener("click", async () => {
+  const button = $("#renewal-notifications-toggle");
+  button.disabled = true;
+  try {
+    notifyRenewals = await window.__TAURI__.core.invoke("set_renewal_notifications", { enabled: !notifyRenewals });
+    updateRenewalNotificationsButton();
+    $("#settings-status").textContent = "Preferência de avisos salva neste perfil local.";
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${error}`;
+  } finally { button.disabled = false; }
+});
+
+$("#refresh-interval").addEventListener("change", async (event) => {
+  const select = event.target;
+  const previous = refreshIntervalSeconds;
+  select.disabled = true;
+  try {
+    refreshIntervalSeconds = await window.__TAURI__.core.invoke("set_refresh_interval", { seconds: Number(select.value) });
+    select.value = String(refreshIntervalSeconds);
+    scheduleProviderPolling(refreshIntervalSeconds);
+    $("#settings-status").textContent = "Intervalo salvo neste perfil local.";
+  } catch (error) {
+    select.value = String(previous);
+    $("#settings-status").textContent = `NÃ£o foi possÃ­vel salvar o intervalo: ${error}`;
+  } finally { select.disabled = false; }
+});
+
+$("#position-lock-toggle").addEventListener("click", async () => {
+  const button = $("#position-lock-toggle");
+  button.disabled = true;
+  try {
+    const next = transitionPanelState({ positionLocked }, "toggle-position-lock");
+    positionLocked = await window.__TAURI__.core.invoke("set_position_locked", { locked: next.positionLocked });
+    updatePositionLock();
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível alterar o bloqueio da posição: ${error}`;
+  } finally { button.disabled = false; }
+});
+
+async function refreshStartupSetting(available) {
+  const button = $("#startup-toggle"), note = $("#startup-note");
+  if (!available) {
+    button.disabled = true;
+    button.textContent = "Indisponível nesta build";
+    note.textContent = "Disponível apenas no pacote Windows Release preparado com inicialização automática.";
+    return;
+  }
+  try {
+    const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
+    button.disabled = false;
+    button.textContent = enabled ? "Ligada" : "Desligada";
+    button.setAttribute("aria-pressed", String(enabled));
+    note.textContent = "Preferência deste usuário do Windows.";
+  } catch (error) {
+    button.disabled = true;
+    button.textContent = "Indisponível";
+    note.textContent = `Não foi possível ler a configuração: ${error}`;
+  }
+}
+
+async function refreshAllProviders(force = false) {
+  if (uiDemoMode) { applyDemoData(); return; }
+  const requests = [
+    refreshStatuses(force && visibleProviders.includes("claude")),
+    refreshPendingSessions(),
+  ];
+  if (visibleProviders.includes("codex")) requests.push(refreshProviderQuota("codex", "codex_quota", force));
+  if (visibleProviders.includes("claude")) requests.push(refreshProviderQuota("claude", "claude_quota", force));
+  if (visibleProviders.includes("antigravity") || turingEnabled) requests.push(refreshAntigravity(force));
+  if (visibleProviders.includes("figma")) requests.push(refreshFigmaHealth());
+  if (visibleProviders.includes("magnific")) requests.push(refreshMcpQuota("magnific"));
+  if (visibleProviders.includes("openrouter")) requests.push(refreshMcpQuota("openrouter"));
+  if (turingEnabled) requests.push(pushTuringFrame());
+  await Promise.allSettled(requests);
+}
+
+async function requestManualRefresh() {
+  const button = $("#refresh-providers");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.classList.add("is-refreshing");
+  button.setAttribute("aria-busy", "true");
+  try {
+    await refreshAllProviders(true);
+  } finally {
+    button.classList.remove("is-refreshing");
+    button.removeAttribute("aria-busy");
+    button.disabled = false;
+  }
+}
+
+$("#refresh-providers").addEventListener("click", () => void requestManualRefresh());
+
+$("#startup-toggle").addEventListener("click", async () => {
+  const button = $("#startup-toggle");
+  button.disabled = true;
+  try {
+    const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
+    await window.__TAURI__.core.invoke("startup_set_enabled", { enabled: !enabled });
+    await refreshStartupSetting(true);
+  } catch (error) {
+    $("#startup-note").textContent = `Não foi possível alterar: ${error}`;
+    button.disabled = false;
+  }
+});

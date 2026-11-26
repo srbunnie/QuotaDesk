@@ -1,0 +1,20 @@
+﻿{
+    "name":  "quotadesk-desktop",
+    "description":  "Desktop monitor for AI provider quotas and activity",
+    "private":  true,
+    "version":  "0.1.0",
+    "type":  "module",
+    "scripts":  {
+                    "tauri":  "tauri",
+                    "dev":  "tauri dev",
+                    "build":  "tauri build",
+                    "build:windows":  "tauri build --features windows-autostart,native-notifications",
+                    "prepare:assets":  "node prepare-assets.mjs",
+                    "test:dock":  "node --test ./tests/dock-model.test.js",
+                    "test:loft-animation":  "node --test ./tests/loft-animation.test.js",
+                    "test:ui":  "node --test ./tests/dock-model.test.js ./tests/loft-animation.test.js ./tests/monitor-model.test.js"
+                },
+    "devDependencies":  {
+                            "@tauri-apps/cli":  "^2"
+                        }
+}

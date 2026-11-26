@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Sem parâmetros, verifica o que está no stage (é o que o hook .githooks/pre-commit roda).
-    -All verifica todos os arquivos versionados; -History, as linhas adicionadas em todos os commits.
+    -All verifica arquivos versionados e novos não ignorados; -History, as linhas adicionadas em todos os commits.
     -Revs a,b (usado pelo pre-push) verifica só os commits que ainda não estão em nenhum remoto.
 
     Termos pessoais (nome, usuário do Windows, empresa) não ficam no repositório: cada pessoa
@@ -52,6 +52,7 @@ $blockedFiles = @(
     '(^|/)(claude-)?settings\.json$'
     '(^|/)settings\.local\.json$'
     '\.(dat|pfx|p12|pem|key|snk|ppk|kdbx|jks|keystore|publishsettings|dmp|mdmp|har)$'
+    '\.(db|sqlite|sqlite3)(?:-(?:wal|shm))?$'
     '(^|/)id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$'
     '(^|/)\.(npmrc|pypirc|netrc)$'
     '(^|/)error\.log$'
@@ -146,11 +147,12 @@ if ($History -or $Revs) {
     $mode = if ($Revs) { 'commits a enviar' } else { 'histórico completo' }
 }
 elseif ($All) {
-    $text = '\.(cs|csproj|ps1|cmd|py|md|json|html|css|js|txt|yml|yaml|xml|gitignore|gitattributes|nojekyll)$|(^|/)[^./]+$'
-    foreach ($file in git -c core.quotepath=off ls-files) {
+    # Include untracked, non-ignored worktree files so a new app spike is scanned before staging.
+    $files = git -c core.quotepath=off ls-files --cached --others --exclude-standard | Sort-Object -Unique
+    foreach ($file in $files) {
         Test-FileName $file
         if (-not (Test-Path -LiteralPath $file)) { continue }
-        if ($file -match $text) {
+        if ($file -match '\.(cs|csproj|ps1|cmd|py|md|json|html|css|js|txt|yml|yaml|xml|gitignore|gitattributes|nojekyll|rs|toml|lock)$|(^|/)[^./]+$') {
             $n = 0
             foreach ($row in [IO.File]::ReadAllLines((Join-Path $root $file))) { $n++; Test-Line $file $n $row $true }
         }
@@ -158,7 +160,7 @@ elseif ($All) {
             Test-Line $file 0 ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $root $file)))) $false
         }
     }
-    $mode = 'arquivos versionados'
+    $mode = 'arquivos do checkout (versionados e novos)'
 }
 else {
     foreach ($file in git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR) {
