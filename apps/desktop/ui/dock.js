@@ -127,7 +127,11 @@ pin.addEventListener("click", async (event) => {
 // S flares, 20 px inner corners, 44 px rings. A horizontal notch is deeper so the label fits under the ring.
 // Keep in step with `notch_size` in lib.rs, which sizes the window before the page draws.
 const FLARE = 38.7, CORNER = 20, PAD = 18, SLIM = 10, CARD_W = 246, TAIL_GAP = 10.5, TAIL_LEN = 28.2, TAIL_W = 32.7, GUTTER = 6;
-const TONES = { ample: "#00FF88", watch: "#F2FF00", critical: "#FF3F00" };
+// Colours of the WinForms monitor (Theme.cs / DockForm.QuotaColor): each tool in its own accent, the
+// week the same accent lifted 40% towards white, and the usage colours once a quota needs attention.
+const ACCENTS = { codex: "rgb(30,146,255)", claude: "rgb(255,108,28)", antigravity: "rgb(66,133,244)", magnific: "rgb(190,76,255)", figma: "rgb(242,87,64)", openrouter: "rgb(150,85,255)" };
+const CONSUMPTION = { exhausted: "rgb(240,36,56)", red: "rgb(255,72,110)", amber: "rgb(255,190,70)" };
+const STALE = "rgb(152,160,196)";
 const notchShape = document.querySelector("#notch-shape");
 const shapeFill = notchShape.querySelector(".fill");
 const shapeStroke = notchShape.querySelector(".stroke");
@@ -140,11 +144,15 @@ const pinned = () => Boolean(settings?.dock_pinned);
 /** Along-the-edge size of one cell, the gap between cells and the body depth, per orientation. */
 const metrics = () => isVertical() ? { cell: 70, gap: 14, thick: 70 } : { cell: 56, gap: 10, thick: 94 };
 
-/** Codenotch's default hard steps: under 50% ample, under 70% watch, then critical. */
-function usageTone(window, stale) {
-  if (stale) return "#6f7a8c";
-  const used = Number(window?.used_percent) || 0;
-  return used >= 70 ? TONES.critical : used >= 50 ? TONES.watch : TONES.ample;
+/** WinForms QuotaColor: grey when stale, amber from 70%, red from 90%, otherwise the tool's accent (lighter for the week). */
+function usageTone(id, window, index, stale) {
+  if (stale) return STALE;
+  const used = Math.round(Number(window?.used_percent) || 0);
+  if (used >= 100) return CONSUMPTION.exhausted;
+  if (used >= 90) return CONSUMPTION.red;
+  if (used >= 70) return CONSUMPTION.amber;
+  const accent = ACCENTS[id] ?? "rgb(85,185,255)";
+  return index === 1 ? `color-mix(in srgb, ${accent} 60%, white)` : accent;
 }
 
 function svgElement(name, attributes) {
@@ -153,12 +161,13 @@ function svgElement(name, attributes) {
   return element;
 }
 
-/** The tool's mark in white: an SVG mark where one ships with the app, otherwise the logo's silhouette. */
+/** The tool's own colour logo on a small white tile, as the WinForms monitor draws it. */
 function glyph(id) {
-  const mark = document.createElement("span"); mark.className = "notch-glyph";
-  const source = ["claude", "codex", "antigravity"].includes(id) ? `glyphs/${id}.svg` : `assets/logos/${id}.png`;
-  mark.style.setProperty("--mark", `url("${source}")`);
-  return mark;
+  const tile = document.createElement("span"); tile.className = "notch-glyph";
+  const image = document.createElement("img"); image.src = `assets/logos/${id}.png`; image.alt = "";
+  image.addEventListener("error", () => { tile.style.visibility = "hidden"; });
+  tile.append(image);
+  return tile;
 }
 
 function arc(radius, used, color, width, extra = {}) {
@@ -177,11 +186,11 @@ function ring(tool) {
   svg.append(svgElement("circle", { cx: 28, cy: 28, r: 25, fill: "none", stroke: "var(--track)", "stroke-width": 5 }));
   const [headline, week] = tool.windows;
   const percent = (window) => Math.max(0, Math.min(100, Number(window?.used_percent) || 0));
-  if (headline && percent(headline) > 0) svg.append(arc(25, percent(headline), usageTone(headline, tool.stale), 5));
+  if (headline && percent(headline) > 0) svg.append(arc(25, percent(headline), usageTone(tool.id, headline, 0, tool.stale), 5));
   else if (!headline && tool.service) svg.append(svgElement("circle", { cx: 28, cy: 28, r: 25, fill: "none", stroke: tool.service.color, "stroke-opacity": .7, "stroke-width": 5 }));
   if (week) {
-    svg.append(svgElement("circle", { cx: 28, cy: 28, r: 16, fill: "none", stroke: "var(--track)", "stroke-width": 2.4, opacity: .7 }));
-    if (percent(week) > 0) svg.append(arc(16, percent(week), usageTone(week, tool.stale), 2.4, { opacity: .85 }));
+    svg.append(svgElement("circle", { cx: 28, cy: 28, r: 16, fill: "none", stroke: "var(--track)", "stroke-width": 2.4 }));
+    if (percent(week) > 0) svg.append(arc(16, percent(week), usageTone(tool.id, week, 1, tool.stale), 2.4));
   }
   box.append(svg, glyph(tool.id));
   return box;
@@ -207,7 +216,7 @@ function slimBars(tool) {
     const bar = document.createElement("span"); bar.className = "notch-bar";
     const fill = document.createElement("i");
     fill.style.setProperty("--used", `${Math.max(0, Math.min(100, Number(window?.used_percent) || 0))}%`);
-    fill.style.setProperty("--fill", usageTone(window, tool.stale));
+    fill.style.setProperty("--fill", usageTone(tool.id, window, i, tool.stale));
     bar.append(fill); cell.append(bar);
   }
   return cell;
@@ -253,7 +262,7 @@ function renderBubble() {
     blocks.push(empty);
   }
   const now = Date.now() / 1000;
-  for (const window of tool.windows) {
+  tool.windows.forEach((window, index) => {
     const used = Math.max(0, Math.min(100, Math.round(Number(window.used_percent) || 0)));
     const info = quotaForecast(window, now, tool.stale);
     const block = document.createElement("div"); block.className = "bubble-window";
@@ -263,19 +272,19 @@ function renderBubble() {
     top.append(label, renewal);
     const track = document.createElement("div"); track.className = "bubble-track";
     const fill = document.createElement("i");
-    fill.style.setProperty("--used", `${used}%`); fill.style.setProperty("--fill", usageTone(window, tool.stale));
+    fill.style.setProperty("--used", `${used}%`); fill.style.setProperty("--fill", usageTone(tool.id, window, index, tool.stale));
     track.append(fill);
     const middle = document.createElement("div"); middle.className = "bubble-row";
     const usage = document.createElement("span"); usage.textContent = `${used}% usado${window.amount ? ` · ${window.amount}` : ""}`;
     middle.append(usage);
-    if (info.pace) { const pace = document.createElement("span"); pace.className = `tone-${info.pace.tone}`; pace.textContent = info.pace.text; middle.append(pace); }
+    if (info.pace) { const pace = document.createElement("span"); pace.className = `pace-${info.pace.tone}`; pace.textContent = info.pace.text; middle.append(pace); }
     block.append(top, track, middle);
     if (info.forecast) {
       const forecast = document.createElement("div"); forecast.className = `bubble-forecast tone-${info.forecast.tone}`;
       forecast.textContent = info.forecast.text; block.append(forecast);
     }
     blocks.push(block);
-  }
+  });
   bubble.replaceChildren(...blocks);
   bubble.hidden = false;
   return bubble.offsetHeight;
@@ -459,7 +468,7 @@ document.addEventListener("contextmenu", async (event) => {
 
 function serviceBadge(snapshot) {
   if (!snapshot?.service_state) return null;
-  const map = { operational: ["OK", "#00ff88"], maintenance: ["MANUT", "#f2ff00"], unknown: ["--", "#6f7a8c"] };
+  const map = { operational: ["OK", "rgb(46,230,196)"], maintenance: ["MANUT", "rgb(255,190,70)"], unknown: ["--", "#6f7a8c"] };
   const [text, color] = map[snapshot.service_state] ?? ["FALHA", "#ff5c5c"];
   return { text, color, label: snapshot.label ?? text };
 }

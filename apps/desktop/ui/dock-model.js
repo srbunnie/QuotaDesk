@@ -56,7 +56,7 @@ export function quotaForecast(window, nowSeconds = Date.now() / 1000, stale = fa
   const elapsed = duration - left;
   if (elapsed < duration * 0.02) { result.forecast = { text: "Previsão após mais uso", tone: "muted" }; return result; }
   const delta = used - (elapsed / duration) * 100;
-  result.pace = delta > 3 ? { text: `${Math.round(delta)} pts acima do ritmo`, tone: delta > 15 ? "bad" : "warn" }
+  result.pace = delta > 3 ? { text: `${Math.round(delta)} pts acima do ritmo`, tone: delta > 10 ? "bad" : "warn" }
     : delta < -3 ? { text: `${Math.round(-delta)} pts de folga`, tone: "good" }
       : { text: "no ritmo", tone: "good" };
   if (used < 1) { result.forecast = { text: "Previsão após mais uso", tone: "muted" }; return result; }

@@ -1616,6 +1616,7 @@ compactToggle.addEventListener("click", async () => {
   }
 });
 $("#minimize-window").addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
+$("#minimize-header").addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
 try {
   const prefs = await window.__TAURI__.core.invoke("window_preferences");
   compact = Boolean(prefs.compact);

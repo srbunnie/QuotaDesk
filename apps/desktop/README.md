@@ -2,7 +2,7 @@
 
 Esta pasta é a base da migração total do QuotaDesk para Tauri. A entrega começa no Windows; Linux e macOS entram depois de estabilizada a paridade necessária no Windows. O app atual continua como referência até que os fluxos equivalentes estejam migrados e validados.
 
-A janela flutuante usa a placa e os sprites reais do Loft. Ela abre perto da bandeja, pode ser movida, fixada, compactada ou ocultada. A navegação percorre as seis salas em dois grupos de três. As configurações podem ser abertas pelo ícone na janela ou pelo menu da bandeja. O adaptador de atividade do Codex lê apenas marcadores dos logs locais recentes e não guarda o conteúdo das sessões. A cota do Codex é consultada pelo `codex app-server` local, limitada a uma tentativa por minuto e exibida no cartão do provider.
+A janela flutuante usa a placa e os sprites reais do Loft. Ela abre perto da bandeja, pode ser movida, fixada, compactada ou ocultada. A navegação percorre as seis salas em dois grupos de três. O cabeçalho mostra sempre os botões de avisos, som, fixar posição, sempre no topo, atualizar (F5), compactar (F11), minimizar para a bandeja, configurações (engrenagem) e sair. As configurações também abrem pelo menu da bandeja. O adaptador de atividade do Codex lê apenas marcadores dos logs locais recentes e não guarda o conteúdo das sessões. A cota do Codex é consultada pelo `codex app-server` local, limitada a uma tentativa por minuto e exibida no cartão do provider.
 
 O cadastro de conexões também já usa o armazenamento local: métodos de cobrança são conexões distintas, para permitir assinatura e API simultâneas. Uma conexão Claude por assinatura habilitada permite ler as amostras locais de uso publicadas pelo app Claude; os percentuais ficam apenas em memória, com até 45 segundos de cache e sem inferir horário de renovação. O botão **Verificar** consulta localmente Codex, Claude por assinatura e Antigravity. No Windows, credenciais Anthropic são protegidas com DPAPI; o teste dessa API só ocorre quando acionado pelo usuário.
 
@@ -22,7 +22,33 @@ O cartão Figma consulta somente o componente público “Figma Agent” na pág
 
 Magnific e OpenRouter usam OAuth/MCP iniciado pelo botão Conectar da conexão local. O retorno OAuth escuta apenas `127.0.0.1`, a URL de autorização precisa ser HTTPS e os únicos métodos chamados são `account_balance` e `get-credits`. Tokens OAuth ficam criptografados por DPAPI na linha SQLite da conexão; o saldo Magnific fica em cache por 15 minutos e o OpenRouter por 1 hora. Atualizações de fundo não iniciam login nem chamam modelos.
 
-A tela Turing 3,5 polegadas pode ser ativada no cabeçalho. O Tauri localiza o dispositivo serial CH340 e envia uma composição 320×480 RGB565 com apenas os escritórios voxel dos providers visíveis, em páginas de até três salas. Só há paginação quando mais de três providers estão visíveis. O passo de animação é 125 ms e a composição só é recodificada quando a pose muda (a cada sete passos, cerca de 875 ms); quadros iguais não geram tráfego serial e mudanças pequenas são agrupadas em blocos de 16 px, com quadro completo quando mais de 60% mudou. Uma falha pausa novas tentativas por cinco segundos; o botão de busca tenta imediatamente. As páginas continuam alternando a cada oito segundos. Nas configurações é possível consultar a conexão, procurar a tela novamente e selecionar retrato ou paisagem. A tela não recebe dashboard. A conexão é local e fica desligada por padrão.
+A tela Turing 3,5 polegadas pode ser ativada em Configurações › Monitores (“Segunda tela”). O Tauri localiza o dispositivo serial CH340 e envia uma composição 320×480 RGB565 com apenas os escritórios voxel dos providers visíveis, em páginas de até três salas. Só há paginação quando mais de três providers estão visíveis. O passo de animação é 125 ms e a composição só é recodificada quando a pose muda (a cada sete passos, cerca de 875 ms); quadros iguais não geram tráfego serial e mudanças pequenas são agrupadas em blocos de 16 px, com quadro completo quando mais de 60% mudou. Uma falha pausa novas tentativas por cinco segundos; o botão de busca tenta imediatamente. As páginas continuam alternando a cada oito segundos. Nas configurações é possível consultar a conexão, procurar a tela novamente e selecionar retrato ou paisagem. A tela não recebe dashboard. A conexão é local e fica desligada por padrão.
+
+## Configurações
+
+As configurações têm seis abas, com uma opção por linha:
+
+- **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior (desligado, o menu aparece ao passar o mouse no topo) e minimizar para a bandeja.
+- **Conexões:** liga/desliga e ordem de cada ferramenta, com estado em linguagem simples e o botão **Conectar** quando falta conexão; clima; e **Conexões avançadas** (verificar, reinstalar, editar, remover, chave de API, outra conta e guia para adicionar provedor).
+- **Monitores:** resolução (Desktop ou Compacto, F11), segunda tela USB e barra lateral (liga/desliga, monitor e borda).
+- **Aparência:** visual do painel, plano de fundo, animações, estilo e fixação da barra lateral, escala (80% a 120%, por zoom nativo do WebView), brilho das bordas e fontes.
+- **Avisos:** som, pendências do Claude Code e renovação de cota.
+- **Dados:** atualização automática, atualizar agora e última atualização.
+
+## Clima (opcional)
+
+Em Configurações › Conexões › Clima, a pessoa busca a cidade pelo nome, em qualquer lugar do planeta, e escolhe na lista (com estado e país, para separar homônimos). Também pode digitar coordenadas (`-23.55, -46.63`), que são salvas sem passar pela busca. Escolher o local liga o clima; o interruptor desliga. A temperatura pode ser em °C ou °F.
+
+O serviço é gratuito e sem conta: a busca usa a Geocoding API do Open-Meteo, e a previsão usa o Open-Meteo. Se ele responder com sobrecarga, o app tenta de novo uma vez e então usa o MET Norway (`api.met.no`). Os dados de ambos são CC BY 4.0. Só saem do computador o nome digitado na busca e, a cada 30 minutos, as coordenadas arredondadas a duas casas (cerca de 1 km). O pedido ao MET Norway leva um User-Agent com o nome do app e o endereço do repositório, sem dado pessoal.
+
+## Barra lateral
+
+A barra lateral é opcional. Ela fica em qualquer borda de qualquer monitor e tem dois estilos:
+
+- **Minimalista** (padrão): segue o formato do Codenotch (MIT), uma aba preta presa à borda com curvas largas e contorno sutil. Recolhida, é uma faixa fina com duas barrinhas por ferramenta. Ao passar o mouse, abre com um anel duplo por ferramenta (5 h por fora, semanal por dentro), o logo e o percentual. Sobre uma ferramenta, um balão mostra renovação, % usado, folga ou ritmo e a previsão. As cores são as do WinForms: cada ferramenta na própria cor, âmbar a partir de 70% e vermelho a partir de 90%.
+- **Expandido:** a lista com barras.
+
+Pelo botão direito sobre a barra, um menu permite mantê-la aberta, abrir o painel, trocar de estilo, centralizar na borda e desligar. Para mudar a barra de lugar, basta arrastá-la: ela encaixa na borda mais próxima do monitor onde for solta e guarda a posição ao longo dessa borda. A janela da barra tem só a permissão de receber eventos do app (`src-tauri/capabilities/dock.json`).
 
 ## Dados e privacidade
 

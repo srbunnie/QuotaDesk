@@ -26,7 +26,7 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - MVP da barra lateral opcional: janela recolhível, monitor/borda/estilo/fixação persistidos localmente e cota por provider visível usando as mesmas rotas e caches do painel. Fica desligada por padrão. A interação visual em runtime ainda está pendente.
 - Preferência local “Fixar a posição”, que remove a região de arraste da janela flutuante e persiste entre aberturas.
 - Menu e configurações simplificados (2026-11-30). O menu ⋯ saiu. O cabeçalho mostra sempre som, fixar posição e sempre no topo, e a engrenagem abre as Configurações com seis abas:
-  - **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior e minimizar para a bandeja.
+  - **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior e minimizar para a bandeja (também no botão "–" do cabeçalho).
   - **Conexões:** liga/desliga, ordem e estado de cada ferramenta, com "Conectar" quando falta conexão; clima; e a tela avançada de conexões (verificar, reinstalar, editar, remover e ver o guia).
   - **Monitores:** resolução, segunda tela USB e barra lateral.
   - **Aparência:** visual do painel, animações, estilo da barra lateral, escala, brilho das bordas e fontes.
@@ -57,9 +57,9 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
   - O estilo expandido continua como antes.
   - **Acabamento do Codenotch** (github.com/vinzdg/codenotch, MIT):
     - Contorno em SVG com corpo de 70 px (94 px nas bordas de cima e de baixo, onde o percentual fica sob o anel), curvas de 38,7 px saindo da borda da tela, cantos internos de 20 px e linha de borda #2e2e2e de 2,5 px.
-    - Anéis com trilha de 5 px e arco colorido por consumo: verde abaixo de 50%, amarelo até 70%, vermelho acima. O arco semanal é fino e fica por dentro.
-    - Marcas brancas monocromáticas: SVGs da LobeHub (MIT, ver `ui/glyphs/NOTICE.md`) para Claude, Codex e Antigravity; a silhueta do logo para as demais.
-    - Balão #0a0a0a de 246 px com a ponta curva do Codenotch.
+    - Anéis com trilha de 5 px; o arco semanal é fino e fica por dentro.
+    - Balão de 246 px com a ponta curva do Codenotch.
+  - **Cores do WinForms**, por preferência do mantenedor (2026-11-30): cada ferramenta na própria cor (`DockForm.QuotaColor`), o semanal na mesma cor clareada 40% para o branco, âmbar a partir de 70%, vermelho a partir de 90% e cinza quando a leitura está desatualizada. Logos coloridos em quadradinho branco. Ritmo e previsão nas cores do `Theme` (verde, âmbar, vermelho e teal).
     - Sem bloco de realce ao passar o mouse. As células aparecem em sequência só quando a barra abre.
 - Clima: o interruptor tem um único ponto de verdade (`applyWeatherState`). Uma leitura iniciada antes de ligar, desligar ou trocar o local é descartada, e os controles ficam bloqueados durante cada pedido.
 - Clima para qualquer lugar do planeta (2026-11-30), grátis, sem chave e sem conta:
@@ -281,3 +281,23 @@ Pendências de validação externa: a tela Turing foi detectada em COM3, mas per
 Dois testes de preferências estavam desatualizados e foram corrigidos: o schema agora é 11, e a altura do painel na primeira execução é medida pelo estado real.
 
 **Pendências.** O WinForms (`AntigravityAgent.cs`) não lê o arquivo `hub`. Se o Antigravity mudar o formato ou o local do arquivo, o cartão volta ao estado `token_protected`, sem números inventados.
+
+## Passagem para o próximo agente — 2026-11-30
+
+Estado da branch `feature/cross-platform-desktop`, com commits só locais. A versão inclui:
+- leitura do Antigravity 2.34+;
+- configurações simplificadas;
+- clima global;
+- barra minimalista no formato do Codenotch, com as cores do WinForms;
+- botão de minimizar no cabeçalho.
+
+Validado nesta máquina: `scripts/test-windows.ps1` passou 78/78, `npm run test:ui` 21/21, e `cargo fmt --check`, `git diff --check` e `scripts/scan-leaks.ps1 -All` passaram. O app foi conferido aberto (build de desenvolvimento).
+
+Pendências conhecidas:
+
+1. **Envio ao GitHub:** o `AGENTS.md` diz que branches de trabalho não sobem e que só a `main` recebe, por PR ou pelo mantenedor. Confirme com o mantenedor como ele quer subir esta branch (PR para a `main` ou outro fluxo) antes de enviar.
+2. **Claude por assinatura desatualizado no Tauri:** o Tauri lê `plan-usage-history.json` do app Claude, e nesta máquina a amostra estava parada (5 h em 0%, semanal em 89%, marcada como desatualizada), enquanto o WinForms mostrava 84% na mesma hora. Investigar se o WinForms usa outra fonte e alinhar.
+3. **Documentação publicada:** a página de privacidade e a lista de destinos de rede do README da raiz descrevem o WinForms. Quando o Tauri for publicado, incluir `api.met.no` (reserva do clima) e descrever o clima por coordenadas.
+4. **WinForms:** a leitura do arquivo `hub_<porta>.json` do Antigravity 2.34+ existe só no Tauri. A versão publicada continua sem a cota do Google nessas versões.
+5. **Opções do WinForms ainda ausentes no Tauri:** idioma (a interface só existe em português) e falas reais dos agentes.
+6. **Barra minimalista:** validar com mouse físico em monitores com escalas diferentes (125%/150%) e em múltiplos monitores. O arraste usa a posição do cursor em pixels físicos.
