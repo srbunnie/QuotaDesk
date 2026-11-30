@@ -63,3 +63,5 @@ At the bottom of the tab, **Add a provider › Open guide** opens the [Add a pro
 In `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (or the environment folder, see [Environments](develop.md#environments)). Updating or reinstalling QuotaDesk doesn't touch this file. Never attach it to issues.
 
 > **Open Claude Code on startup** no longer exists. To refresh Claude's exact limit, use the Claude card menu › **Open Claude Code in the terminal**.
+>
+> **New version (Tauri, being validated):** settings live in six tabs (General, Connections, Monitors, Appearance, Alerts and Data). See [New version (Tauri)](desktop.md#settings).

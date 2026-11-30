@@ -67,6 +67,21 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 | *Porta local 32871 ocupada* | Outro programa usa a porta dos hooks, ou há duas cópias do QuotaDesk instaladas. Feche a outra e reabra. |
 | Estado nunca muda (*nenhum evento recebido ainda*) | Os hooks não estão no `settings.json` certo ou o Claude Code foi aberto antes da edição. Reabra o Claude Code. |
 
+## Versão nova (Tauri)
+
+A [versão nova](desktop.md) usa o mesmo caminho, com um script próprio e uma pasta própria:
+
+- O app mantém o script em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` e lê o resultado em `claude-limits.json`, na mesma pasta.
+- No `settings.json` do Claude Code, aponte o `statusLine` para esse script (troque `<seu-usuario>` pelo seu usuário do Windows):
+
+```json
+"statusLine": { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<seu-usuario>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\"" }
+```
+
+- O script grava só o horário da leitura e o percentual e a renovação de 5 horas e da semana. Não lê o login e não envia nada.
+- A leitura exata vale por 30 minutos. Depois, se o histórico do app Claude for mais novo, ele aparece no lugar, mas com o horário de renovação exato que a linha de status conhece.
+- A versão nova não usa a API de uso não documentada nem o login do Claude.
+
 ## Privacidade
 
 Dos hooks o QuotaDesk usa só o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta. Prompts e respostas não são lidos nem gravados. As falas reais do personagem ("Editando um arquivo") saem só do nome da ferramenta; desligue em **Configurações › Avisos › Falas reais dos agentes**.

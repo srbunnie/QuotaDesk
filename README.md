@@ -17,7 +17,7 @@
 
 </div>
 
-> **Migração do desktop em andamento — Windows primeiro.** A versão publicada continua sendo a WinForms descrita nesta página. A implementação Tauri em [`apps/desktop`](apps/desktop/README.md) é a substituta em validação e ainda não deve ser tratada como versão de lançamento. Acompanhe [paridade e pendências](apps/desktop/MIGRATION_STATUS.md). O dashboard segue adiado.
+> **Migração do desktop em andamento — Windows primeiro.** A versão publicada continua sendo a WinForms descrita nesta página. A implementação Tauri em [`apps/desktop`](apps/desktop/README.md) é a substituta em validação e ainda não deve ser tratada como versão de lançamento. O que ela traz está na página [Versão nova (Tauri)](https://srbunnie.github.io/QuotaDesk/docs/desktop.html). Acompanhe [paridade e pendências](apps/desktop/MIGRATION_STATUS.md). O dashboard segue adiado.
 
 Cada IA tem uma sala no escritório e um personagem que digita quando ela trabalha, pensa quando espera por você, toma café ou cochila quando está parada e procura sinal no celular quando não há leitura. Enquanto trabalha, ele conta o que está fazendo, com o título da tarefa e a última ação ("Executou o comando"). Os cards mostram a cota de 5 horas e a semanal, o ritmo de gasto, quando a cota acaba nesse ritmo e quando renova.
 

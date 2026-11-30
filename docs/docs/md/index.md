@@ -16,8 +16,11 @@ Um escritório animado fica no canto da tela. Cada IA tem uma sala e um personag
 | **Magnific** (card Criativos) | saldo de créditos e ritmo de gasto | MCP oficial da Magnific, com login no navegador |
 | **OpenRouter** | saldo de créditos e ritmo de gasto | MCP oficial da OpenRouter, com login no navegador |
 | **Figma** | disponibilidade global do serviço | página pública de status |
+| **Cursor** *(versão Tauri)* | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
+| **Kimi Code** *(versão Tauri)* | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
+| **OpenCode Go** *(versão Tauri)* | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
 
-`~` marca valores estimados. Leituras antigas aparecem como desatualizadas e uma fonte que muda de formato vira "sem sinal": o QuotaDesk nunca inventa um número.
+`~` marca valores estimados. Leituras antigas aparecem como desatualizadas e uma fonte que muda de formato vira "sem sinal": o QuotaDesk nunca inventa um número. Na versão Tauri em validação, cada leitura também registra quando foi verificada, tentada e atualizada na fonte.
 
 ## Para que serve
 

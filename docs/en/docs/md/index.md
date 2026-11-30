@@ -16,8 +16,11 @@ An animated office sits in the corner of your screen. Each AI has a room and a c
 | **Magnific** (Creative card) | credit balance and spending pace | Magnific's official MCP, with browser login |
 | **OpenRouter** | credit balance and spending pace | OpenRouter's official MCP, with browser login |
 | **Figma** | global service availability | public status page |
+| **Cursor** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
+| **Kimi Code** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
+| **OpenCode Go** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
 
-`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number.
+`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number. In the Tauri version under validation, each reading also tracks when it was checked, last attempted and updated at the source.
 
 ## What it's for
 

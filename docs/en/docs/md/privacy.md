@@ -40,6 +40,17 @@ Everything lives in `%LOCALAPPDATA%\AIUsageMonitor` (or the environment folder, 
 2. Delete the `*.dat` files in `%LOCALAPPDATA%\AIUsageMonitor`.
 3. To also revoke access on the service side, remove the authorization on the Magnific or OpenRouter site.
 
+## New version (Tauri)
+
+The [new version](desktop.md) follows the same rules and keeps everything in `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, apart from the current version.
+
+- **Credentials:** the Anthropic key and the Magnific and OpenRouter logins are protected by Windows (DPAPI) in the local database and never come back to the screen.
+- **Weather, optional:**
+  - `geocoding-api.open-meteo.com` receives only the name you type in the search. Typed coordinates do not go through it.
+  - `api.open-meteo.com` and, as a fallback, `api.met.no` receive the position rounded to about 1 km, every 30 minutes.
+- **Claude:** `claude-limits.json` keeps only the limits Claude Code passes to the status line. The new version does not read Claude's login.
+- **Guides:** the **Open guide** button opens only fixed pages of these docs.
+
 ## When asking for help
 
 Never attach `settings.json`, `*.dat` files, `error.log` or screenshots showing tokens, e-mails or personal paths to issues and pull requests.

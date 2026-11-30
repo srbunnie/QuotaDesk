@@ -82,11 +82,12 @@ A 3.5" USB-C screen (Turing Smart Screen and clones) or a small monitor becomes 
 - **Close the screen maker's software** first (for example, the one for the USB cable): only one program at a time uses the serial port. If it starts with Windows, remove it from startup.
 - **Screen on its side:** if the screen lies on its side, turn on **USB screen on its side**. QuotaDesk draws the 480×320 layout and turns the picture 90° so it shows upright.
 - **Smoothness:** the cable carries about 165 KB/s, so a whole 320×480 frame takes ~1.9 s whatever speed is set. That is why, after the first frame, only the 16×16 pixel blocks that changed are sent, and the animation is much smoother. **Settings › General › USB screen status** shows the real rate.
+- **Weather and freshness on the Turing screen (Tauri version):** next to the clock, the 3.5" screen displays the temperature and weather icon (sun, rain or thunderstorm), along with freshness LEDs for each quota reading.
 - **Few tools:** with 1 or 2 active tools the cards fill the whole width; with 1, the room sits next to the card.
 
 ## Shortcuts
 
 | Key | What it does |
 |---|---|
-| `F5` | Refreshes every tool now |
+| `F5` | Refreshes every tool now (with a progress ring on the refresh button in the Tauri version) |
 | `F11` | Switches the panel resolution (desktop or 480×320 mini monitor) |

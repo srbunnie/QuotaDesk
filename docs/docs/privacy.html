@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentação">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html">Instalar</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html">Instalar</a></li><li><a href="desktop.html">Versão nova (Tauri)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Conectar</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Conectar o Codex</a></li><li><a href="connect-claude.html">Conectar o Claude Code</a></li><li><a href="connect-antigravity.html">Conectar o Antigravity</a></li><li><a href="connect-magnific.html">Conectar a Magnific</a></li><li><a href="connect-openrouter.html">Conectar a OpenRouter</a></li><li><a href="connect-figma.html">Conectar o Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Usar</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Usar o painel</a></li><li><a href="settings.html">Configurações</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">Mais</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html" aria-current="page">Privacidade e segurança</a></li><li><a href="develop.html">Desenvolver</a></li><li><a href="add-provider.html">Adicionar provedor</a></li></ul></div>
@@ -80,6 +80,10 @@
 <div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Arquivo</th><th scope="col">O que é</th></tr></thead><tbody><tr><td><code>settings.json</code></td><td>preferências</td></tr><tr><td><code>*.dat</code></td><td>logins da Magnific e da OpenRouter, protegidos com DPAPI (só o seu usuário do Windows consegue lê-los)</td></tr><tr><td><code>*-usage.json</code></td><td>histórico de créditos, para calcular o ritmo de gasto</td></tr><tr><td><code>claude-limits.json</code></td><td>cache da cota do Claude escrito pelo statusLine</td></tr><tr><td><code>error.log</code></td><td>log de erros; mascara tokens, códigos OAuth e a pasta do usuário</td></tr></tbody></table></div>
 <h2 id="desconectar-tudo">Desconectar tudo<a class="anchor" href="#desconectar-tudo" aria-hidden="true" tabindex="-1">#</a></h2>
 <ol><li>Feche o QuotaDesk.</li><li>Apague os arquivos <code>*.dat</code> em <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>.</li><li>Para revogar o acesso também do lado do serviço, remova a autorização no site da Magnific ou da OpenRouter.</li></ol>
+<h2 id="versao-nova-tauri">Versão nova (Tauri)<a class="anchor" href="#versao-nova-tauri" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A <a href="desktop.html">versão nova</a> segue as mesmas regras e guarda tudo em <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev</code>, separado da versão atual.</p>
+<ul><li><strong>Credenciais:</strong> a chave da Anthropic e os logins da Magnific e da OpenRouter ficam protegidos pelo Windows (DPAPI) no banco local e nunca voltam para a tela.</li><li><p><strong>Clima, opcional:</strong></p>
+<ul><li><code>geocoding-api.open-meteo.com</code> recebe só o nome digitado na busca. Coordenadas digitadas nem passam por ele.</li><li><code>api.open-meteo.com</code> e, como reserva, <code>api.met.no</code> recebem a posição arredondada para cerca de 1 km, a cada 30 minutos.</li></ul></li><li><strong>Claude:</strong> <code>claude-limits.json</code> guarda só os limites que o Claude Code entrega à linha de status. A versão nova não lê o login do Claude.</li><li><strong>Guias:</strong> o botão <strong>Ver guia</strong> abre só páginas fixas desta documentação.</li></ul>
 <h2 id="ao-pedir-ajuda">Ao pedir ajuda<a class="anchor" href="#ao-pedir-ajuda" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Nunca anexe <code>settings.json</code>, arquivos <code>*.dat</code>, o <code>error.log</code> nem capturas com tokens, e-mails ou caminhos pessoais em issues e pull requests.</p>
 <h2 id="reportar-uma-vulnerabilidade">Reportar uma vulnerabilidade<a class="anchor" href="#reportar-uma-vulnerabilidade" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -89,7 +93,7 @@
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#o-que-o-quotadesk-le">O que o QuotaDesk lê</a></li><li class="toc-l2"><a href="#rede">Rede</a></li><li class="toc-l2"><a href="#dados-guardados">Dados guardados</a></li><li class="toc-l2"><a href="#desconectar-tudo">Desconectar tudo</a></li><li class="toc-l2"><a href="#ao-pedir-ajuda">Ao pedir ajuda</a></li><li class="toc-l2"><a href="#reportar-uma-vulnerabilidade">Reportar uma vulnerabilidade</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#o-que-o-quotadesk-le">O que o QuotaDesk lê</a></li><li class="toc-l2"><a href="#rede">Rede</a></li><li class="toc-l2"><a href="#dados-guardados">Dados guardados</a></li><li class="toc-l2"><a href="#desconectar-tudo">Desconectar tudo</a></li><li class="toc-l2"><a href="#versao-nova-tauri">Versão nova (Tauri)</a></li><li class="toc-l2"><a href="#ao-pedir-ajuda">Ao pedir ajuda</a></li><li class="toc-l2"><a href="#reportar-uma-vulnerabilidade">Reportar uma vulnerabilidade</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

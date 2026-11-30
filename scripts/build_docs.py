@@ -29,7 +29,7 @@ REPO = "https://github.com/srbunnie/QuotaDesk"
 
 # Sidebar: (group key, [slugs]). Order here is also the prev/next order.
 GROUPS = [
-    ("start", ["index", "install"]),
+    ("start", ["index", "install", "desktop"]),
     ("connect", ["connect-codex", "connect-claude", "connect-antigravity",
                  "connect-magnific", "connect-openrouter", "connect-figma"]),
     ("use", ["use", "settings"]),
