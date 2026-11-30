@@ -157,6 +157,8 @@ fn parse_plan_history(document: &Value, now: SystemTime) -> QuotaSnapshot {
     QuotaSnapshot {
         windows,
         checked_at: Some(sample_seconds),
+        last_attempt_at: Some(now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64),
+        source_updated_at: Some(sample_seconds),
         stale,
         error: None,
     }

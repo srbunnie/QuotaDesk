@@ -48,17 +48,21 @@ impl KimiQuotaCache {
         }
 
         let result = read_quota().await;
+        let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
             Ok(windows) => {
                 *snapshot = QuotaSnapshot {
                     windows,
-                    checked_at: Some(unix_now()),
+                    checked_at: Some(now),
+                    last_attempt_at: Some(now),
+                    source_updated_at: Some(now),
                     stale: false,
                     error: None,
                 };
             }
             Err(message) => {
+                snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
             }

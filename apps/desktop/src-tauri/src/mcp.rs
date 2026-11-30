@@ -598,6 +598,10 @@ fn parse_magnific(root: &Value) -> Result<QuotaSnapshot, String> {
 }
 
 fn snapshot(label: &str, used_percent: f64, amount: String) -> QuotaSnapshot {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
     QuotaSnapshot {
         windows: vec![crate::codex::QuotaWindow {
             label: label.into(),
@@ -606,12 +610,9 @@ fn snapshot(label: &str, used_percent: f64, amount: String) -> QuotaSnapshot {
             used_percent,
             resets_at: None,
         }],
-        checked_at: Some(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64,
-        ),
+        checked_at: Some(now),
+        last_attempt_at: Some(now),
+        source_updated_at: Some(now),
         stale: false,
         error: None,
     }

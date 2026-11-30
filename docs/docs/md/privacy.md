@@ -6,7 +6,7 @@ Tudo roda na sua máquina: o QuotaDesk não envia prompts, não chama modelos e 
 
 - **Codex:** os limites da conta pelo `codex app-server` e os tipos de evento dos logs de sessão. O conteúdo das mensagens não é lido.
 - **Claude Code:** o cache do statusLine, o histórico do app Claude e os hooks. Dos hooks usa só o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta; nada é gravado.
-- **Antigravity:** o servidor local, só pelo `127.0.0.1`. O token dessa sessão local fica só em memória.
+- **Antigravity:** o servidor local, só pelo `127.0.0.1`. O token dessa sessão local fica só em memória. No Antigravity 2.34 ou mais novo, o novo app desktop lê esse token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon` (veja [Conectar o Antigravity](connect-antigravity.md)).
 - **Magnific e OpenRouter:** só ferramentas de leitura de saldo dos MCPs oficiais.
 - **Figma:** a página pública de status.
 

@@ -477,9 +477,9 @@ pub async fn verify_provider_connection(
                     connected: false,
                     message: "Servidor local do Antigravity respondeu sem janelas de cota".into(),
                 },
-                Err(message) => ConnectionVerification {
+                Err(error) => ConnectionVerification {
                     connected: false,
-                    message,
+                    message: error.message(),
                 },
             });
         }

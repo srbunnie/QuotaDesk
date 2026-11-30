@@ -157,11 +157,23 @@ function drawSceneSky(target, width, height, tick) {
     for (let i = 0; i < Math.min(45, width / 7); i++) { const x = (i * 47 + tick * .65) % width, y = (i * 83 + tick * (snow ? .2 : 1)) % height; target.beginPath(); target.moveTo(x,y); target.lineTo(x - (snow ? 0 : 2), y + (snow ? 2 : 6)); target.stroke(); }
   }
 }
-function paintMonitorScreen(target, x, y, width, height, id, state, tick) {
+function paintMonitorScreen(target, x, y, width, height, id, state, tick, freshness = "live") {
   target.save(); target.beginPath(); target.rect(x,y,width,height); target.clip();
   target.fillStyle = "#080b12"; target.fillRect(x,y,width,height);
   const u = Math.max(1,width/38), v = Math.max(1,height/13), accent = providerAccent[id] || "#73b7ff";
   const pixel = (color,px,py,w,h) => { target.fillStyle=color; target.fillRect(x+px*u,y+py*v,Math.max(1,w*u),Math.max(1,h*v)); };
+  if (freshness === "stale" || freshness === "offline") {
+    const tone = freshness === "stale" ? "rgba(255,189,96,.55)" : "rgba(148,163,184,.38)";
+    for (let i = 0; i < 18; i++) {
+      target.fillStyle = tone;
+      target.fillRect(x + ((i * 19 + 5) % 38) * u, y + ((i * 7 + 2) % 13) * v, u, v);
+    }
+    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 17, 4, 4, 1);
+    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 18, 6, 2, 2);
+    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 18, 9, 2, 1);
+    target.restore();
+    return;
+  }
   if (state === "working") {
     pixel("#202637",0,0,38,2); pixel(accent,2,1,7,1);
     for(let row=0;row<Math.max(3,Math.floor(height/(v*2.3)));row++){const hash=((row+Math.floor(tick/3))*31+order.indexOf(id)*67)>>>0;pixel("#56627a",1,3+row*2,1,1);pixel(row%3===0?accent:row%3===1?"#77c9ef":"#d7dff0",4+hash%4,3+row*2,7+hash%11,1);}
@@ -200,13 +212,65 @@ function stopLoftAnimation() {
   loftAnimation?.stop();
 }
 
+const providerFreshness = new Map();
+let nextPollDeadline = 0;
+
+function formatFreshnessTimestamp(epoch) {
+  if (!epoch) return "sem leitura";
+  return new Date(epoch * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function resolveQuotaFreshness(quota) {
+  if (!quota) return "offline";
+  if (quota.stale) return "stale";
+  if ((quota.windows ?? []).length && !quota.error) return "live";
+  return "offline";
+}
+
+function applyCardFreshness(card, quota) {
+  const providerId = card.card.dataset.provider;
+  const freshness = resolveQuotaFreshness(quota);
+  card.card.dataset.freshness = freshness;
+  if (providerId) providerFreshness.set(providerId, freshness);
+  const lines = [];
+  if (card.card.dataset.sourceLabel) lines.push(`Fonte: ${card.card.dataset.sourceLabel}`);
+  lines.push(`Última leitura válida: ${formatFreshnessTimestamp(quota?.checked_at)}`);
+  if (quota?.last_attempt_at) lines.push(`Última tentativa: ${formatFreshnessTimestamp(quota.last_attempt_at)}`);
+  if (quota?.source_updated_at && quota.source_updated_at !== quota.checked_at) {
+    lines.push(`Atualizado na origem: ${formatFreshnessTimestamp(quota.source_updated_at)}`);
+  }
+  card.card.title = lines.join("\n");
+}
+
+function updateRefreshRing() {
+  const button = $("#refresh-providers");
+  if (!button) return;
+  button.classList.toggle("is-paused", !panelVisible);
+  if (!panelVisible || !nextPollDeadline || uiDemoMode) {
+    button.style.setProperty("--refresh-offset", "100");
+    return;
+  }
+  const totalMs = Math.max(1000, refreshIntervalSeconds * 1000);
+  const remainingMs = Math.max(0, nextPollDeadline - Date.now());
+  const progress = 1 - Math.min(1, remainingMs / totalMs);
+  button.style.setProperty("--refresh-offset", String((100 - progress * 100).toFixed(1)));
+}
+
+setInterval(updateRefreshRing, 500);
+
 function scheduleProviderPolling(seconds) {
   for (const timer of providerPollTimers) clearInterval(timer);
   refreshIntervalSeconds = seconds;
-  if (uiDemoMode) { providerPollTimers = []; return; }
+  if (uiDemoMode) { providerPollTimers = []; nextPollDeadline = 0; updateRefreshRing(); return; }
   const interval = seconds * 1000;
+  nextPollDeadline = Date.now() + interval;
+  updateRefreshRing();
   providerPollTimers = [
-    setInterval(() => { if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); } }, interval),
+    setInterval(() => {
+      nextPollDeadline = Date.now() + interval;
+      updateRefreshRing();
+      if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); }
+    }, interval),
     setInterval(() => {
       if (!panelVisible) return;
       if (visibleProviders.includes("codex")) void refreshProviderQuota("codex", "codex_quota");
@@ -410,12 +474,24 @@ async function refreshFigmaHealth() {
   }
 }
 
+function prioritizeQuotaWindows(windows) {
+  const rank = (label) => {
+    if (/5\s*h|5 horas|session/i.test(label ?? "")) return 0;
+    if (/seman|week/i.test(label ?? "")) return 1;
+    if (/mensal|month/i.test(label ?? "")) return 2;
+    return 3;
+  };
+  return [...windows].sort((a, b) => rank(a.label) - rank(b.label)).slice(0, 3);
+}
+
 function renderQuota(card, quota) {
   card.limits.replaceChildren();
-  const presentedRows = buildQuotaRows(quota, card.card.dataset.provider);
-  if (quota.windows?.length) {
+  const sortedWindows = quota?.windows?.length ? prioritizeQuotaWindows(quota.windows) : quota?.windows;
+  const normalizedQuota = quota ? { ...quota, windows: sortedWindows } : quota;
+  const presentedRows = buildQuotaRows(normalizedQuota, card.card.dataset.provider);
+  if (sortedWindows?.length) {
     card.limits.hidden = false;
-    for (const [index, source] of quota.windows.slice(0, 2).entries()) {
+    for (const [index, source] of sortedWindows.entries()) {
       const window = presentedRows[index];
       const used = window.usedPercent;
       const row = document.createElement("div"); row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${window.status === "expired" ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}`;
@@ -464,7 +540,9 @@ function renderQuota(card, quota) {
   } else {
     card.limits.hidden = false;
     const id = card.card.dataset.provider;
-    const windows = id === "codex" || id === "claude" ? ["5 HORAS", "SEMANAL"] : [id === "magnific" || id === "openrouter" ? "CRÉDITOS" : "LIMITES"];
+    const windows = ["codex", "claude", "kimi", "opencode"].includes(id)
+      ? ["5 HORAS", "SEMANAL"]
+      : [id === "magnific" || id === "openrouter" ? "CRÉDITOS" : "LIMITES"];
     for (const label of windows) {
       const row = document.createElement("div"); row.className = "quota-row is-unknown";
       const heading = createQuotaHeading(label, "--");
@@ -477,6 +555,7 @@ function renderQuota(card, quota) {
     }
     if (["magnific", "openrouter"].includes(id)) appendCreditPacePlaceholder(card.limits);
   }
+  applyCardFreshness(card, quota);
 }
 function createQuotaHeading(label, value) {
   const heading = document.createElement("div"); heading.className = "quota-heading";
@@ -572,8 +651,12 @@ function groupForWindow(window) {
 function applyAntigravitySnapshot(card, snapshot) {
   providerStates.set("antigravity", snapshot.activity_state);
   card.card.dataset.state = snapshot.activity_state;
-  card.detail.textContent = `${stateLabels[snapshot.activity_state] ?? "Sem sinal"} · ${snapshot.activity_detail}`;
-  card.card.title = "Servidor local do Antigravity em loopback";
+  // Antigravity 2.34+ hides its session token; without its discovery file say so instead of a generic "no signal".
+  const tokenProtected = snapshot.source_state === "token_protected";
+  card.detail.textContent = tokenProtected
+    ? "Antigravity aberto · servidor local não encontrado"
+    : `${stateLabels[snapshot.activity_state] ?? "Sem sinal"} · ${snapshot.activity_detail}`;
+  card.card.title = tokenProtected && snapshot.quota.error ? snapshot.quota.error : "Servidor local do Antigravity em loopback";
   const groups = [...new Set((snapshot.quota.windows ?? []).map(groupForWindow))];
   if (lastAntigravitySnapshot && Date.now() - lastManualGroupStep >= 30 * 60 * 1000) {
     const previous = new Map(lastAntigravitySnapshot.quota.windows.map((window) => [window.label, window.used_percent]));
@@ -596,18 +679,27 @@ function applyAntigravitySnapshot(card, snapshot) {
     });
   } else if (!(snapshot.quota.windows ?? []).length) {
     renderQuota(card, snapshot.quota);
+    if (tokenProtected) {
+      for (const remaining of card.limits.querySelectorAll(".quota-row.is-unknown .quota-footer span:first-child")) remaining.textContent = "Arquivo de descoberta ausente";
+    }
     const reconnect = document.createElement("button");
     reconnect.type = "button";
     reconnect.className = "welcome-mini-btn";
-    reconnect.textContent = "Reconectar";
+    reconnect.textContent = tokenProtected ? "Verificar de novo" : "Reconectar";
     reconnect.addEventListener("click", async () => {
       reconnect.disabled = true;
-      reconnect.textContent = "Reconectando…";
+      reconnect.textContent = tokenProtected ? "Verificando…" : "Reconectando…";
       await refreshAntigravity(true);
     });
     card.limits.append(reconnect);
   } else {
     renderQuota(card, snapshot.quota);
+  }
+  if (tokenProtected && snapshot.quota.error) {
+    const note = document.createElement("small");
+    note.className = "quota-stale";
+    note.textContent = snapshot.quota.error;
+    card.limits.append(note);
   }
   if (preferencesLoaded && antigravityGroup !== lastPersistedAntigravityGroup) {
     lastPersistedAntigravityGroup = antigravityGroup;
@@ -636,6 +728,127 @@ function turingPagesCount() {
   return Math.max(1, Math.ceil(visibleTuringProviders().length / 3));
 }
 
+function turingWeatherKind(snapshot) {
+  if (!snapshot) return "sun";
+  const code = snapshot.weather_code;
+  if (code >= 95) return "storm";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if (code >= 1 && code <= 48) return "cloud";
+  return "sun";
+}
+
+function drawTuringWeatherIcon(ctx, kind, x, y, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  const s = size / 16;
+  ctx.scale(s, s);
+  if (kind === "sun") {
+    ctx.fillStyle = "#ffbe3b";
+    ctx.beginPath();
+    ctx.arc(8, 8, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffbe3b";
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(8 + Math.cos(a) * 5.2, 8 + Math.sin(a) * 5.2);
+      ctx.lineTo(8 + Math.cos(a) * 7.2, 8 + Math.sin(a) * 7.2);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = "#cbd5e1";
+    ctx.beginPath();
+    ctx.arc(6.2, 7.5, 3.3, 0, Math.PI * 2);
+    ctx.arc(10.2, 7.0, 3.8, 0, Math.PI * 2);
+    ctx.arc(12.6, 8.3, 2.3, 0, Math.PI * 2);
+    ctx.fillRect(4.2, 7.8, 9.6, 3.1);
+    ctx.fill();
+    if (kind === "rain" || kind === "storm") {
+      ctx.strokeStyle = "#55b9ff";
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = "round";
+      for (const rx of kind === "storm" ? [4.5, 11.5] : [5, 8, 11]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, 12.0);
+        ctx.lineTo(rx - 0.9, 14.8);
+        ctx.stroke();
+      }
+    }
+    if (kind === "storm") {
+      ctx.fillStyle = "#ffd43b";
+      ctx.beginPath();
+      ctx.moveTo(8.8, 10.6);
+      ctx.lineTo(6.6, 13.4);
+      ctx.lineTo(8.3, 13.4);
+      ctx.lineTo(7.3, 15.8);
+      ctx.lineTo(10.4, 12.6);
+      ctx.lineTo(8.6, 12.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawTuringFreshnessLed(ctx, x, y, freshness) {
+  ctx.save();
+  ctx.fillStyle = "#080a10";
+  ctx.fillRect(x, y, 6, 6);
+  ctx.fillStyle = freshness === "live" ? "#22c55e" : freshness === "stale" ? "#ffbd60" : "#ef4444";
+  ctx.fillRect(x + 1, y + 1, 4, 4);
+  ctx.restore();
+}
+
+function overallTuringHealth(ids) {
+  const states = ids.map((id) => providerFreshness.get(id) ?? "live");
+  if (states.some((s) => s === "offline")) return "offline";
+  if (states.some((s) => s === "stale")) return "stale";
+  return "live";
+}
+
+function drawTuringClockWeather(ctx, rightX, topY, overallHealth = "live") {
+  const timeText = new Intl.DateTimeFormat("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
+  const tempText = weatherSnapshot && weatherSnapshot.temperature_c != null
+    ? `${Math.round(weatherSnapshot.temperature_c)}°C`
+    : "--°C";
+  const kind = turingWeatherKind(weatherSnapshot);
+
+  ctx.save();
+  ctx.font = "bold 11px Consolas, monospace";
+  const timeW = ctx.measureText(timeText).width;
+  const tempW = ctx.measureText(tempText).width;
+  const iconSize = 14;
+  const pillW = Math.ceil(10 + timeW + 8 + iconSize + 5 + tempW + 14);
+  const pillH = 20;
+  const pillX = rightX - pillW;
+  const pillY = topY;
+
+  ctx.fillStyle = "rgba(8, 10, 16, 0.78)";
+  ctx.strokeStyle = "#30394b";
+  ctx.lineWidth = 1;
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, pillH - 1);
+
+  drawTuringFreshnessLed(ctx, pillX + 5, pillY + 7, overallHealth);
+
+  ctx.fillStyle = "#ff8a36";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(timeText, pillX + 14, pillY + pillH / 2 + 0.5);
+
+  const iconX = pillX + 14 + timeW + 6;
+  drawTuringWeatherIcon(ctx, kind, iconX, pillY + (pillH - iconSize) / 2, iconSize);
+
+  ctx.fillStyle = "#eaf0fa";
+  ctx.fillText(tempText, iconX + iconSize + 4, pillY + pillH / 2 + 0.5);
+  ctx.restore();
+}
+
 function drawTuringFrame(view) {
   const turingProviders = visibleTuringProviders();
   if (turingLandscape) {
@@ -645,14 +858,16 @@ function drawTuringFrame(view) {
   const rowHeight = 160, scale = 148 / manifest.height, roomWidth = 363 * scale;
   drawSceneSky(turingCtx, 320, 480, monitorFrame);
   turingCtx.imageSmoothingEnabled = false;
-  for (const [row, id] of turingProviders.slice(view * 3, view * 3 + 3).entries()) {
+  const pageIds = turingProviders.slice(view * 3, view * 3 + 3);
+  for (const [row, id] of pageIds.entries()) {
     const room = manifest.providers.find((candidate) => candidate.id === id);
     if (!room) continue;
     const x = (320 - roomWidth) / 2, y = row * rowHeight + 6;
     turingCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
       x, y, roomWidth, 148);
     const state = providerStates.get(id) ?? "unknown";
-    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(turingCtx, x + (sx - room.room[0]) * scale, y + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6)); }
+    const freshness = providerFreshness.get(id) ?? "live";
+    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(turingCtx, x + (sx - room.room[0]) * scale, y + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6), freshness); }
     const pose = state === "working" ? (Math.floor(turingFrame / 7 + row * 5) % 2 ? "type-a" : "type-b")
       : state === "idle" ? "coffee" : "look";
     const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
@@ -661,14 +876,17 @@ function drawTuringFrame(view) {
       const seatX = x + (room.seat - room.room[0]) * scale;
       turingCtx.drawImage(sprite, seatX - width / 2, y + manifest.floorY * scale - height, width, height);
     }
+    drawTuringFreshnessLed(turingCtx, x + 6, y + 6, freshness);
   }
+  drawTuringClockWeather(turingCtx, 314, 6, overallTuringHealth(pageIds));
 }
 
 function drawTuringLandscape(view, turingProviders) {
   landscapeCtx.fillStyle = "#080a0e";
   landscapeCtx.fillRect(0, 0, 480, 320);
   landscapeCtx.imageSmoothingEnabled = false;
-  for (const [column, id] of turingProviders.slice(view * 3, view * 3 + 3).entries()) {
+  const pageIds = turingProviders.slice(view * 3, view * 3 + 3);
+  for (const [column, id] of pageIds.entries()) {
     const room = manifest.providers.find((candidate) => candidate.id === id);
     if (!room) continue;
     const x = column * 160, scale = 148 / room.room[1], roomHeight = manifest.height * scale;
@@ -681,7 +899,8 @@ function drawTuringLandscape(view, turingProviders) {
     landscapeCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
       x + 6, artY, 148, roomHeight);
     const state = providerStates.get(id) ?? "unknown";
-    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(landscapeCtx, x + 6 + (sx - room.room[0]) * scale, artY + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6)); }
+    const freshness = providerFreshness.get(id) ?? "live";
+    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(landscapeCtx, x + 6 + (sx - room.room[0]) * scale, artY + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6), freshness); }
     const pose = state === "working" ? (Math.floor(turingFrame / 7 + column * 5) % 2 ? "type-a" : "type-b")
       : state === "idle" ? "coffee" : "look";
     const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
@@ -692,11 +911,13 @@ function drawTuringLandscape(view, turingProviders) {
       const floorY = artY + manifest.floorY * scale;
       landscapeCtx.drawImage(sprite, seatX - width / 2, floorY - height, width, height);
     }
+    drawTuringFreshnessLed(landscapeCtx, x + 10, artY + 6, freshness);
     if (column < 2) {
       landscapeCtx.fillStyle = "#30394b";
       landscapeCtx.fillRect(x + 159, 0, 1, 320);
     }
   }
+  drawTuringClockWeather(landscapeCtx, 474, 6, overallTuringHealth(pageIds));
   turingCtx.setTransform(1, 0, 0, 1, 0, 0);
   turingCtx.clearRect(0, 0, 320, 480);
   turingCtx.translate(320, 0);
@@ -710,8 +931,14 @@ async function pushTuringFrame(view = turingPage) {
   const turingProviders = visibleTuringProviders();
   const ids = turingProviders.slice(view * 3, view * 3 + 3);
   const states = ids.map((id) => providerStates.get(id) ?? "unknown");
+  const freshnessStates = ids.map((id) => providerFreshness.get(id) ?? "live");
   const animationStep = animatePersonas || animateMonitors ? Math.floor(turingFrame / 64) : 0;
-  const frameKey = JSON.stringify([view, turingLandscape, ids, states, animationStep]);
+  const now = new Date();
+  const minuteKey = `${now.getHours()}:${now.getMinutes()}`;
+  const weatherKey = weatherSnapshot
+    ? [weatherSnapshot.weather_code, weatherSnapshot.temperature_c == null ? null : Math.round(weatherSnapshot.temperature_c)]
+    : null;
+  const frameKey = JSON.stringify([view, turingLandscape, ids, states, freshnessStates, animationStep, minuteKey, weatherKey]);
   if (frameKey === lastTuringFrameKey) return;
   turingFrameInFlight = true;
   try {
@@ -1294,7 +1521,17 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     void requestManualRefresh();
   }
-  if (event.key === "Escape" && !$("#settings-dialog").open && !$("#connections-dialog").open) {
+  if (event.key === "F11") {
+    event.preventDefault();
+    $("#compact-toggle")?.click();
+  }
+  if (
+    event.key === "Escape" &&
+    !$("#settings-dialog").open &&
+    !$("#connections-dialog").open &&
+    !$("#welcome-dialog")?.open &&
+    !$("#exit-dialog")?.open
+  ) {
     window.__TAURI__.core.invoke("hide_panel");
   }
 });
@@ -1858,6 +2095,10 @@ async function requestManualRefresh() {
     button.classList.remove("is-refreshing");
     button.removeAttribute("aria-busy");
     button.disabled = false;
+    nextPollDeadline = Date.now() + refreshIntervalSeconds * 1000;
+    updateRefreshRing();
+    button.classList.add("is-fresh-flash");
+    setTimeout(() => button.classList.remove("is-fresh-flash"), 900);
   }
 }
 

@@ -958,6 +958,7 @@ async fn antigravity_quota(
             },
             activity_state: "unknown".into(),
             activity_detail: "Ative a conexão para consultar limites locais".into(),
+            source_state: antigravity::SOURCE_DISABLED.into(),
         });
     }
     cache.refresh_if_due(force).await;
@@ -1582,15 +1583,22 @@ mod preference_tests {
         let contents = serde_json::json!({ "schema_version": 9, "provider_order": legacy });
         std::fs::write(&path, contents.to_string()).expect("write isolated preference fixture");
         let migrated = WindowPreferencesState::new(path.clone()).snapshot();
-        assert_eq!(migrated.schema_version, 10);
+        // Later migrations (11: Loft scene and weather) run too; the provider order is what this test is about.
+        assert_eq!(migrated.schema_version, 11);
         assert_eq!(migrated.provider_order, PROVIDER_ORDER.map(str::to_owned));
         std::fs::remove_file(path).expect("remove isolated preference fixture");
     }
 
     #[test]
     fn full_panel_height_matches_the_original_floating_panel() {
-        let preferences = WindowPreferences::default();
-        let size = panel_size(&preferences);
+        // A first run loads preferences through the state, which shows every provider (not the empty derived Default).
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-panel-size-first-run-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let state = WindowPreferencesState::new(path);
+        let size = panel_size(&state.lock());
         assert_eq!(size.width, 888.0);
         assert_eq!(size.height, 494.0);
     }

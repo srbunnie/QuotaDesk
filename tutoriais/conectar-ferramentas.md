@@ -124,6 +124,8 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
 
+**Antigravity 2.34 ou mais novo:** o servidor local passou a receber o token da sessão em sigilo, pela entrada padrão (`--read_host_bridge_token_from_stdin`), e não o mostra mais na linha de comando. O novo app desktop (Tauri) lê o token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json`, só para o processo aberto e a porta que ele escuta. Esse arquivo não é documentado pelo Google e pode mudar. Sem ele, o card mostra *Antigravity aberto · servidor local não encontrado*. A versão WinForms ainda não lê esse arquivo. A forma oficial de ver a cota continua sendo as **Configurações** do Antigravity ou `/usage` (ou `/quota`) no `agy`.
+
 ---
 
 ## Magnific

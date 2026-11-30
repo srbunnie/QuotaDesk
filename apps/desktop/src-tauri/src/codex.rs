@@ -18,6 +18,10 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
 pub struct QuotaSnapshot {
     pub windows: Vec<QuotaWindow>,
     pub checked_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_attempt_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_updated_at: Option<i64>,
     pub stale: bool,
     pub error: Option<String>,
 }
@@ -68,19 +72,24 @@ impl CodexQuotaCache {
         }
 
         let result = read_quota().await;
+        let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
             Ok(windows) if !windows.is_empty() => {
                 snapshot.windows = windows;
-                snapshot.checked_at = Some(unix_now());
+                snapshot.checked_at = Some(now);
+                snapshot.last_attempt_at = Some(now);
+                snapshot.source_updated_at = Some(now);
                 snapshot.stale = false;
                 snapshot.error = None;
             }
             Ok(_) => {
+                snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some("Nenhuma janela de cota disponível".into());
             }
             Err(message) => {
+                snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
             }

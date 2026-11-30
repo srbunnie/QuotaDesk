@@ -14,7 +14,7 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Avisos locais do Claude Code: opção persistida no perfil local (ligada por padrão), que notifica uma vez quando uma sessão passa a aguardar permissão ou resposta. No Windows, o toast do sistema só funciona depois da instalação do aplicativo.
 - Som local ao pedir atenção: preferência separada e desligada por padrão; a interface gera um tom curto quando um hook Claude Code identifica uma nova espera. Nenhum áudio é gravado ou enviado.
 - Avisos locais de renovação: cota Codex/Claude renovada por horário conhecido ou queda clara de uso; não emite no primeiro snapshot, ignora Antigravity e limita repetição da mesma janela a uma por hora. Preferência própria no perfil local, ligada por padrão.
-- Cotas e atividade Antigravity: conexão ativa consulta apenas `127.0.0.1`, tenta o formato agrupado atual e o legado, e lê o primeiro frame Connect para animar a sala. Bloqueia redirects e limita respostas; o token CSRF extraído da linha de comando fica apenas em memória e é zerado ao sair da consulta. A seleção do grupo é salva nas preferências locais, com botões no cartão e acompanhamento do grupo cujo uso aumentou, respeitando 30 minutos após a última escolha manual.
+- Cotas e atividade Antigravity: conexão ativa consulta apenas `127.0.0.1`, tenta o formato agrupado atual e o legado, e lê o primeiro frame Connect para animar a sala. Bloqueia redirects e limita respostas; o token CSRF extraído da linha de comando fica apenas em memória e é zerado ao sair da consulta. A seleção do grupo é salva nas preferências locais, com botões no cartão e acompanhamento do grupo cujo uso aumentou, respeitando 30 minutos após a última escolha manual. Builds 2.34+ (`language_server.exe --read_host_bridge_token_from_stdin`) não expõem token na linha de comando e respondem 401 sem ele; a descoberta lê então o arquivo não documentado `~/.gemini/antigravity/daemon/hub_<porta>.json`, aceito só quando o `pid` é o servidor vivo e o `httpPort` é uma porta que ele escuta (a pasta acumula arquivos de sessões encerradas). Validado contra o Antigravity 2.36.0 nesta máquina: 4 janelas (Gemini e Claude/GPT, 5 h e semanal). Sem arquivo válido, devolve `source_state = "token_protected"` e o cartão mostra "Antigravity aberto · servidor local não encontrado" (nova tentativa a cada 30 s ou pelo botão). Nunca lê o stdin nem a memória do processo. A descoberta deixou de usar `String.Contains(..., StringComparison)`, inexistente no Windows PowerShell 5.1, que fazia o script falhar e esconder também os builds com `--csrf_token`.
 - Cadastro local de conexões no SQLite. Cada método de cobrança é uma conexão distinta, permitindo Claude assinatura e API simultâneas. O botão de verificação consulta localmente Codex, assinatura Claude e Antigravity; Magnific e OpenRouter usam verificação MCP explícita após OAuth. Os resultados ficam só na sessão da interface.
 - Credencial da Anthropic API protegida com DPAPI do usuário Windows, criptografada no perfil e sem retorno à UI. O teste de conexão faz somente GET à Analytics API oficial, por clique explícito, sem seguir redirects, com timeout e descarte da resposta.
 - O campo de credencial do cadastro é limpo após qualquer tentativa de salvamento. O backend envolve o texto recebido em `Zeroizing` antes de validar a conexão e zera o buffer temporário de bytes depois da proteção DPAPI ou em erro.
@@ -39,6 +39,7 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Intervalo de consulta dos providers configurável em 15, 30 ou 60 segundos, salvo no perfil local. A cadência da tela Turing (8 segundos) e os caches individuais permanecem independentes.
 - Atualização manual pelo botão na janela ou por F5; força nova leitura das fontes locais Codex/Claude/Antigravity e mantém os caches MCP/Figma.
 - Consultas periódicas de providers remotos suspensas quando os respectivos cartões estão ocultos. A atividade local continua disponível à Turing quando ativada.
+- Frescor das leituras: os snapshots trazem `last_attempt_at` e `source_updated_at` além de `checked_at`. O cartão marca a leitura como atual, desatualizada (`stale`) ou sem sinal, e o tooltip mostra fonte, última leitura válida e última tentativa. A tela Turing usa um LED por sala, apaga o monitor das salas sem leitura e mostra relógio, clima e estado geral da página. O botão de atualizar ganhou um anel com a contagem até a próxima consulta (cinza com o painel oculto). F11 alterna o modo compacto, e o cartão mostra até três janelas de cota, ordenadas por 5 h, semanal e mensal.
 
 ## Ainda falta no Windows
 
@@ -222,3 +223,29 @@ O painel foi conferido em 888 px lógicos, completo e compacto. A navegação si
 Validação final: `npm run test:ui` passou 16/16; `scripts/test-windows.ps1` passou 60/60; `cargo fmt --check`, `cargo check --release --features windows-autostart,native-notifications`, `node --check ui/loft.js`, `node --check ui/monitor-model.js`, `git diff --check` e `scripts/scan-leaks.ps1 -All` passaram. O build usado para a conferência foi `npm run tauri -- build --no-bundle --features windows-autostart,native-notifications` com identidade de validação temporária; não foi gerado instalador nem publicado pacote.
 
 Pendências de validação externa: a tela Turing foi detectada em COM3, mas permaneceu desligada; seu envio serial físico ainda precisa de conferência no dispositivo. Não foram conectadas contas reais; saldos e cotas reais continuam dependendo do cadastro no perfil Open Source. As capturas representam corretamente o estado vazio deste perfil e não substituem uma comparação com dados reais autorizados.
+
+## Antigravity 2.34+ sem token na linha de comando — 2026-11-30
+
+**Sintoma.** Com o Antigravity aberto, o cartão ficava em "Sem sinal" e a verificação da Conta Google falhava, embora a versão WinForms .NET 10 tivesse lido a cota até a mesma semana.
+
+**Causas.**
+
+1. A partir da 2.34, o `language_server.exe` roda com `--standalone --subclient_type hub --host_bridge_url=... --read_host_bridge_token_from_stdin`. Não há mais `--csrf_token`, e os endpoints locais respondem 401 sem o cabeçalho `X-Codeium-Csrf-Token`.
+2. O script de descoberta chamava `String.Contains(string, StringComparison)`, que não existe no Windows PowerShell 5.1 (.NET Framework). O script falhava e devolvia lista vazia, escondendo também os builds antigos que ainda passavam `--csrf_token`.
+
+**Solução.**
+
+- O próprio Antigravity publica `~/.gemini/antigravity/daemon/hub_<porta>.json`, com `pid`, `httpPort` e `csrfToken`. O arquivo não é documentado. A descoberta só aceita um arquivo quando o `pid` é o servidor vivo e o `httpPort` é uma das portas em que ele escuta, porque a pasta acumula arquivos de sessões encerradas. Os arquivos são lidos até 16 KiB, e o token tem no máximo 256 caracteres, fica só em memória e é zerado (`zeroize`). Nunca lemos o stdin nem a memória do processo. O mantenedor aprovou essa exceção à regra de não ler credenciais de outras ferramentas em 2026-11-30.
+- O script trocou `Contains` por `IndexOf(..., OrdinalIgnoreCase) -ge 0`.
+- `read_local_status` agora devolve `ReadError::{Closed, TokenProtected, Other}`, e o snapshot traz `source_state` (`ok`, `closed`, `token_protected`, `error`, `disabled`). Em qualquer falha, a última leitura fica marcada `stale`. Sem arquivo válido, o cartão mostra "Antigravity aberto · servidor local não encontrado", as linhas dizem "Arquivo de descoberta ausente" e há o botão "Verificar de novo". Nesse estado, a descoberta automática roda a cada 30 s em vez de 10 s, para não abrir o PowerShell à toa.
+- A documentação publicada (PT/EN `connect-antigravity` e `privacy`), o tutorial de conexão e este arquivo trazem o aviso: o arquivo é interno e pode mudar sem aviso, a versão WinForms publicada não o lê, e o caminho oficial para consultar a cota é a tela Settings do Antigravity ou `/usage` no `agy`.
+
+**Validação.** O teste foi feito contra o Antigravity 2.36.0 nesta máquina. A verificação da Conta Google respondeu com 4 janelas de cota (Gemini e Claude/GPT, de 5 h e semanal), e o cartão mostrou o uso e a renovação. Também passaram:
+
+- `scripts/test-windows.ps1`: 71/71, incluindo 3 testes novos do Antigravity (servidor protegido mantém a última leitura, linhas host-bridge sem token, arquivo `hub` aceito só para o pid e a porta vivos);
+- `npm run test:ui`: 17/17;
+- `cargo fmt --check`, `node --check ui/loft.js`, `git diff --check` e `scripts/scan-leaks.ps1 -All`.
+
+Dois testes de preferências estavam desatualizados e foram corrigidos: o schema agora é 11, e a altura do painel na primeira execução é medida pelo estado real.
+
+**Pendências.** O WinForms (`AntigravityAgent.cs`) não lê o arquivo `hub`. Se o Antigravity mudar o formato ou o local do arquivo, o cartão volta ao estado `token_protected`, sem números inventados.

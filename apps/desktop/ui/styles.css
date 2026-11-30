@@ -18,7 +18,15 @@ body.position-locked .brand, body.position-locked .brand:active { cursor: defaul
 .pin-toggle { gap: 6px; height: 30px; width:30px; padding: 0; color: #9eacc2; font-size: 10px; } .pin-symbol { font-size: 16px; line-height: 1; }
 .refresh-toggle, .settings-toggle, .compact-toggle, .minimize-window, .hide-window { width: 30px; height: 30px; color: #aeb8c8; font-size: 16px; line-height: 1; }
 .pin-toggle:hover, .refresh-toggle:hover, .settings-toggle:hover, .compact-toggle:hover, .minimize-window:hover, .hide-window:hover, .controls button:hover { background: #202a3a; border-color: #536686; color: #f1f5fc; }
+.refresh-toggle { overflow: visible; }
 .refresh-toggle.is-refreshing .refresh-symbol { display: inline-block; animation: refresh-spin .8s linear infinite; }
+.refresh-ring { position: absolute; inset: -1px; width: 28px; height: 28px; transform: rotate(-90deg); pointer-events: none; }
+.refresh-ring circle { fill: none; stroke: #24e5c9; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: var(--refresh-offset, 100); opacity: .78; transition: stroke-dashoffset .35s linear; }
+.refresh-toggle.is-paused .refresh-ring circle { stroke: #64748b; opacity: .45; }
+.refresh-toggle.is-fresh-flash { box-shadow: 0 0 10px #24e5c966; border-color: #24e5c9; }
+.provider[data-freshness="live"] .provider-pill::before { box-shadow: 0 0 6px var(--provider-accent); }
+.provider[data-freshness="stale"] .provider-pill::before { background: transparent; border: 2px solid #ffbd60; box-sizing: border-box; }
+.provider[data-freshness="offline"] .provider-pill::before { background: #64748b; box-shadow: none; }
 .refresh-toggle:disabled { opacity: .6; cursor: default; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .pin-toggle.is-pinned { color: #8ee3c0; background: #13231f; border-color: #2d6b57; } .compact-toggle.is-compact { color: #a9c7ff; border-color: #536b91; }
