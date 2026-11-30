@@ -1,5 +1,5 @@
 import { createLoftAnimation } from "./loft-animation.js";
-import { buildMonitorModel, buildQuotaRows, isSettingsPageVisible, transitionPanelState } from "./monitor-model.js";
+import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, transitionPanelState } from "./monitor-model.js";
 
 const $ = (selector) => document.querySelector(selector);
 const uiDemoMode = await window.__TAURI__.core.invoke("ui_demo_mode").catch(() => false);
@@ -11,7 +11,8 @@ let attentionAudioContext = null;
 let refreshIntervalSeconds = 15, providerPollTimers = [];
 let loftAnimationReady = false, loftAnimation = null;
 let sceneMode = "loft", backgroundMode = "dynamic", animatePersonas = true, animateMonitors = true;
-let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherTimer = null, monitorFrame = 0;
+let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherTimer = null, monitorFrame = 0, weatherUnit = "c";
+let weatherGeneration = 0, weatherBusy = false;
 let pendingSessions = [];
 const dismissedPendingKeys = new Set();
 void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
@@ -51,6 +52,9 @@ loftAnimation = createLoftAnimation({
   cancel: (timer) => window.clearInterval(timer),
 });
 let positionLocked = false, turingLandscape = false;
+let showHeader = true, uiScale = 1, borderGlow = "normal", textFont = "roboto", titleFont = "exo2";
+const TEXT_FONTS = { roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace', system: '"Segoe UI", system-ui, sans-serif' };
+const TITLE_FONTS = { exo2: '"Exo 2", sans-serif', roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace' };
 let providerStates = new Map();
 let categoryMembers = {};
 let antigravityGroup = null, antigravityGroups = [], lastAntigravitySnapshot = null, lastManualGroupStep = 0;
@@ -269,7 +273,7 @@ function scheduleProviderPolling(seconds) {
     setInterval(() => {
       nextPollDeadline = Date.now() + interval;
       updateRefreshRing();
-      if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); }
+      if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); markProvidersRefreshed(); }
     }, interval),
     setInterval(() => {
       if (!panelVisible) return;
@@ -813,9 +817,7 @@ function drawTuringClockWeather(ctx, rightX, topY, overallHealth = "live") {
     minute: "2-digit",
     hour12: false,
   }).format(new Date());
-  const tempText = weatherSnapshot && weatherSnapshot.temperature_c != null
-    ? `${Math.round(weatherSnapshot.temperature_c)}°C`
-    : "--°C";
+  const tempText = formatTemperature(weatherSnapshot?.temperature_c, weatherUnit);
   const kind = turingWeatherKind(weatherSnapshot);
 
   ctx.save();
@@ -936,7 +938,7 @@ async function pushTuringFrame(view = turingPage) {
   const now = new Date();
   const minuteKey = `${now.getHours()}:${now.getMinutes()}`;
   const weatherKey = weatherSnapshot
-    ? [weatherSnapshot.weather_code, weatherSnapshot.temperature_c == null ? null : Math.round(weatherSnapshot.temperature_c)]
+    ? [weatherSnapshot.weather_code, formatTemperature(weatherSnapshot.temperature_c, weatherUnit)]
     : null;
   const frameKey = JSON.stringify([view, turingLandscape, ids, states, freshnessStates, animationStep, minuteKey, weatherKey]);
   if (frameKey === lastTuringFrameKey) return;
@@ -960,10 +962,8 @@ async function refreshTuringStatus() {
   try {
     const status = await window.__TAURI__.core.invoke("turing_screen_status");
     const button = $("#turing-toggle");
-    button.textContent = `Tela Turing: ${turingEnabled ? "ligada" : "desligada"}`;
+    button.textContent = turingEnabled ? "Ligado" : "Desligado";
     button.setAttribute("aria-pressed", String(turingEnabled));
-    const settingsButton = $("#settings-turing");
-    if (settingsButton) settingsButton.textContent = turingEnabled ? "Ligada" : "Desligada";
     const statusLabel = $("#turing-status");
     if (statusLabel) statusLabel.textContent = status.connected ? `Conectada em ${status.port_name}`
       : status.port_name ? `Encontrada em ${status.port_name} · desligada`
@@ -1251,8 +1251,9 @@ $("#cancel-connection").addEventListener("click", hideConnectionEditor);
 $("#close-connections").addEventListener("click", () => connectionDialog.close());
 connectionDialog.addEventListener("close", hideConnectionEditor);
 $("#manage-connections").addEventListener("click", async () => {
+  if (settingsDialog.open) settingsDialog.close();
   connectionDialog.showModal();
-  try { await loadConnections(); connectionStatus.textContent = "Conexões ficam neste perfil local. Leitores migrados: Codex, assinatura Claude e Antigravity local."; }
+  try { await loadConnections(); connectionStatus.textContent = ""; }
   catch (error) { connectionStatus.textContent = String(error); }
 });
 
@@ -1272,9 +1273,15 @@ function createWelcomeLogo(providerId) {
   return logo;
 }
 
-async function activateWelcomeProvider(provider, option, button) {
+function activateWelcomeProvider(provider, option, button) {
+  return activateProviderConnection(provider, option, button, welcomeStatus, renderWelcomeProviders);
+}
+
+async function activateProviderConnection(provider, option, button, statusTarget, rerender) {
   if (option.requiresCredential || option.billingMode === "credits") {
-    welcomeDialog.close();
+    // Keys and OAuth need the full editor; open it on top of everything else.
+    if (welcomeDialog.open) welcomeDialog.close();
+    if (settingsDialog.open) settingsDialog.close();
     connectionDialog.showModal();
     await loadConnections();
     showConnectionEditor();
@@ -1285,7 +1292,7 @@ async function activateWelcomeProvider(provider, option, button) {
     return;
   }
   button.disabled = true;
-  welcomeStatus.textContent = `Ativando ${provider.label}…`;
+  statusTarget.textContent = `Ativando ${provider.label}…`;
   try {
     const existing = connections.find((item) => item.providerId === provider.id && item.optionId === option.id);
     if (existing) {
@@ -1307,11 +1314,11 @@ async function activateWelcomeProvider(provider, option, button) {
       });
     }
     await loadConnections();
-    renderWelcomeProviders();
-    welcomeStatus.textContent = `${provider.label} ativado neste perfil.`;
+    rerender();
+    statusTarget.textContent = `${provider.label} conectado.`;
     void refreshAllProviders(true);
   } catch (error) {
-    welcomeStatus.textContent = String(error);
+    statusTarget.textContent = String(error);
     button.disabled = false;
   }
 }
@@ -1431,7 +1438,6 @@ function dismissWelcomeDialog() {
   welcomeDialog.close();
 }
 
-$("#welcome-open").addEventListener("click", () => void openWelcomeDialog());
 $("#close-welcome").addEventListener("click", dismissWelcomeDialog);
 $("#welcome-continue").addEventListener("click", dismissWelcomeDialog);
 $("#welcome-verify-all").addEventListener("click", () => void verifyAllConnections(welcomeStatus, true));
@@ -1505,7 +1511,11 @@ function updatePinButton() {
   pinToggle.setAttribute("aria-pressed", String(pinned));
   pinToggle.title = pinned ? "Desafixar da frente das janelas" : "Sempre no topo";
   pinToggle.setAttribute("aria-label", pinToggle.title);
+  const settingsSwitch = $("#pin-settings-toggle");
+  settingsSwitch.setAttribute("aria-pressed", String(pinned));
+  settingsSwitch.textContent = pinned ? "Ligado" : "Desligado";
 }
+$("#pin-settings-toggle").addEventListener("click", () => pinToggle.click());
 pinToggle.addEventListener("click", async () => {
   try {
     const next = transitionPanelState({ pinned }, "toggle-pin");
@@ -1515,7 +1525,6 @@ pinToggle.addEventListener("click", async () => {
     pinToggle.title = `Não foi possível alterar: ${error}`;
   }
 });
-$("#hide-window").addEventListener("click", () => window.__TAURI__.core.invoke("hide_panel"));
 document.addEventListener("keydown", (event) => {
   if (event.key === "F5") {
     event.preventDefault();
@@ -1545,7 +1554,9 @@ try {
   animateMonitors = prefs.animate_monitors !== false;
   weatherEnabled = !uiDemoMode && Boolean(prefs.weather_enabled);
   weatherCity = prefs.weather_city ?? null;
-  $("#weather-city").value = weatherCity ?? "";
+  weatherUnit = prefs.weather_unit === "f" ? "f" : "c";
+  $("#weather-unit").value = weatherUnit;
+  showWeatherPlace();
   syncAppearanceControls();
   turingEnabled = !uiDemoMode && Boolean(prefs.turing_enabled);
   turingLandscape = Boolean(prefs.turing_landscape);
@@ -1566,12 +1577,18 @@ try {
   updatePendingNotificationsButton();
   updateAttentionSoundButton();
   updateRenewalNotificationsButton();
-  $("#turing-orientation").value = turingLandscape ? "landscape" : "portrait";
+  updateTuringLandscapeButton();
+  showHeader = prefs.show_header !== false;
+  uiScale = Number(prefs.ui_scale) || 1;
+  borderGlow = prefs.border_glow ?? "normal";
+  textFont = prefs.text_font ?? "roboto";
+  titleFont = prefs.title_font ?? "exo2";
+  applyLookPreferences();
   if (!uiDemoMode) await refreshTuringStatus();
   if (turingEnabled) await pushTuringFrame();
 } catch { updatePinButton(); }
 startLoftAnimation();
-if (weatherEnabled) { void refreshSceneWeather(); weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000); }
+if (weatherEnabled) applyWeatherState(true);
 providerUiReady = true;
 refreshRequestedWhileLoading = false;
 void refreshAllProviders();
@@ -1584,7 +1601,11 @@ function updateCompactButton() {
   compactToggle.title = compact ? "Expandir janela" : "Compactar janela";
   compactToggle.setAttribute("aria-label", compactToggle.title);
   compactToggle.querySelector(".compact-symbol").src = compact ? "icons/lucide/maximize.svg" : "icons/lucide/chevron-up.svg";
+  $("#panel-resolution").value = compact ? "compact" : "desktop";
 }
+$("#panel-resolution").addEventListener("change", (event) => {
+  if ((event.target.value === "compact") !== compact) compactToggle.click();
+});
 compactToggle.addEventListener("click", async () => {
   try {
     const next = transitionPanelState({ compact }, "toggle-compact");
@@ -1626,8 +1647,8 @@ function syncAppearanceControls() {
     const button = $("#" + id); button.textContent = enabled ? "Ligada" : "Desligada"; button.setAttribute("aria-pressed", String(enabled));
   }
   const weatherToggle = $("#weather-enabled-toggle"); weatherToggle.textContent = uiDemoMode ? "Simulado" : weatherEnabled ? "Ligado" : "Desligado"; weatherToggle.setAttribute("aria-pressed", String(weatherEnabled));
-  $("#weather-enabled-toggle").disabled = uiDemoMode;
-  $("#weather-city-save").disabled = uiDemoMode;
+  $("#weather-enabled-toggle").disabled = uiDemoMode || weatherBusy;
+  $("#weather-city-save").disabled = uiDemoMode || weatherBusy;
   if (uiDemoMode) $("#weather-status").textContent = weatherSnapshot ? describeWeather(weatherSnapshot) + " · demonstração, sem consulta à rede." : "Clima simulado; não consulta a rede.";
 }
 
@@ -1652,66 +1673,158 @@ $("#animate-monitors-toggle").addEventListener("click", () => { animateMonitors 
 function describeWeather(snapshot) {
   const code = snapshot.weather_code;
   const condition = code === 0 ? "céu limpo" : code <= 2 ? "parcialmente nublado" : code === 3 ? "nublado" : code === 45 || code === 48 ? "neblina" : code <= 57 ? "garoa" : code <= 67 || (code >= 80 && code <= 82) ? "chuva" : code <= 77 ? "neve" : code >= 95 ? "tempestade" : "nublado";
-  return snapshot.city + " · " + condition + (snapshot.temperature_c == null ? "" : " · " + Math.round(snapshot.temperature_c) + "°C");
+  return condition + (snapshot.temperature_c == null ? "" : " · " + formatTemperature(snapshot.temperature_c, weatherUnit)) + (snapshot.source ? ` · via ${snapshot.source}` : "");
 }
 
+// Every change of switch or place bumps the generation, so a slow reading started before it
+// (retries and the fallback can take seconds) is discarded instead of repainting stale weather.
 async function refreshSceneWeather() {
   if (uiDemoMode || !weatherEnabled) return;
+  const generation = weatherGeneration;
   try {
-    weatherSnapshot = await window.__TAURI__.core.invoke("refresh_weather");
-    if (weatherSnapshot) $("#weather-status").textContent = describeWeather(weatherSnapshot) + " · atualizado " + (weatherSnapshot.observed_at ?? "agora");
-    render(); if (turingEnabled) void pushTuringFrame();
-  } catch (error) { $("#weather-status").textContent = "Clima indisponível agora; mantendo a última leitura e o céu local. " + error; }
+    const snapshot = await window.__TAURI__.core.invoke("refresh_weather");
+    if (generation !== weatherGeneration || !weatherEnabled) return;
+    weatherSnapshot = snapshot;
+    if (weatherSnapshot) $("#weather-status").textContent = `Agora: ${describeWeather(weatherSnapshot)}`;
+    lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+  } catch (error) {
+    if (generation === weatherGeneration && weatherEnabled) $("#weather-status").textContent = String(error);
+  }
 }
 
-$("#weather-city-save").addEventListener("click", async () => {
-  const city = $("#weather-city").value.trim();
-  if (!city) { $("#weather-status").textContent = "Informe uma cidade para buscar."; return; }
-  $("#weather-city-save").disabled = true;
-  $("#weather-status").textContent = "Consultando a cidade na Open-Meteo…";
-  try {
-    const prefs = await window.__TAURI__.core.invoke("set_weather_city", { city });
-    weatherCity = prefs.weather_city; weatherEnabled = false; weatherSnapshot = null;
-    clearInterval(weatherTimer); weatherTimer = null;
-    $("#weather-city").value = weatherCity; syncAppearanceControls();
-    $("#weather-status").textContent = "Cidade salva neste perfil. Ative o clima real quando quiser; a consulta usa apenas as coordenadas salvas.";
-    $("#settings-status").textContent = "Cidade do clima salva localmente.";
-  } catch (error) { $("#weather-status").textContent = String(error); }
-  finally { $("#weather-city-save").disabled = uiDemoMode; }
+/** The single place that applies the saved weather state to the switch, the timer and the scene. */
+function applyWeatherState(enabled) {
+  weatherGeneration += 1;
+  weatherEnabled = Boolean(enabled);
+  clearInterval(weatherTimer); weatherTimer = null;
+  weatherSnapshot = null;
+  syncAppearanceControls();
+  lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+  if (weatherEnabled) {
+    $("#weather-status").textContent = "Atualizando o clima…";
+    weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000);
+    void refreshSceneWeather();
+  } else {
+    $("#weather-status").textContent = "Desligado. O céu segue a hora local.";
+  }
+}
+
+/** Runs one weather change at a time and locks its controls meanwhile, so clicks cannot interleave. */
+async function runWeatherChange(change) {
+  if (weatherBusy) return;
+  weatherBusy = true;
+  setWeatherControlsBusy(true);
+  try { await change(); }
+  catch (error) { $("#weather-status").textContent = String(error); }
+  finally { weatherBusy = false; setWeatherControlsBusy(false); }
+}
+
+function setWeatherControlsBusy(busy) {
+  for (const control of [$("#weather-enabled-toggle"), $("#weather-city-save"), $("#weather-unit"), ...document.querySelectorAll(".weather-result")])
+    control.disabled = busy || uiDemoMode;
+}
+
+function showWeatherPlace() {
+  $("#weather-place").textContent = weatherCity ?? "Nenhum local escolhido";
+}
+
+function showWeatherResults(places) {
+  const list = $("#weather-results");
+  list.replaceChildren();
+  for (const place of places) {
+    const option = document.createElement("button");
+    option.type = "button"; option.className = "weather-result"; option.setAttribute("role", "option");
+    const name = document.createElement("span"); name.textContent = place.city;
+    const coords = document.createElement("small"); coords.textContent = `${place.latitude.toFixed(2)}, ${place.longitude.toFixed(2)}`;
+    option.append(name, coords);
+    option.addEventListener("click", () => void chooseWeatherPlace(place));
+    list.append(option);
+  }
+  list.hidden = places.length === 0;
+}
+
+function chooseWeatherPlace(place) {
+  return runWeatherChange(async () => {
+    const prefs = await window.__TAURI__.core.invoke("set_weather_location", { city: place.city, latitude: place.latitude, longitude: place.longitude });
+    // Picking a place switches the weather on; the switch above turns it off again.
+    weatherCity = prefs.weather_city;
+    showWeatherResults([]); $("#weather-city").value = ""; showWeatherPlace();
+    applyWeatherState(prefs.weather_enabled);
+  });
+}
+
+$("#weather-search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = $("#weather-city").value.trim();
+  if (!text) { $("#weather-status").textContent = "Digite uma cidade ou as coordenadas."; return; }
+  const coordinates = parseCoordinates(text);
+  if (coordinates) {
+    // Typed coordinates never go through the name search.
+    showWeatherResults([{ city: `Coordenadas ${coordinates.latitude.toFixed(2)}, ${coordinates.longitude.toFixed(2)}`, ...coordinates }]);
+    $("#weather-status").textContent = "Confirme o local abaixo.";
+    return;
+  }
+  await runWeatherChange(async () => {
+    $("#weather-status").textContent = "Buscando no Open-Meteo…";
+    try {
+      const language = (navigator.language || "pt").slice(0, 2).toLowerCase();
+      const places = await window.__TAURI__.core.invoke("search_weather_places", { query: text, language });
+      showWeatherResults(places);
+      $("#weather-status").textContent = places.length === 1 ? "Confirme o local abaixo." : `${places.length} lugares encontrados. Escolha o seu.`;
+    } catch (error) { showWeatherResults([]); throw error; }
+  });
 });
 
-$("#weather-enabled-toggle").addEventListener("click", async () => {
-  const next = !weatherEnabled;
+$("#weather-unit").addEventListener("change", (event) => void runWeatherChange(async () => {
   try {
-    weatherEnabled = await window.__TAURI__.core.invoke("set_weather_enabled", { enabled: next });
-    syncAppearanceControls();
-    if (weatherEnabled) { $("#weather-status").textContent = "Atualizando clima da cidade salva…"; await refreshSceneWeather(); clearInterval(weatherTimer); weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000); }
-    else { clearInterval(weatherTimer); weatherTimer = null; weatherSnapshot = null; $("#weather-status").textContent = "Clima real desligado. O céu e o ciclo de dia/noite continuam locais."; render(); }
-    $("#settings-status").textContent = weatherEnabled ? "Clima real ligado para a cidade salva." : "Clima real desligado.";
-  } catch (error) { $("#weather-status").textContent = String(error); }
-});
+    weatherUnit = await window.__TAURI__.core.invoke("set_weather_unit", { unit: event.target.value });
+  } catch (error) { event.target.value = weatherUnit; throw error; }
+  if (weatherSnapshot) $("#weather-status").textContent = `Agora: ${describeWeather(weatherSnapshot)}`;
+  lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+}));
+
+$("#weather-enabled-toggle").addEventListener("click", () => void runWeatherChange(async () => {
+  const saved = await window.__TAURI__.core.invoke("set_weather_enabled", { enabled: !weatherEnabled });
+  applyWeatherState(saved);
+}));
 
 function renderProviderSettings() {
   providerSettingsList.replaceChildren();
+  const status = $("#settings-status");
   providerOrder.forEach((id, index) => {
     const row = document.createElement("div");
     row.className = "provider-setting-row";
-    const label = document.createElement("label");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = visibleProviders.includes(id);
-    checkbox.addEventListener("change", async () => {
-      const next = checkbox.checked ? [...visibleProviders, id] : visibleProviders.filter((value) => value !== id);
-      await saveProviderPreferences(providerOrder, next);
-    });
-    const title = document.createElement("span");
-    title.textContent = labels[id];
-    label.append(checkbox, title);
+    const identity = document.createElement("div");
+    identity.className = "provider-setting-identity";
+    const logo = createWelcomeLogo(id);
+    const text = document.createElement("div");
+    text.className = "setting-label";
+    const title = document.createElement("strong");
+    title.textContent = labels[id] ?? id;
+    const hint = document.createElement("small");
+    const catalogEntry = connectionCatalog.find((item) => item.id === id);
+    const active = connections.find((item) => item.providerId === id && item.enabled);
+    const verified = active ? verificationResults.get(active.id) : null;
+    // Plain words for the end user; details stay in the advanced connections screen.
+    hint.textContent = !catalogEntry ? "Não precisa de conta"
+      : active ? (verified ? (verified.connected ? "Conectado e lendo a cota" : verified.message) : "Conectado")
+        : "Sem conexão";
+    if (verified && !verified.connected) hint.classList.add("is-warning");
+    text.append(title, hint);
+    identity.append(logo, text);
+
     const actions = document.createElement("div");
     actions.className = "provider-order-actions";
+    if (catalogEntry && !active && catalogEntry.options[0]) {
+      const connect = document.createElement("button");
+      connect.type = "button"; connect.className = "setting-button"; connect.textContent = "Conectar";
+      connect.addEventListener("click", () => void activateProviderConnection(catalogEntry, catalogEntry.options[0], connect, status, renderProviderSettings));
+      actions.append(connect);
+    }
     for (const [step, glyph, name] of [[-1, "↑", "Mover para cima"], [1, "↓", "Mover para baixo"]]) {
       const button = document.createElement("button");
-      button.type = "button"; button.textContent = glyph; button.title = name; button.setAttribute("aria-label", `${name}: ${labels[id]}`);
+      button.type = "button"; button.className = "order-button"; button.textContent = glyph; button.title = name;
+      button.setAttribute("aria-label", `${name}: ${labels[id]}`);
       button.disabled = step < 0 ? index === 0 : index === providerOrder.length - 1;
       button.addEventListener("click", async () => {
         const next = [...providerOrder];
@@ -1720,7 +1833,18 @@ function renderProviderSettings() {
       });
       actions.append(button);
     }
-    row.append(label, actions);
+    const visible = visibleProviders.includes(id);
+    const toggle = document.createElement("button");
+    toggle.type = "button"; toggle.className = "switch";
+    toggle.textContent = visible ? "Ligado" : "Desligado";
+    toggle.setAttribute("aria-pressed", String(visible));
+    toggle.setAttribute("aria-label", `Mostrar ${labels[id]} no painel`);
+    toggle.addEventListener("click", async () => {
+      const next = visible ? visibleProviders.filter((value) => value !== id) : [...visibleProviders, id];
+      await saveProviderPreferences(providerOrder, next);
+    });
+    actions.append(toggle);
+    row.append(identity, actions);
     providerSettingsList.append(row);
   });
 }
@@ -1734,7 +1858,7 @@ async function saveProviderPreferences(nextOrder, nextVisible) {
     applyProviderPreferences();
     renderProviderSettings();
     void refreshAllProviders();
-    status.textContent = "Preferências salvas neste perfil local.";
+    status.textContent = "Ferramentas do painel salvas.";
   } catch (error) {
     status.textContent = `Não foi possível salvar: ${error}`;
     renderProviderSettings();
@@ -1742,13 +1866,9 @@ async function saveProviderPreferences(nextOrder, nextVisible) {
 }
 
 function renderDockSettings() {
-  const enabled = $("#dock-enabled-toggle"), pinned = $("#dock-pinned-toggle"), menuDock = $("#dock-menu-toggle");
-  enabled.textContent = dockEnabled ? "Ligada" : "Desligada";
+  const enabled = $("#dock-enabled-toggle"), pinned = $("#dock-pinned-toggle");
+  enabled.textContent = dockEnabled ? "Ligado" : "Desligado";
   enabled.setAttribute("aria-pressed", String(dockEnabled));
-  if (menuDock) {
-    menuDock.textContent = dockEnabled ? "Barra lateral: ligada" : "Barra lateral: desligada";
-    menuDock.setAttribute("aria-pressed", String(dockEnabled));
-  }
   pinned.textContent = dockPinned ? "Ligado" : "Desligado";
   pinned.setAttribute("aria-pressed", String(dockPinned));
   for (const id of ["dock-monitor", "dock-edge", "dock-style", "dock-pinned-toggle"])
@@ -1800,22 +1920,27 @@ async function openSettings() {
   activateSettingsTab(activeSettingsTab);
   if (!settingsDialog.open) settingsDialog.showModal();
   renderProviderSettings();
+  if (!uiDemoMode) void loadConnections().then(renderProviderSettings).catch(() => {});
   try {
     const info = await window.__TAURI__.core.invoke("app_build_info");
     $("#build-version").textContent = info.version;
     $("#build-target").textContent = `· ${info.target}`;
     const epoch = Number(info.build_epoch);
     $("#build-time").textContent = Number.isFinite(epoch)
-      ? `· compilada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }).format(new Date(epoch * 1000))} UTC`
+      ? ` · compilada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }).format(new Date(epoch * 1000))} UTC`
       : "";
     await refreshStartupSetting(info.startup_setting_available);
   } catch { $("#build-version").textContent = "indisponível"; }
   await refreshDockSettings().catch((error) => { $("#settings-status").textContent = `Não foi possível carregar monitores: ${error}`; });
   await refreshTuringStatus();
 }
+// The dock's own right-click menu and drag change these settings too; keep the Monitores tab in step.
+void window.__TAURI__.event.listen("quotadesk:dock-changed", () => {
+  if (settingsDialog.open) void refreshDockSettings().catch(() => {});
+}).catch(() => {});
 let activeSettingsTab = "geral";
 function activateSettingsTab(tab) {
-  const valid = new Set(["geral", "aparencia", "avisos", "dados", "ferramentas"]);
+  const valid = new Set(["geral", "conexoes", "monitores", "aparencia", "avisos", "dados"]);
   activeSettingsTab = valid.has(tab) ? tab : "geral";
   for (const button of document.querySelectorAll("[data-settings-tab]")) {
     const selected = button.dataset.settingsTab === activeSettingsTab;
@@ -1839,31 +1964,67 @@ for (const button of document.querySelectorAll("[data-settings-tab]")) {
   });
 }
 activateSettingsTab(activeSettingsTab);
-$("#settings-open").addEventListener("click", () => { closePanelMenu(); openSettings(); });
+$("#settings-open").addEventListener("click", () => void openSettings());
 settingsHandlerReady = true;
 if (traySettingsRequested) void openSettings();
 $("#close-settings").addEventListener("click", () => settingsDialog.close());
 $("#connections-settings").addEventListener("click", () => { $("#connections-dialog").close(); void openSettings(); });
 settingsDialog.addEventListener("click", (event) => { if (event.target === settingsDialog) settingsDialog.close(); });
-$("#settings-turing").addEventListener("click", () => $("#turing-toggle").click());
 $("#dock-enabled-toggle").addEventListener("click", () => void saveDockSettings({ enabled: !dockEnabled }));
 $("#dock-pinned-toggle").addEventListener("click", () => void saveDockSettings({ pinned: !dockPinned }));
 for (const id of ["dock-monitor", "dock-edge", "dock-style"])
   $("#" + id).addEventListener("change", () => void saveDockSettings());
-$("#turing-orientation").addEventListener("change", async (event) => {
-  const landscape = event.target.value === "landscape";
+function updateTuringLandscapeButton() {
+  const button = $("#turing-landscape-toggle");
+  button.textContent = turingLandscape ? "Ligado" : "Desligado";
+  button.setAttribute("aria-pressed", String(turingLandscape));
+}
+$("#turing-landscape-toggle").addEventListener("click", async () => {
   try {
-    turingLandscape = await window.__TAURI__.core.invoke("set_turing_landscape", { landscape });
+    turingLandscape = await window.__TAURI__.core.invoke("set_turing_landscape", { landscape: !turingLandscape });
+    updateTuringLandscapeButton();
+    lastTuringFrameKey = null;
     if (turingEnabled) await pushTuringFrame();
   } catch (error) {
-    event.target.value = turingLandscape ? "landscape" : "portrait";
-    $("#settings-status").textContent = `Não foi possível salvar a orientação da tela: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar a posição da tela: ${error}`;
   }
 });
-$("#settings-connections").addEventListener("click", () => {
-  settingsDialog.close();
-  $("#manage-connections").click();
+$("#add-provider-guide").addEventListener("click", async () => {
+  try { await window.__TAURI__.core.invoke("open_guide", { topic: "add-provider" }); }
+  catch (error) { connectionStatus.textContent = String(error); }
 });
+$("#refresh-now").addEventListener("click", () => void requestManualRefresh());
+
+function applyLookPreferences() {
+  document.body.classList.toggle("header-hidden", !showHeader);
+  document.body.dataset.glow = borderGlow;
+  document.documentElement.style.setProperty("--font-text", TEXT_FONTS[textFont] ?? TEXT_FONTS.roboto);
+  document.documentElement.style.setProperty("--font-title", TITLE_FONTS[titleFont] ?? TITLE_FONTS.exo2);
+  const header = $("#show-header-toggle");
+  header.textContent = showHeader ? "Ligado" : "Desligado";
+  header.setAttribute("aria-pressed", String(showHeader));
+  $("#ui-scale").value = String(uiScale);
+  $("#border-glow").value = borderGlow;
+  $("#text-font").value = textFont;
+  $("#title-font").value = titleFont;
+}
+async function saveLookPreferences(change) {
+  const next = { showHeader, uiScale, borderGlow, textFont, titleFont, ...change };
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_look_preferences", { look: next });
+    showHeader = prefs.show_header; uiScale = Number(prefs.ui_scale) || 1; borderGlow = prefs.border_glow;
+    textFont = prefs.text_font; titleFont = prefs.title_font;
+    $("#settings-status").textContent = "Aparência salva.";
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível salvar a aparência: ${error}`;
+  }
+  applyLookPreferences();
+}
+$("#show-header-toggle").addEventListener("click", () => void saveLookPreferences({ showHeader: !showHeader }));
+$("#ui-scale").addEventListener("change", (event) => void saveLookPreferences({ uiScale: Number(event.target.value) }));
+$("#border-glow").addEventListener("change", (event) => void saveLookPreferences({ borderGlow: event.target.value }));
+$("#text-font").addEventListener("change", (event) => void saveLookPreferences({ textFont: event.target.value }));
+$("#title-font").addEventListener("change", (event) => void saveLookPreferences({ titleFont: event.target.value }));
 renderProviderSettings();
 
 function updatePositionLock() {
@@ -1911,16 +2072,6 @@ function updateAttentionSoundButton() {
   headerButton.querySelector("img").src = `icons/lucide/${soundOnAttention ? "volume-2" : "volume-x"}.svg`;
 }
 
-const panelMenu = $("#panel-menu-items"), panelMenuToggle = $("#panel-menu-toggle");
-function closePanelMenu() {
-  panelMenu.hidden = true;
-  panelMenuToggle.setAttribute("aria-expanded", "false");
-}
-panelMenuToggle.addEventListener("click", () => {
-  const open = panelMenu.hidden;
-  panelMenu.hidden = !open;
-  panelMenuToggle.setAttribute("aria-expanded", String(open));
-});
 $("#sound-header-toggle").addEventListener("click", () => $("#attention-sound-toggle").click());
 $("#position-lock-header").addEventListener("click", () => $("#position-lock-toggle").click());
 const exitDialog = $("#exit-dialog");
@@ -1968,16 +2119,10 @@ exitConfirmButton.addEventListener("click", async () => {
   }
   await window.__TAURI__.core.invoke("exit_application");
 });
-$("#dock-menu-toggle")?.addEventListener("click", () => void saveDockSettings({ enabled: !dockEnabled }));
-for (const id of ["welcome-open", "settings-open", "manage-connections", "sound-header-toggle", "position-lock-header", "pin-toggle", "turing-toggle", "dock-menu-toggle", "minimize-window", "hide-window"])
-  $("#" + id).addEventListener("click", closePanelMenu);
 document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
   if (event.button !== 0 || positionLocked) return;
-  if (event.target.closest("button, a, input, select, [role='menu'], .panel-menu-items")) return;
+  if (event.target.closest("button, a, input, select")) return;
   void window.__TAURI__?.window?.getCurrentWindow?.().startDragging?.();
-});
-document.addEventListener("click", (event) => {
-  if (!panelMenu.hidden && !panelMenu.contains(event.target) && !panelMenuToggle.contains(event.target)) closePanelMenu();
 });
 
 $("#pending-notifications-toggle").addEventListener("click", async () => {
@@ -2051,7 +2196,7 @@ async function refreshStartupSetting(available) {
   if (!available) {
     button.disabled = true;
     button.textContent = "Indisponível nesta build";
-    note.textContent = "Disponível apenas no pacote Windows Release preparado com inicialização automática.";
+    note.textContent = "Disponível só na versão instalada do QuotaDesk.";
     return;
   }
   try {
@@ -2059,7 +2204,7 @@ async function refreshStartupSetting(available) {
     button.disabled = false;
     button.textContent = enabled ? "Ligada" : "Desligada";
     button.setAttribute("aria-pressed", String(enabled));
-    note.textContent = "Preferência deste usuário do Windows.";
+    note.textContent = "Abre o QuotaDesk quando você entra no Windows";
   } catch (error) {
     button.disabled = true;
     button.textContent = "Indisponível";
@@ -2081,6 +2226,12 @@ async function refreshAllProviders(force = false) {
   if (visibleProviders.includes("openrouter")) requests.push(refreshMcpQuota("openrouter"));
   if (turingEnabled) requests.push(pushTuringFrame());
   await Promise.allSettled(requests);
+  markProvidersRefreshed();
+}
+
+function markProvidersRefreshed() {
+  const label = $("#last-refresh");
+  if (label) label.textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 async function requestManualRefresh() {

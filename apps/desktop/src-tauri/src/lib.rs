@@ -12,7 +12,7 @@ use std::{
 use tauri::{
     Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
 };
 
@@ -99,13 +99,20 @@ struct WindowPreferences {
     dock_edge: String,
     dock_monitor: Option<String>,
     dock_style: String,
+    dock_offset: f64,
     antigravity_group: Option<String>,
     weather_enabled: bool,
     weather_city: Option<String>,
     weather_latitude: Option<f64>,
     weather_longitude: Option<f64>,
+    weather_unit: String,
     provider_order: Vec<String>,
     visible_providers: Vec<String>,
+    show_header: bool,
+    ui_scale: f64,
+    border_glow: String,
+    text_font: String,
+    title_font: String,
     x: Option<i32>,
     y: Option<i32>,
 }
@@ -169,6 +176,22 @@ impl WindowPreferencesState {
             preferences.weather_latitude = None;
             preferences.weather_longitude = None;
         }
+        if preferences.schema_version < 12 {
+            preferences.show_header = true;
+            preferences.ui_scale = 1.0;
+            preferences.border_glow = "normal".into();
+            preferences.text_font = "roboto".into();
+            preferences.title_font = "exo2".into();
+        }
+        preferences.ui_scale = normalize_ui_scale(preferences.ui_scale).unwrap_or(1.0);
+        preferences.weather_unit =
+            normalize_weather_unit(&preferences.weather_unit).unwrap_or_else(|_| "c".into());
+        preferences.border_glow =
+            normalize_border_glow(&preferences.border_glow).unwrap_or_else(|_| "normal".into());
+        preferences.text_font =
+            normalize_text_font(&preferences.text_font).unwrap_or_else(|_| "roboto".into());
+        preferences.title_font =
+            normalize_title_font(&preferences.title_font).unwrap_or_else(|_| "exo2".into());
         preferences.scene_mode =
             normalize_scene_mode(&preferences.scene_mode).unwrap_or_else(|_| "loft".into());
         preferences.background_mode = normalize_background_mode(&preferences.background_mode)
@@ -186,9 +209,10 @@ impl WindowPreferencesState {
             normalize_dock_edge(&preferences.dock_edge).unwrap_or_else(|_| "right".into());
         preferences.dock_style =
             normalize_dock_style(&preferences.dock_style).unwrap_or_else(|_| "notch".into());
+        preferences.dock_offset = normalize_dock_offset(preferences.dock_offset);
         preferences.refresh_interval_seconds =
             normalize_refresh_interval(preferences.refresh_interval_seconds).unwrap_or(15);
-        preferences.schema_version = 11;
+        preferences.schema_version = 12;
         Self {
             preferences: Mutex::new(preferences),
             path,
@@ -281,6 +305,26 @@ impl WindowPreferencesState {
         Ok(self.snapshot())
     }
 
+    fn remember_look_preferences(
+        &self,
+        look: LookPreferences,
+    ) -> Result<WindowPreferences, String> {
+        let ui_scale = normalize_ui_scale(look.ui_scale)?;
+        let border_glow = normalize_border_glow(&look.border_glow)?;
+        let text_font = normalize_text_font(&look.text_font)?;
+        let title_font = normalize_title_font(&look.title_font)?;
+        {
+            let mut preferences = self.lock();
+            preferences.show_header = look.show_header;
+            preferences.ui_scale = ui_scale;
+            preferences.border_glow = border_glow;
+            preferences.text_font = text_font;
+            preferences.title_font = title_font;
+        }
+        self.save()?;
+        Ok(self.snapshot())
+    }
+
     fn remember_weather_location(
         &self,
         location: weather::WeatherLocation,
@@ -290,10 +334,18 @@ impl WindowPreferencesState {
             preferences.weather_city = Some(location.city);
             preferences.weather_latitude = Some(location.latitude);
             preferences.weather_longitude = Some(location.longitude);
-            preferences.weather_enabled = false;
+            // Picking a place is the user asking for its weather, so it switches the weather on.
+            preferences.weather_enabled = true;
         }
         self.save()?;
         Ok(self.snapshot())
+    }
+
+    fn remember_weather_unit(&self, unit: &str) -> Result<String, String> {
+        let unit = normalize_weather_unit(unit)?;
+        self.lock().weather_unit = unit.clone();
+        self.save()?;
+        Ok(unit)
     }
 
     fn remember_weather_enabled(&self, enabled: bool) -> Result<bool, String> {
@@ -304,7 +356,7 @@ impl WindowPreferencesState {
                     || preferences.weather_latitude.is_none()
                     || preferences.weather_longitude.is_none())
             {
-                return Err("Escolha e salve uma cidade antes de ativar o clima.".into());
+                return Err("Escolha um local antes de ligar o clima.".into());
             }
             preferences.weather_enabled = enabled;
         }
@@ -362,6 +414,33 @@ impl WindowPreferencesState {
             preferences.dock_monitor = monitor;
             preferences.dock_style = style;
         }
+        self.save()
+    }
+
+    fn remember_dock_placement(
+        &self,
+        edge: &str,
+        monitor: Option<String>,
+        offset: f64,
+    ) -> Result<(), String> {
+        let edge = normalize_dock_edge(edge)?;
+        {
+            let mut preferences = self.lock();
+            preferences.dock_edge = edge;
+            preferences.dock_monitor = monitor;
+            preferences.dock_offset = normalize_dock_offset(offset);
+        }
+        self.save()
+    }
+
+    fn remember_dock_style(&self, style: &str) -> Result<(), String> {
+        let style = normalize_dock_style(style)?;
+        self.lock().dock_style = style;
+        self.save()
+    }
+
+    fn remember_dock_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.lock().dock_enabled = enabled;
         self.save()
     }
 
@@ -423,16 +502,71 @@ impl WindowPreferencesState {
             dock_edge: preferences.dock_edge.clone(),
             dock_monitor: preferences.dock_monitor.clone(),
             dock_style: preferences.dock_style.clone(),
+            dock_offset: preferences.dock_offset,
             antigravity_group: preferences.antigravity_group.clone(),
             weather_enabled: preferences.weather_enabled,
             weather_city: preferences.weather_city.clone(),
             weather_latitude: preferences.weather_latitude,
             weather_longitude: preferences.weather_longitude,
+            weather_unit: preferences.weather_unit.clone(),
             provider_order: preferences.provider_order.clone(),
             visible_providers: preferences.visible_providers.clone(),
+            show_header: preferences.show_header,
+            ui_scale: preferences.ui_scale,
+            border_glow: preferences.border_glow.clone(),
+            text_font: preferences.text_font.clone(),
+            title_font: preferences.title_font.clone(),
             x: preferences.x,
             y: preferences.y,
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LookPreferences {
+    show_header: bool,
+    ui_scale: f64,
+    border_glow: String,
+    text_font: String,
+    title_font: String,
+}
+
+const UI_SCALES: [f64; 5] = [0.8, 0.9, 1.0, 1.1, 1.2];
+
+fn normalize_ui_scale(scale: f64) -> Result<f64, String> {
+    UI_SCALES
+        .iter()
+        .copied()
+        .find(|allowed| (allowed - scale).abs() < 0.001)
+        .ok_or_else(|| "Escala inválida".into())
+}
+
+fn normalize_weather_unit(unit: &str) -> Result<String, String> {
+    match unit {
+        "c" | "f" => Ok(unit.into()),
+        _ => Err("Unidade de temperatura inválida".into()),
+    }
+}
+
+fn normalize_border_glow(glow: &str) -> Result<String, String> {
+    match glow {
+        "none" | "soft" | "normal" => Ok(glow.into()),
+        _ => Err("Brilho das bordas inválido".into()),
+    }
+}
+
+fn normalize_text_font(font: &str) -> Result<String, String> {
+    match font {
+        "roboto" | "jetbrains" | "system" => Ok(font.into()),
+        _ => Err("Fonte do texto inválida".into()),
+    }
+}
+
+fn normalize_title_font(font: &str) -> Result<String, String> {
+    match font {
+        "exo2" | "roboto" | "jetbrains" => Ok(font.into()),
+        _ => Err("Fonte dos títulos inválida".into()),
     }
 }
 
@@ -462,6 +596,15 @@ fn normalize_dock_edge(edge: &str) -> Result<String, String> {
     match edge.trim().to_ascii_lowercase().as_str() {
         "left" | "right" | "top" | "bottom" => Ok(edge.trim().to_ascii_lowercase()),
         _ => Err("Escolha uma borda válida para a barra lateral".into()),
+    }
+}
+
+/// Position along the edge as a share of the work area; unset or invalid values fall back to the centre.
+fn normalize_dock_offset(offset: f64) -> f64 {
+    if !offset.is_finite() || offset <= 0.0 {
+        0.5
+    } else {
+        offset.clamp(0.02, 0.98)
     }
 }
 
@@ -612,17 +755,76 @@ fn dock_bounds(
     )
 }
 
-fn place_edge_dock(
-    dock: &WebviewWindow,
+// Minimal ("notch") dock, in logical pixels, after Codenotch's measurements (MIT): a 70 px body
+// (94 px on a horizontal edge, where the label goes under the ring) moulded into the edge by 38.7 px
+// flares, and a 10 px strip when collapsed. Keep in step with `metrics()` in ui/dock.js.
+const NOTCH_PAD: f64 = 18.0;
+const NOTCH_FLARE: f64 = 38.7;
+const NOTCH_SLIM: f64 = 10.0;
+
+/// Logical (thickness out of the edge, length along it) of the minimal dock without its card.
+fn notch_size(preferences: &WindowPreferences, expanded: bool) -> (f64, f64) {
+    let vertical = matches!(preferences.dock_edge.as_str(), "left" | "right");
+    let (cell, gap, thick) = if vertical {
+        (70.0, 14.0, 70.0)
+    } else {
+        (56.0, 10.0, 94.0)
+    };
+    let count = preferences.visible_providers.len().max(1) as f64;
+    let length = NOTCH_PAD * 2.0 + cell * count + gap * (count - 1.0);
+    if expanded {
+        (thick, length + NOTCH_FLARE * 2.0)
+    } else {
+        (NOTCH_SLIM, length)
+    }
+}
+
+/// Window rectangle for a dock of the given logical size against `edge`, centred on `offset` along it.
+fn dock_rect(
+    monitor: &tauri::Monitor,
+    edge: &str,
+    offset: f64,
+    cross: f64,
+    main: f64,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (area_x, area_y) = (area.position.x, area.position.y);
+    let (area_w, area_h) = (area.size.width as i32, area.size.height as i32);
+    let horizontal = matches!(edge, "top" | "bottom");
+    let (logical_w, logical_h) = if horizontal {
+        (main, cross)
+    } else {
+        (cross, main)
+    };
+    let width = ((logical_w * scale).round() as i32).clamp(1, area_w.max(1));
+    let height = ((logical_h * scale).round() as i32).clamp(1, area_h.max(1));
+    let offset = normalize_dock_offset(offset);
+    let along = |start: i32, length: i32, size: i32| {
+        let centre = start + (offset * f64::from(length)).round() as i32;
+        (centre - size / 2).clamp(start, start + (length - size).max(0))
+    };
+    let (left, top) = match edge {
+        "left" => (area_x, along(area_y, area_h, height)),
+        "top" => (along(area_x, area_w, width), area_y),
+        "bottom" => (along(area_x, area_w, width), area_y + area_h - height),
+        _ => (area_x + area_w - width, along(area_y, area_h, height)),
+    };
+    (
+        PhysicalPosition::new(left, top),
+        PhysicalSize::new(width as u32, height as u32),
+    )
+}
+
+fn preferred_dock_monitor(
     main: &WebviewWindow,
     preferences: &WindowPreferences,
-    expanded: bool,
-) -> Result<(), String> {
+) -> Result<tauri::Monitor, String> {
     let monitors = main
         .available_monitors()
         .map_err(|_| "Não foi possível consultar os monitores disponíveis".to_owned())?;
     let primary = main.primary_monitor().ok().flatten();
-    let monitor = monitors
+    monitors
         .iter()
         .find(|monitor| {
             preferences.dock_monitor.as_deref() == Some(dock_monitor_id(monitor).as_str())
@@ -635,8 +837,31 @@ fn place_edge_dock(
             })
         })
         .or_else(|| monitors.first())
-        .ok_or_else(|| "Nenhum monitor disponível para posicionar a barra".to_owned())?;
-    let (position, size) = dock_bounds(monitor, preferences, expanded || preferences.dock_pinned);
+        .cloned()
+        .ok_or_else(|| "Nenhum monitor disponível para posicionar a barra".to_owned())
+}
+
+fn place_edge_dock(
+    dock: &WebviewWindow,
+    main: &WebviewWindow,
+    preferences: &WindowPreferences,
+    expanded: bool,
+) -> Result<(), String> {
+    let monitor = preferred_dock_monitor(main, preferences)?;
+    let monitor = &monitor;
+    let open = expanded || preferences.dock_pinned;
+    let (position, size) = if preferences.dock_style == "notch" {
+        let (cross, along) = notch_size(preferences, open);
+        dock_rect(
+            monitor,
+            &preferences.dock_edge,
+            preferences.dock_offset,
+            cross,
+            along,
+        )
+    } else {
+        dock_bounds(monitor, preferences, open)
+    };
     dock.set_size(size)
         .map_err(|_| "Não foi possível redimensionar a barra lateral".to_owned())?;
     dock.set_position(position)
@@ -681,6 +906,9 @@ async fn set_edge_dock_settings(
             .map_err(|_| "Não foi possível fechar a barra lateral".to_owned())?;
     }
     state.remember_dock_settings(enabled, pinned, edge, monitor, style)?;
+    if let Some(dock) = app.get_webview_window("edge-dock") {
+        let _ = dock.emit("quotadesk:dock-refresh", ());
+    }
     Ok(state.snapshot())
 }
 
@@ -710,6 +938,235 @@ fn edge_dock_set_pinned(
         .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
     place_edge_dock(&window, &main, &state.snapshot(), pinned)?;
     Ok(pinned)
+}
+
+/// The minimal dock asks for room for its hover bubble; size is logical and capped to sane bounds.
+#[tauri::command]
+fn edge_dock_set_layout(
+    cross: f64,
+    along: f64,
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<(), String> {
+    if !cross.is_finite() || !along.is_finite() {
+        return Err("Tamanho inválido para a barra".into());
+    }
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
+    let preferences = state.snapshot();
+    let monitor = preferred_dock_monitor(&main, &preferences)?;
+    let (position, size) = dock_rect(
+        &monitor,
+        &preferences.dock_edge,
+        preferences.dock_offset,
+        cross.clamp(NOTCH_SLIM, 900.0),
+        along.clamp(40.0, 1600.0),
+    );
+    window
+        .set_size(size)
+        .map_err(|_| "Não foi possível redimensionar a barra lateral".to_owned())?;
+    window
+        .set_position(position)
+        .map_err(|_| "Não foi possível posicionar a barra lateral".to_owned())
+}
+
+/// Where the pointer grabbed the dock, in physical pixels from the window corner, while dragging.
+#[derive(Default)]
+struct DockDrag(Mutex<Option<(f64, f64)>>);
+
+#[tauri::command]
+fn edge_dock_drag_start(
+    window: WebviewWindow,
+    drag: tauri::State<'_, DockDrag>,
+) -> Result<(), String> {
+    let cursor = window
+        .cursor_position()
+        .map_err(|error| error.to_string())?;
+    let origin = window.outer_position().map_err(|error| error.to_string())?;
+    *drag
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
+        cursor.x - f64::from(origin.x),
+        cursor.y - f64::from(origin.y),
+    ));
+    Ok(())
+}
+
+#[tauri::command]
+fn edge_dock_drag_move(
+    window: WebviewWindow,
+    drag: tauri::State<'_, DockDrag>,
+) -> Result<(), String> {
+    let Some((grab_x, grab_y)) = *drag
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    else {
+        return Ok(());
+    };
+    let cursor = window
+        .cursor_position()
+        .map_err(|error| error.to_string())?;
+    window
+        .set_position(PhysicalPosition::new(
+            (cursor.x - grab_x).round() as i32,
+            (cursor.y - grab_y).round() as i32,
+        ))
+        .map_err(|error| error.to_string())
+}
+
+/// Nearest work-area edge to a point and the point's share along that edge.
+fn snap_to_edge(area: &tauri::PhysicalRect<i32, u32>, x: f64, y: f64) -> (&'static str, f64) {
+    let left = f64::from(area.position.x);
+    let top = f64::from(area.position.y);
+    let width = f64::from(area.size.width.max(1));
+    let height = f64::from(area.size.height.max(1));
+    let distances = [
+        ("left", (x - left).abs()),
+        ("right", (left + width - x).abs()),
+        ("top", (y - top).abs()),
+        ("bottom", (top + height - y).abs()),
+    ];
+    let edge = distances
+        .iter()
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(edge, _)| *edge)
+        .unwrap_or("right");
+    let offset = if matches!(edge, "top" | "bottom") {
+        (x - left) / width
+    } else {
+        (y - top) / height
+    };
+    (edge, normalize_dock_offset(offset.clamp(0.0, 1.0)))
+}
+
+/// Drop: snap to the nearest edge of the monitor under the pointer and remember the spot along it.
+#[tauri::command]
+fn edge_dock_drag_end(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    drag: tauri::State<'_, DockDrag>,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let grabbed = drag
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Janela principal do QuotaDesk indisponível".to_owned())?;
+    if grabbed.is_some() {
+        let cursor = window
+            .cursor_position()
+            .map_err(|error| error.to_string())?;
+        let monitors = main
+            .available_monitors()
+            .map_err(|_| "Não foi possível consultar os monitores disponíveis".to_owned())?;
+        let under = monitors.iter().find(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            cursor.x >= f64::from(position.x)
+                && cursor.x < f64::from(position.x) + f64::from(size.width)
+                && cursor.y >= f64::from(position.y)
+                && cursor.y < f64::from(position.y) + f64::from(size.height)
+        });
+        if let Some(monitor) = under {
+            let (edge, offset) = snap_to_edge(monitor.work_area(), cursor.x, cursor.y);
+            state.remember_dock_placement(edge, Some(dock_monitor_id(monitor)), offset)?;
+        }
+    }
+    let preferences = state.snapshot();
+    place_edge_dock(&window, &main, &preferences, true)?;
+    let _ = main.emit("quotadesk:dock-changed", ());
+    Ok(preferences)
+}
+
+/// Right click on the dock: a small native menu with the dock's own options.
+#[tauri::command]
+fn edge_dock_context_menu(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<(), String> {
+    let preferences = state.snapshot();
+    let error = |_| "Não foi possível abrir o menu da barra".to_owned();
+    let pin = CheckMenuItem::with_id(
+        &app,
+        "dock-pin",
+        "Manter a barra aberta",
+        true,
+        preferences.dock_pinned,
+        None::<&str>,
+    )
+    .map_err(error)?;
+    let open =
+        MenuItem::with_id(&app, "dock-open", "Abrir painel", true, None::<&str>).map_err(error)?;
+    let style_label = if preferences.dock_style == "notch" {
+        "Usar a barra expandida"
+    } else {
+        "Usar a barra minimalista"
+    };
+    let style =
+        MenuItem::with_id(&app, "dock-style", style_label, true, None::<&str>).map_err(error)?;
+    let center = MenuItem::with_id(
+        &app,
+        "dock-center",
+        "Centralizar na borda",
+        true,
+        None::<&str>,
+    )
+    .map_err(error)?;
+    let off = MenuItem::with_id(&app, "dock-off", "Desligar a barra", true, None::<&str>)
+        .map_err(error)?;
+    let separator = PredefinedMenuItem::separator(&app).map_err(error)?;
+    let menu =
+        Menu::with_items(&app, &[&pin, &open, &style, &center, &separator, &off]).map_err(error)?;
+    window.popup_menu(&menu).map_err(error)
+}
+
+/// Applies a choice from the dock's right-click menu.
+fn handle_dock_menu(app: &tauri::AppHandle, id: &str) {
+    let (Some(main), Some(dock)) = (
+        app.get_webview_window("main"),
+        app.get_webview_window("edge-dock"),
+    ) else {
+        return;
+    };
+    let state = app.state::<WindowPreferencesState>();
+    let current = state.snapshot();
+    let result = match id {
+        "dock-pin" => state.remember_dock_pinned(!current.dock_pinned),
+        "dock-open" => {
+            show_panel(&main);
+            return;
+        }
+        "dock-style" => state.remember_dock_style(if current.dock_style == "notch" {
+            "classic"
+        } else {
+            "notch"
+        }),
+        "dock-center" => {
+            state.remember_dock_placement(&current.dock_edge, current.dock_monitor.clone(), 0.5)
+        }
+        "dock-off" => {
+            if state.remember_dock_enabled(false).is_ok() {
+                let _ = dock.close();
+                let _ = main.emit("quotadesk:dock-changed", ());
+            }
+            return;
+        }
+        _ => return,
+    };
+    if result.is_ok() {
+        let preferences = state.snapshot();
+        let _ = place_edge_dock(&dock, &main, &preferences, false);
+        let _ = dock.emit("quotadesk:dock-refresh", ());
+        let _ = main.emit("quotadesk:dock-changed", ());
+    }
 }
 
 #[tauri::command]
@@ -1229,12 +1686,65 @@ fn set_visual_preferences(
 }
 
 #[tauri::command]
-async fn set_weather_city(
-    city: String,
+fn set_look_preferences(
+    look: LookPreferences,
+    window: WebviewWindow,
     state: tauri::State<'_, WindowPreferencesState>,
 ) -> Result<WindowPreferences, String> {
-    let location = weather::geocode_city(&city).await?;
+    let preferences = state.remember_look_preferences(look)?;
+    // Native page zoom keeps the CSS viewport at the designed size while the window grows with it.
+    window
+        .set_zoom(preferences.ui_scale)
+        .map_err(|error| error.to_string())?;
+    let size = panel_size(&preferences);
+    window.set_size(size).map_err(|error| error.to_string())?;
+    position_near_tray(&window, &preferences, size);
+    Ok(preferences)
+}
+
+/// Opens one of the published QuotaDesk guides; only fixed pages are allowed, never a URL from the UI.
+#[tauri::command]
+fn open_guide(topic: String) -> Result<(), String> {
+    let page = match topic.as_str() {
+        "add-provider" => "add-provider",
+        "connect-antigravity" => "connect-antigravity",
+        "connect-claude" => "connect-claude",
+        "connect-codex" => "connect-codex",
+        "settings" => "settings",
+        _ => return Err("Guia desconhecido".into()),
+    };
+    mcp::open_external_url(&format!(
+        "https://srbunnie.github.io/QuotaDesk/docs/{page}.html"
+    ))
+}
+
+/// Name search for the weather place; nothing is saved until the user picks a result.
+#[tauri::command]
+async fn search_weather_places(
+    query: String,
+    language: Option<String>,
+) -> Result<Vec<weather::WeatherLocation>, String> {
+    weather::search_places(&query, language.as_deref().unwrap_or("pt")).await
+}
+
+/// Saves a place picked from the search or typed as coordinates; it makes no network request.
+#[tauri::command]
+fn set_weather_location(
+    city: String,
+    latitude: f64,
+    longitude: f64,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    let location = weather::checked_location(&city, latitude, longitude)?;
     state.remember_weather_location(location)
+}
+
+#[tauri::command]
+fn set_weather_unit(
+    unit: String,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<String, String> {
+    state.remember_weather_unit(&unit)
 }
 
 #[tauri::command]
@@ -1431,7 +1941,8 @@ fn panel_size(preferences: &WindowPreferences) -> tauri::LogicalSize<f64> {
     } else {
         494.0
     };
-    tauri::LogicalSize::new(width, height)
+    let scale = normalize_ui_scale(preferences.ui_scale).unwrap_or(1.0);
+    tauri::LogicalSize::new(width * scale, height * scale)
 }
 
 fn panel_width(visible_count: usize) -> f64 {
@@ -1491,10 +2002,89 @@ fn position_near_tray(
 mod preference_tests {
     use super::{
         LEGACY_DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER, WindowPreferences, WindowPreferencesState,
-        app_build_info, is_main_panel_window, normalize_dock_edge, normalize_dock_style,
-        normalize_provider_order, normalize_refresh_interval, normalize_visible_providers,
+        app_build_info, is_main_panel_window, normalize_border_glow, normalize_dock_edge,
+        normalize_dock_style, normalize_provider_order, normalize_refresh_interval,
+        normalize_text_font, normalize_title_font, normalize_ui_scale, normalize_visible_providers,
         panel_size, panel_width,
     };
+
+    #[test]
+    fn look_preferences_accept_only_known_values_and_scale_the_panel() {
+        assert_eq!(normalize_ui_scale(1.2), Ok(1.2));
+        assert!(normalize_ui_scale(3.0).is_err());
+        assert!(normalize_border_glow("neon").is_err());
+        assert!(normalize_text_font("Comic Sans").is_err());
+        assert_eq!(normalize_title_font("exo2"), Ok("exo2".into()));
+
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-look-migration-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, r#"{"schema_version":11}"#).expect("write look fixture");
+        let state = WindowPreferencesState::new(path.clone());
+        let migrated = state.snapshot();
+        assert!(migrated.show_header);
+        assert_eq!(migrated.ui_scale, 1.0);
+        assert_eq!(migrated.border_glow, "normal");
+        let mut scaled = migrated;
+        scaled.ui_scale = 1.2;
+        let size = panel_size(&scaled);
+        assert!((size.height - 494.0 * 1.2).abs() < 0.01);
+        std::fs::remove_file(path).expect("remove look fixture");
+    }
+
+    #[test]
+    fn dock_offset_defaults_to_the_centre_and_stays_on_screen() {
+        assert_eq!(super::normalize_dock_offset(0.0), 0.5);
+        assert_eq!(super::normalize_dock_offset(f64::NAN), 0.5);
+        assert_eq!(super::normalize_dock_offset(1.4), 0.98);
+        assert_eq!(super::normalize_dock_offset(0.25), 0.25);
+    }
+
+    #[test]
+    fn dropping_the_dock_snaps_to_the_nearest_edge_and_keeps_the_spot_along_it() {
+        let area = tauri::PhysicalRect {
+            position: tauri::PhysicalPosition::new(0, 0),
+            size: tauri::PhysicalSize::new(1920, 1040),
+        };
+        let (edge, offset) = super::snap_to_edge(&area, 480.0, 1030.0);
+        assert_eq!(edge, "bottom");
+        assert!((offset - 0.25).abs() < 0.001);
+        let (edge, offset) = super::snap_to_edge(&area, 5.0, 520.0);
+        assert_eq!(edge, "left");
+        assert!((offset - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn minimal_dock_grows_with_the_number_of_tools() {
+        let mut preferences = WindowPreferences::default();
+        preferences.visible_providers = vec!["codex".into(), "claude".into(), "antigravity".into()];
+        preferences.dock_edge = "right".into();
+        assert_eq!(super::notch_size(&preferences, false), (10.0, 274.0));
+        let (thick, along) = super::notch_size(&preferences, true);
+        assert_eq!(thick, 70.0);
+        assert!((along - (274.0 + 77.4)).abs() < 0.001);
+        // On a horizontal edge the label goes under the ring, so the notch is deeper.
+        preferences.dock_edge = "bottom".into();
+        assert_eq!(super::notch_size(&preferences, true).0, 94.0);
+    }
+
+    #[test]
+    fn picking_a_weather_place_switches_the_weather_on() {
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-weather-place-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let state = WindowPreferencesState::new(path.clone());
+        let place = crate::weather::checked_location("Nairóbi · Quênia", -1.2921, 36.8219)
+            .expect("valid place");
+        let saved = state.remember_weather_location(place).expect("save place");
+        assert!(saved.weather_enabled);
+        assert_eq!(saved.weather_latitude, Some(-1.29));
+        assert_eq!(saved.weather_unit, "c");
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn debug_build_cannot_change_windows_startup() {
@@ -1583,8 +2173,8 @@ mod preference_tests {
         let contents = serde_json::json!({ "schema_version": 9, "provider_order": legacy });
         std::fs::write(&path, contents.to_string()).expect("write isolated preference fixture");
         let migrated = WindowPreferencesState::new(path.clone()).snapshot();
-        // Later migrations (11: Loft scene and weather) run too; the provider order is what this test is about.
-        assert_eq!(migrated.schema_version, 11);
+        // Later migrations (11: Loft scene and weather, 12: look) run too; the provider order is what this test is about.
+        assert_eq!(migrated.schema_version, 12);
         assert_eq!(migrated.provider_order, PROVIDER_ORDER.map(str::to_owned));
         std::fs::remove_file(path).expect("remove isolated preference fixture");
     }
@@ -1748,7 +2338,11 @@ pub fn run() {
             window_preferences,
             set_provider_preferences,
             set_visual_preferences,
-            set_weather_city,
+            set_look_preferences,
+            open_guide,
+            search_weather_places,
+            set_weather_location,
+            set_weather_unit,
             set_weather_enabled,
             refresh_weather,
             set_always_on_top,
@@ -1770,6 +2364,11 @@ pub fn run() {
             edge_dock_set_expanded,
             edge_dock_set_pinned,
             edge_dock_open_panel,
+            edge_dock_set_layout,
+            edge_dock_drag_start,
+            edge_dock_drag_move,
+            edge_dock_drag_end,
+            edge_dock_context_menu,
             minimize_panel,
             hide_panel,
             turing_benchmark_enabled
@@ -1805,8 +2404,10 @@ pub fn run() {
             app.manage(figma::FigmaHealthCache::default());
             app.manage(mcp::McpQuotaCache::default());
             app.manage(turing::TuringDisplay::default());
+            app.manage(DockDrag::default());
             if let Some(window) = app.get_webview_window("main") {
                 let size = panel_size(&preferences);
+                let _ = window.set_zoom(preferences.ui_scale);
                 let _ = window.set_size(size);
                 position_near_tray(&window, &preferences, size);
                 let _ = window.set_always_on_top(preferences.always_on_top);
@@ -1846,6 +2447,7 @@ pub fn run() {
                     let _ = window.emit("quotadesk:open-settings", ());
                 }
             }
+            id if id.starts_with("dock-") => handle_dock_menu(app, id),
             "quit" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let state = app.state::<WindowPreferencesState>();

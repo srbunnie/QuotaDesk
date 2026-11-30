@@ -25,6 +25,14 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Painel local de configurações com versão da build/Windows, visibilidade dos seis providers, reordenação persistida e controle da tela Turing. A ordem também define as páginas Turing; a composição física do Loft permanece alinhada ao sprite original.
 - MVP da barra lateral opcional: janela recolhível, monitor/borda/estilo/fixação persistidos localmente e cota por provider visível usando as mesmas rotas e caches do painel. Fica desligada por padrão. A interação visual em runtime ainda está pendente.
 - Preferência local “Fixar a posição”, que remove a região de arraste da janela flutuante e persiste entre aberturas.
+- Menu e configurações simplificados (2026-11-30). O menu ⋯ saiu. O cabeçalho mostra sempre som, fixar posição e sempre no topo, e a engrenagem abre as Configurações com seis abas:
+  - **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior e minimizar para a bandeja.
+  - **Conexões:** liga/desliga, ordem e estado de cada ferramenta, com "Conectar" quando falta conexão; clima; e a tela avançada de conexões (verificar, reinstalar, editar, remover e ver o guia).
+  - **Monitores:** resolução, segunda tela USB e barra lateral.
+  - **Aparência:** visual do painel, animações, estilo da barra lateral, escala, brilho das bordas e fontes.
+  - **Avisos** e **Dados:** atualização automática, atualizar agora e última atualização.
+
+  Escala, brilho, fontes e menu superior ficam no perfil (schema 12). A escala usa o zoom nativo do WebView e redimensiona a janela. "Ver guia" abre só páginas fixas da documentação publicada. Do WinForms ainda faltam o idioma (a interface Tauri só existe em português) e as falas reais dos agentes.
 - Empacotamento Windows agora gera `QuotaDesk.exe`; o pacote Rust/Node não usa mais o nome interno `tauri-benchmark`. O identificador Tauri e o nome de produto de desenvolvimento foram preservados para manter isolados e estáveis os dados e a identidade do instalador durante a migração.
 - Upgrade Code WiX do MSI fixado em `tauri.conf.json` ao GUID que o Tauri já derivava do nome de produto atual, evitando que uma futura mudança do nome de desenvolvimento gere outra identidade de upgrade.
 - Ícones Windows e macOS gerados do ícone oficial `src/QuotaDesk/assets/quotadesk.ico`; o pacote Tauri não usa mais o ícone padrão do framework.
@@ -39,6 +47,30 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Intervalo de consulta dos providers configurável em 15, 30 ou 60 segundos, salvo no perfil local. A cadência da tela Turing (8 segundos) e os caches individuais permanecem independentes.
 - Atualização manual pelo botão na janela ou por F5; força nova leitura das fontes locais Codex/Claude/Antigravity e mantém os caches MCP/Figma.
 - Consultas periódicas de providers remotos suspensas quando os respectivos cartões estão ocultos. A atividade local continua disponível à Turing quando ativada.
+- Barra lateral minimalista no formato da notch do WinForms (2026-11-30):
+  - **Recolhida:** faixa de 10 px com duas barrinhas por ferramenta (5 h e semanal).
+  - **Aberta ao passar o mouse:** aba preta de 72 px com orelhas côncavas, anel duplo por ferramenta (logo no centro) e percentual embaixo. O Figma mostra o estado do serviço.
+  - **Balão sobre a ferramenta:** renovação, % usado, folga ou ritmo e previsão ("Dura até renovar · sobram ~X%" ou "Esgota em ~…"), sem inventar valor quando falta dado.
+  - **Botão direito:** menu nativo com manter aberta, abrir painel, trocar o estilo, centralizar na borda e desligar.
+  - **Arrastar:** solta em qualquer borda de qualquer monitor e guarda a posição ao longo dela (`dock_offset`).
+  - **Eventos:** a janela da barra ganhou só a permissão de eventos (`capabilities/dock.json`), para receber as mudanças feitas pelo painel ou pelo próprio menu.
+  - O estilo expandido continua como antes.
+  - **Acabamento do Codenotch** (github.com/vinzdg/codenotch, MIT):
+    - Contorno em SVG com corpo de 70 px (94 px nas bordas de cima e de baixo, onde o percentual fica sob o anel), curvas de 38,7 px saindo da borda da tela, cantos internos de 20 px e linha de borda #2e2e2e de 2,5 px.
+    - Anéis com trilha de 5 px e arco colorido por consumo: verde abaixo de 50%, amarelo até 70%, vermelho acima. O arco semanal é fino e fica por dentro.
+    - Marcas brancas monocromáticas: SVGs da LobeHub (MIT, ver `ui/glyphs/NOTICE.md`) para Claude, Codex e Antigravity; a silhueta do logo para as demais.
+    - Balão #0a0a0a de 246 px com a ponta curva do Codenotch.
+    - Sem bloco de realce ao passar o mouse. As células aparecem em sequência só quando a barra abre.
+- Clima: o interruptor tem um único ponto de verdade (`applyWeatherState`). Uma leitura iniciada antes de ligar, desligar ou trocar o local é descartada, e os controles ficam bloqueados durante cada pedido.
+- Clima para qualquer lugar do planeta (2026-11-30), grátis, sem chave e sem conta:
+  - A busca pelo nome (Open-Meteo Geocoding, no idioma do sistema) lista até 10 lugares com estado e país, para a pessoa escolher entre homônimos.
+  - Coordenadas digitadas ("lat, lon", com ponto ou vírgula) são salvas sem passar pela busca.
+  - Escolher o local já liga o clima; o interruptor desliga.
+  - A previsão sai do Open-Meteo e, quando ele responde 503 por sobrecarga, tenta de novo uma vez e cai para o MET Norway (`api.met.no`, CC BY 4.0, User-Agent com o nome do app e o repositório, sem dado pessoal).
+  - Só vão coordenadas arredondadas a 2 casas (cerca de 1 km), a cada 30 minutos.
+  - Os erros aparecem sem URL.
+  - A unidade °C/°F fica salva no perfil.
+  - Ao publicar o Tauri, a página de privacidade e a lista de destinos de rede do README precisam incluir `api.met.no`.
 - Frescor das leituras: os snapshots trazem `last_attempt_at` e `source_updated_at` além de `checked_at`. O cartão marca a leitura como atual, desatualizada (`stale`) ou sem sinal, e o tooltip mostra fonte, última leitura válida e última tentativa. A tela Turing usa um LED por sala, apaga o monitor das salas sem leitura e mostra relógio, clima e estado geral da página. O botão de atualizar ganhou um anel com a contagem até a próxima consulta (cinza com o painel oculto). F11 alterna o modo compacto, e o cartão mostra até três janelas de cota, ordenadas por 5 h, semanal e mensal.
 
 ## Ainda falta no Windows

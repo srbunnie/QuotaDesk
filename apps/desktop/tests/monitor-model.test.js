@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMonitorModel, buildQuotaRows, isSettingsPageVisible, quotaDetailText, transitionPanelState } from "../ui/monitor-model.js";
+import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, quotaDetailText, transitionPanelState } from "../ui/monitor-model.js";
 
 const providers = [
   { id: "codex", label: "Codex" },
@@ -105,7 +105,25 @@ test("panel controls change only their own state and hide/show preserve preferen
 
 test("settings tabs expose only the controls assigned to the selected tab", () => {
   assert.equal(isSettingsPageVisible("geral", "geral"), true);
-  assert.equal(isSettingsPageVisible("ferramentas", "geral"), false);
+  assert.equal(isSettingsPageVisible("monitores", "geral"), false);
+  assert.equal(isSettingsPageVisible("conexoes", "conexoes"), true);
+  assert.equal(isSettingsPageVisible("ferramentas", "ferramentas"), false);
   assert.equal(isSettingsPageVisible("dados", "dados"), true);
   assert.equal(isSettingsPageVisible("desconhecida", "desconhecida"), false);
+});
+
+test("weather place accepts typed coordinates anywhere on the planet", () => {
+  assert.deepEqual(parseCoordinates("-23.55, -46.63"), { latitude: -23.55, longitude: -46.63 });
+  assert.deepEqual(parseCoordinates("64,15; -21,94"), { latitude: 64.15, longitude: -21.94 });
+  assert.deepEqual(parseCoordinates("35.68 139.69"), { latitude: 35.68, longitude: 139.69 });
+  assert.equal(parseCoordinates("Lisboa"), null);
+  assert.equal(parseCoordinates("95, 10"), null);
+  assert.equal(parseCoordinates("10, 190"), null);
+});
+
+test("temperature follows the chosen unit without inventing a value", () => {
+  assert.equal(formatTemperature(22.4, "c"), "22°C");
+  assert.equal(formatTemperature(22.4, "f"), "72°F");
+  assert.equal(formatTemperature(-40, "f"), "-40°F");
+  assert.equal(formatTemperature(null, "c"), "--°C");
 });

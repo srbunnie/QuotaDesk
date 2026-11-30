@@ -163,5 +163,21 @@ export function transitionPanelState(state, action) {
 }
 
 export function isSettingsPageVisible(page, activeTab) {
-  return ["geral", "aparencia", "avisos", "dados", "ferramentas"].includes(page) && page === activeTab;
+  return ["geral", "conexoes", "monitores", "aparencia", "avisos", "dados"].includes(page) && page === activeTab;
+}
+
+/** Reads "lat, lon" typed by the user (dot or comma decimals); returns null when it is a place name. */
+export function parseCoordinates(text) {
+  const match = String(text ?? "").trim().match(/^(-?\d{1,2}(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d{1,3}(?:[.,]\d+)?)$/);
+  if (!match) return null;
+  const latitude = Number(match[1].replace(",", "."));
+  const longitude = Number(match[2].replace(",", "."));
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
+export function formatTemperature(celsius, unit = "c") {
+  if (celsius == null || !Number.isFinite(Number(celsius))) return unit === "f" ? "--°F" : "--°C";
+  return unit === "f" ? `${Math.round(Number(celsius) * 9 / 5 + 32)}°F` : `${Math.round(Number(celsius))}°C`;
 }

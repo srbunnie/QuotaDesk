@@ -35,3 +35,56 @@ body.edge-top #dock-items, body.edge-bottom #dock-items { flex-direction: row; }
 body.edge-top .dock-item, body.edge-bottom .dock-item { flex-direction: column; justify-content: center; }
 body.edge-top .dock-mark, body.edge-bottom .dock-mark { flex-basis: 4px; width: 70%; height: 5px; }
 body.edge-top #dock-pin, body.edge-bottom #dock-pin { align-self: center; }
+
+/* ---- Minimal ("notch") style, finished after Codenotch (MIT, github.com/vinzdg/codenotch): a black
+   notch moulded into the screen edge by wide S flares, rings toned by usage, white marks, a card with a
+   curved tail. Geometry lives in dock.js; colours and type here. ---- */
+body.style-notch #dock, body.style-classic #notch { display: none; }
+#notch { --pill: #000; --edge: #2e2e2e; --card: #0a0a0a; --track: #303030; --bar: #2d2d2d;
+  --ink: #fff; --ink-2: #e8e8ea; --ink-dim: #808080;
+  position: relative; width: 100%; height: 100%; font: 400 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+#notch-shape { position: absolute; overflow: visible; pointer-events: auto; cursor: pointer; }
+#notch-shape .fill { fill: var(--pill); }
+#notch-shape .stroke { fill: none; stroke: var(--edge); stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
+.notch-rail { position: absolute; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+body.vertical .notch-rail { flex-direction: column; }
+.notch-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+body.is-opening .notch-cell { animation: notch-cell-in .3s cubic-bezier(.32, .72, .24, 1) both; animation-delay: calc(var(--i, 0) * 28ms); }
+@keyframes notch-cell-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+.notch-ring { position: relative; width: 44px; height: 44px; transition: transform .3s cubic-bezier(.34, 1.4, .64, 1); }
+.notch-cell.is-hover .notch-ring { transform: scale(1.06); }
+.notch-ring svg { position: absolute; inset: 0; width: 44px; height: 44px; overflow: visible; }
+.notch-glyph { position: absolute; left: 12px; top: 12px; width: 20px; height: 20px; background: var(--ink-2);
+  -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat; }
+.notch-ring.is-stale svg, .notch-ring.is-stale .notch-glyph, .notch-percent.is-stale { opacity: .55; }
+.notch-percent { color: var(--ink); font-size: 15px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
+.notch-percent.is-muted { color: var(--ink-dim); }
+.notch-bars { display: flex; align-items: center; justify-content: center; gap: 2px; }
+body:not(.vertical) .notch-bars { flex-direction: column; }
+.notch-bar { position: relative; overflow: hidden; border-radius: 2px; background: var(--track); }
+body:not(.vertical) .notch-bar { width: 44px; height: 2px; }
+body.vertical .notch-bar { width: 2px; height: 44px; }
+.notch-bar i { position: absolute; left: 0; top: 0; border-radius: 2px; background: var(--fill); }
+body:not(.vertical) .notch-bar i { height: 100%; width: var(--used); }
+body.vertical .notch-bar i { width: 100%; height: var(--used); }
+.notch-bubble { position: absolute; width: 246px; padding: 16px; border-radius: 16px; background: var(--card); cursor: default; }
+.notch-bubble[hidden], .notch-tail[hidden] { display: none; }
+.notch-tail { position: absolute; background: var(--card); }
+.bubble-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.bubble-head .notch-glyph { position: static; width: 16px; height: 16px; flex: 0 0 16px; }
+.bubble-head strong { flex: 1; overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.bubble-head small { color: #ffbd60; font-size: 11px; }
+.bubble-window { margin-top: 10px; }
+.bubble-row { display: flex; align-items: baseline; justify-content: space-between; column-gap: 8px; font-size: 12px; white-space: nowrap; }
+.bubble-row > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.bubble-row strong { color: var(--ink-2); font-weight: 600; }
+.bubble-row span { color: var(--ink-dim); font-size: 11px; }
+.bubble-track { height: 4px; margin: 6px 0 4px; overflow: hidden; border-radius: 2px; background: var(--bar); }
+.bubble-track i { display: block; height: 100%; width: var(--used); border-radius: inherit; background: var(--fill); }
+.bubble-forecast { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; font-weight: 600; }
+.bubble-forecast::before { content: ""; flex: 0 0 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.bubble-row span.tone-good, .tone-good { color: #00ff88; } .bubble-row span.tone-warn, .tone-warn { color: #f2ff00; }
+.bubble-row span.tone-bad, .tone-bad { color: #ff3f00; } .bubble-row span.tone-muted, .tone-muted { color: var(--ink-dim); }
+.bubble-empty { margin-top: 8px; color: var(--ink-dim); font-size: 12px; }
+body.is-dragging, body.is-dragging .notch-rail, body.is-dragging #notch-shape { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { body.is-opening .notch-cell { animation: none; } .notch-ring { transition: none; } }

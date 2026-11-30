@@ -694,7 +694,7 @@ fn json_from_mcp_text(text: &str) -> &str {
 }
 
 #[cfg(windows)]
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "Shell32")]
@@ -728,7 +728,7 @@ fn open_external_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     std::process::Command::new("open")
         .arg(url)
         .spawn()
@@ -737,7 +737,7 @@ fn open_external_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     std::process::Command::new("xdg-open")
         .arg(url)
         .spawn()
@@ -746,7 +746,7 @@ fn open_external_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn open_external_url(_url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(_url: &str) -> Result<(), String> {
     Err("A abertura do navegador não é compatível com este sistema".into())
 }
 
