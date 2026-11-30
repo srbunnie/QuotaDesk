@@ -21,9 +21,14 @@ mod claude;
 mod claude_hooks;
 mod codex;
 mod connections;
+mod credential_store;
+mod cursor;
 mod figma;
+mod kimi;
 mod mcp;
+mod opencode;
 mod profile_storage;
+mod provider_core;
 mod renewals;
 mod startup;
 mod turing;
@@ -868,6 +873,54 @@ async fn codex_quota(
 }
 
 #[tauri::command]
+async fn cursor_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    state: tauri::State<'_, cursor::CursorQuotaCache>,
+) -> Result<codex::QuotaSnapshot, String> {
+    if !database.has_enabled_connection("cursor", "subscription") {
+        return Ok(codex::QuotaSnapshot {
+            error: Some("Adicione e ative uma conexão de assinatura do Cursor".into()),
+            ..codex::QuotaSnapshot::default()
+        });
+    }
+    state.refresh_if_due(force).await;
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+async fn kimi_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    state: tauri::State<'_, kimi::KimiQuotaCache>,
+) -> Result<codex::QuotaSnapshot, String> {
+    if !database.has_enabled_connection("kimi", "subscription") {
+        return Ok(codex::QuotaSnapshot {
+            error: Some("Adicione e ative uma conexão de assinatura do Kimi Code".into()),
+            ..codex::QuotaSnapshot::default()
+        });
+    }
+    state.refresh_if_due(force).await;
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+async fn opencode_quota(
+    force: bool,
+    database: tauri::State<'_, connections::LocalDatabase>,
+    state: tauri::State<'_, opencode::OpenCodeQuotaCache>,
+) -> Result<codex::QuotaSnapshot, String> {
+    if !database.has_enabled_connection("opencode", "subscription") {
+        return Ok(codex::QuotaSnapshot {
+            error: Some("Adicione e ative uma conexão de assinatura do OpenCode Go".into()),
+            ..codex::QuotaSnapshot::default()
+        });
+    }
+    state.refresh_if_due(force).await;
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
 fn claude_quota(
     force: bool,
     database: tauri::State<'_, connections::LocalDatabase>,
@@ -1436,9 +1489,10 @@ fn position_near_tray(
 #[cfg(test)]
 mod preference_tests {
     use super::{
-        PROVIDER_ORDER, WindowPreferencesState, app_build_info, is_main_panel_window,
-        normalize_dock_edge, normalize_dock_style, normalize_provider_order,
-        normalize_refresh_interval, normalize_visible_providers, panel_width,
+        LEGACY_DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER, WindowPreferences, WindowPreferencesState,
+        app_build_info, is_main_panel_window, normalize_dock_edge, normalize_dock_style,
+        normalize_provider_order, normalize_refresh_interval, normalize_visible_providers,
+        panel_size, panel_width,
     };
 
     #[test]
@@ -1668,6 +1722,9 @@ pub fn run() {
             mcp_quota,
             connect_provider,
             codex_quota,
+            cursor_quota,
+            kimi_quota,
+            opencode_quota,
             claude_quota,
             claude_pending_sessions,
             antigravity_quota,
@@ -1733,6 +1790,9 @@ pub fn run() {
             ));
             app.manage(database);
             app.manage(codex::CodexQuotaCache::default());
+            app.manage(cursor::CursorQuotaCache::default());
+            app.manage(kimi::KimiQuotaCache::default());
+            app.manage(opencode::OpenCodeQuotaCache::default());
             app.manage(antigravity::AntigravityQuotaCache::default());
             app.manage(figma::FigmaHealthCache::default());
             app.manage(mcp::McpQuotaCache::default());
@@ -1752,11 +1812,13 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &settings, &quit])?;
             let icon = app.default_window_icon().expect("default app icon").clone();
-            let _tray = TrayIconBuilder::new()
+            let tray = TrayIconBuilder::new()
                 .icon(icon)
+                .tooltip("QuotaDesk")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .build(app)?;
+            app.manage(tray);
             if open_on_start {
                 if let Some(window) = app.get_webview_window("main") {
                     show_panel(&window);

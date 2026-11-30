@@ -16,20 +16,22 @@
       </div>
       <div class="panel-clock" aria-label="Data e hora local"><span id="panel-date"></span><strong id="panel-time"></strong></div>
       <div class="window-actions">
-        <button class="panel-action" id="sound-header-toggle" aria-label="Som ao pedir atenção" aria-pressed="false" title="Som ao pedir atenção"><img class="panel-icon" src="icons/lucide/volume-x.svg" alt=""></button>
         <button class="panel-action pending-header" id="pending-open" aria-label="Avisos pendentes" aria-haspopup="dialog" aria-controls="pending-dialog" title="Avisos pendentes"><img class="panel-icon" src="icons/lucide/bell.svg" alt=""><span class="pending-count" id="pending-count" hidden>0</span></button>
-        <button class="panel-action" id="position-lock-header" aria-label="Fixar posição" aria-pressed="false" title="Fixar posição"><img class="panel-icon" src="icons/lucide/pin.svg" alt=""></button>
-        <button class="pin-toggle panel-action" id="pin-toggle" aria-label="Sempre no topo" aria-pressed="false" title="Sempre no topo"><img class="panel-icon" src="icons/lucide/panels-top-left.svg" alt=""></button>
         <button class="refresh-toggle panel-action" id="refresh-providers" aria-label="Atualizar providers agora" title="Atualizar providers agora · F5"><img class="panel-icon refresh-symbol" src="icons/lucide/refresh-cw.svg" alt=""></button>
         <button class="compact-toggle panel-action" id="compact-toggle" aria-label="Compactar janela" aria-pressed="false" title="Compactar"><img class="panel-icon compact-symbol" src="icons/lucide/chevron-up.svg" alt=""></button>
-        <button class="minimize-window panel-action" id="minimize-window" aria-label="Recolher para a bandeja" title="Recolher para a bandeja"><img class="panel-icon" src="icons/lucide/minus.svg" alt=""></button>
         <button class="panel-action" id="exit-app" aria-label="Sair do QuotaDesk" title="Sair do QuotaDesk"><img class="panel-icon" src="icons/lucide/power.svg" alt=""></button>
         <button class="panel-action" id="panel-menu-toggle" aria-label="Abrir menu do painel" aria-expanded="false" title="Menu do painel"><img class="panel-icon" src="icons/lucide/ellipsis.svg" alt=""></button>
       </div>
       <div class="panel-menu-items" id="panel-menu-items" role="menu" hidden>
+        <button id="welcome-open" role="menuitem">Boas-vindas e provedores</button>
         <button id="manage-connections" role="menuitem">Conexões de provedores</button>
         <button id="settings-open" role="menuitem">Configurações</button>
+        <button id="sound-header-toggle" role="menuitem" aria-pressed="false"><img class="panel-icon menu-inline-icon" src="icons/lucide/volume-x.svg" alt=""><span>Som ao pedir atenção</span></button>
+        <button id="position-lock-header" role="menuitem" aria-pressed="false"><img class="panel-icon menu-inline-icon" src="icons/lucide/pin.svg" alt=""><span>Fixar posição</span></button>
+        <button id="pin-toggle" class="pin-toggle" role="menuitem" aria-pressed="false"><img class="panel-icon menu-inline-icon" src="icons/lucide/panels-top-left.svg" alt=""><span>Sempre no topo</span></button>
         <button id="turing-toggle" role="menuitem" aria-pressed="false">Tela Turing: desligada</button>
+        <button id="dock-menu-toggle" role="menuitem" aria-pressed="false">Barra lateral: desligada</button>
+        <button id="minimize-window" role="menuitem">Recolher para a bandeja</button>
         <button id="hide-window" role="menuitem">Ocultar no tray</button>
       </div>
     </header>
@@ -112,7 +114,59 @@
         <small id="secret-hint" class="secret-hint"></small>
         <div class="editor-actions"><button id="cancel-connection">Cancelar</button><button id="save-connection" class="primary-button">Salvar conexão</button></div>
       </div>
-      <div class="connections-footer"><span id="connections-status">Configurações armazenadas neste perfil local.</span><div><button id="connections-settings" type="button">Configurações principais</button><button id="add-connection" class="primary-button">+ Adicionar conexão</button></div></div>
+      <div class="connections-footer"><span id="connections-status">Configurações armazenadas neste perfil local.</span><div><button id="verify-all-connections" type="button">Verificar todos</button><button id="connections-settings" type="button">Configurações principais</button><button id="add-connection" class="primary-button">+ Adicionar conexão</button></div></div>
+    </div>
+  </dialog>
+  <dialog id="welcome-dialog" aria-labelledby="welcome-title">
+    <div class="welcome-shell">
+      <header class="welcome-header">
+        <div>
+          <h2 id="welcome-title">Bem-vindo ao QuotaDesk</h2>
+          <p class="welcome-subtitle">Configurando seu perfil local · apenas leitura de cota, sem chat.</p>
+        </div>
+        <button id="close-welcome" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <div class="welcome-divider"></div>
+      <div class="welcome-body">
+        <span class="welcome-section-label">Provedores</span>
+        <div class="welcome-section-content">
+          <div id="welcome-ready-list" class="welcome-ready-list"></div>
+          <button id="welcome-more-toggle" class="welcome-more-toggle" type="button" aria-expanded="true">
+            <span>+ Adicionar mais provedores</span>
+            <span class="welcome-chevron" aria-hidden="true">⌃</span>
+          </button>
+          <div id="welcome-more-grid" class="welcome-more-grid"></div>
+        </div>
+      </div>
+      <div class="welcome-footer">
+        <span id="welcome-status" class="welcome-status">Ative os provedores que deseja monitorar neste perfil.</span>
+        <div class="welcome-footer-actions">
+          <button id="welcome-verify-all" type="button">Verificar todos</button>
+          <button id="welcome-manage-connections" type="button">Gerenciar conexões</button>
+          <button id="welcome-continue" class="primary-button" type="button">Continuar para o Loft</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="exit-dialog" aria-labelledby="exit-title">
+    <div class="exit-shell">
+      <header class="connections-header">
+        <div>
+          <p class="eyebrow">QUOTADESK · ENCERRAR</p>
+          <h2 id="exit-title">Encerrar o QuotaDesk?</h2>
+        </div>
+        <button id="close-exit" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <p class="exit-description">O monitoramento em segundo plano e o ícone da bandeja serão fechados.</p>
+      <label class="exit-startup-option">
+        <input id="exit-startup-checkbox" type="checkbox">
+        <span>Iniciar junto com a próxima inicialização do sistema</span>
+      </label>
+      <small id="exit-startup-note" class="exit-startup-note"></small>
+      <div class="exit-actions">
+        <button id="exit-cancel" type="button">Cancelar</button>
+        <button id="exit-confirm" class="danger-button" type="button">Encerrar QuotaDesk</button>
+      </div>
     </div>
   </dialog>
   <script type="module" src="loft.js"></script>

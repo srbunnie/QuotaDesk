@@ -14,7 +14,7 @@ use tokio::{
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct QuotaSnapshot {
     pub windows: Vec<QuotaWindow>,
     pub checked_at: Option<i64>,
@@ -22,7 +22,7 @@ pub struct QuotaSnapshot {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct QuotaWindow {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,6 +207,10 @@ fn parse_quota(response: &Value) -> Result<Vec<QuotaWindow>, String> {
 
 fn add_bucket(bucket: &Value, id: &str, windows: &mut Vec<QuotaWindow>, now: i64) {
     let general = id == "codex";
+    let is_monthly_plan = bucket
+        .get("planType")
+        .and_then(Value::as_str)
+        .is_some_and(|plan| matches!(plan, "free" | "go"));
     let name = bucket
         .get("limitName")
         .and_then(Value::as_str)
@@ -227,10 +231,14 @@ fn add_bucket(bucket: &Value, id: &str, windows: &mut Vec<QuotaWindow>, now: i64
             .and_then(Value::as_i64)
             .unwrap_or(0);
         let label = match minutes {
-            300 => "5 horas".to_owned(),
+            43_200.. => "Mensal".to_owned(),
             10_080 => "Semanal".to_owned(),
             1_440 => "24 horas".to_owned(),
+            300 => "5 horas".to_owned(),
             value if value > 0 => format!("{value} min"),
+            _ if key == "primary" && is_monthly_plan => "Mensal".to_owned(),
+            _ if key == "primary" => "5 horas".to_owned(),
+            _ if key == "secondary" => "Semanal".to_owned(),
             _ => "Limite".to_owned(),
         };
         let label = name.map_or(label.clone(), |name| format!("{name} · {label}"));

@@ -10,6 +10,7 @@ use zeroize::{Zeroize, Zeroizing};
 #[derive(Clone)]
 pub struct LocalDatabase {
     connection: std::sync::Arc<Mutex<Connection>>,
+    secret_store: std::sync::Arc<dyn crate::credential_store::SecretStore>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -70,12 +71,40 @@ pub struct ConnectionOption {
     requires_credential: bool,
 }
 
+impl ConnectionOption {
+    pub(crate) fn new(
+        id: &'static str,
+        label: &'static str,
+        billing_mode: &'static str,
+        data: &'static str,
+        requires_credential: bool,
+    ) -> Self {
+        Self {
+            id,
+            label,
+            billing_mode,
+            data,
+            requires_credential,
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionProvider {
-    id: &'static str,
+    pub(crate) id: &'static str,
     label: &'static str,
     options: Vec<ConnectionOption>,
+}
+
+impl ConnectionProvider {
+    pub(crate) fn new(
+        id: &'static str,
+        label: &'static str,
+        options: Vec<ConnectionOption>,
+    ) -> Self {
+        Self { id, label, options }
+    }
 }
 
 #[derive(Serialize)]
@@ -87,6 +116,13 @@ pub struct ConnectionVerification {
 
 impl LocalDatabase {
     pub fn open(path: std::path::PathBuf) -> Result<Self, rusqlite::Error> {
+        Self::open_with_store(path, crate::credential_store::platform_secret_store())
+    }
+
+    pub fn open_with_store(
+        path: std::path::PathBuf,
+        secret_store: std::sync::Arc<dyn crate::credential_store::SecretStore>,
+    ) -> Result<Self, rusqlite::Error> {
         let connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(3))?;
         connection.execute_batch(
@@ -118,6 +154,7 @@ impl LocalDatabase {
         )?;
         Ok(Self {
             connection: std::sync::Arc::new(Mutex::new(connection)),
+            secret_store,
         })
     }
 
@@ -170,7 +207,7 @@ impl LocalDatabase {
                 plaintext.zeroize();
                 return Err("A chave excede o limite local de 16 KiB".into());
             }
-            let result = protect_secret(&input.id, &plaintext);
+            let result = self.secret_store.protect(&input.id, &plaintext);
             plaintext.zeroize();
             protected_secret = Some(result?);
         }
@@ -290,7 +327,7 @@ impl LocalDatabase {
             .map_err(db_error)?
             .flatten();
         encrypted
-            .map(|bytes| unprotect_secret(id, &bytes).map(SecretValue))
+            .map(|bytes| self.secret_store.unprotect(id, &bytes).map(SecretValue))
             .transpose()
     }
 
@@ -298,7 +335,7 @@ impl LocalDatabase {
         if plaintext.len() > 64 * 1024 {
             return Err("A credencial local excede 64 KiB".into());
         }
-        let protected = protect_secret(id, plaintext)?;
+        let protected = self.secret_store.protect(id, plaintext)?;
         let changed = self
             .lock()
             .execute(
@@ -325,88 +362,7 @@ impl LocalDatabase {
 
 #[tauri::command]
 pub fn connection_catalog() -> Vec<ConnectionProvider> {
-    vec![
-        ConnectionProvider {
-            id: "claude",
-            label: "Claude / Anthropic",
-            options: vec![
-                ConnectionOption {
-                    id: "subscription",
-                    label: "Assinatura Claude",
-                    billing_mode: "subscription",
-                    data: "Amostras locais do app Claude",
-                    requires_credential: false,
-                },
-                ConnectionOption {
-                    id: "api",
-                    label: "Anthropic API",
-                    billing_mode: "token_metered",
-                    data: "Tokens e custo reportados pela Anthropic",
-                    requires_credential: true,
-                },
-            ],
-        },
-        ConnectionProvider {
-            id: "codex",
-            label: "Codex",
-            options: vec![option(
-                "subscription",
-                "Assinatura ChatGPT",
-                "subscription",
-                "Cotas da conta via Codex app-server",
-                false,
-            )],
-        },
-        ConnectionProvider {
-            id: "antigravity",
-            label: "Google Antigravity",
-            options: vec![option(
-                "subscription",
-                "Conta Google",
-                "subscription",
-                "Cotas via servidor local do Antigravity",
-                false,
-            )],
-        },
-        ConnectionProvider {
-            id: "openrouter",
-            label: "OpenRouter",
-            options: vec![option(
-                "credits",
-                "Créditos",
-                "credits",
-                "Saldo via MCP oficial, após conexão OAuth explícita",
-                false,
-            )],
-        },
-        ConnectionProvider {
-            id: "magnific",
-            label: "Magnific",
-            options: vec![option(
-                "credits",
-                "Créditos",
-                "credits",
-                "Saldo via MCP oficial, após conexão OAuth explícita",
-                false,
-            )],
-        },
-    ]
-}
-
-fn option(
-    id: &'static str,
-    label: &'static str,
-    billing_mode: &'static str,
-    data: &'static str,
-    requires_credential: bool,
-) -> ConnectionOption {
-    ConnectionOption {
-        id,
-        label,
-        billing_mode,
-        data,
-        requires_credential,
-    }
+    crate::provider_core::ProviderRegistry::builtin().catalog()
 }
 
 #[tauri::command]
@@ -546,6 +502,42 @@ pub async fn verify_provider_connection(
                 },
             });
         }
+        ("cursor", "subscription") => {
+            return Ok(match crate::cursor::read_quota().await {
+                Ok(windows) => ConnectionVerification {
+                    connected: true,
+                    message: format!("Cursor respondeu com {} janela(s) de cota", windows.len()),
+                },
+                Err(message) => ConnectionVerification {
+                    connected: false,
+                    message,
+                },
+            });
+        }
+        ("kimi", "subscription") => {
+            return Ok(match crate::kimi::read_quota().await {
+                Ok(windows) => ConnectionVerification {
+                    connected: true,
+                    message: format!("Kimi respondeu com {} janela(s) de cota", windows.len()),
+                },
+                Err(message) => ConnectionVerification {
+                    connected: false,
+                    message,
+                },
+            });
+        }
+        ("opencode", "subscription") => {
+            return Ok(match crate::opencode::read_quota().await {
+                Ok(windows) => ConnectionVerification {
+                    connected: true,
+                    message: format!("OpenCode respondeu com {} janela(s) de cota", windows.len()),
+                },
+                Err(message) => ConnectionVerification {
+                    connected: false,
+                    message,
+                },
+            });
+        }
         _ => {}
     }
     if connection.provider_id != "claude" || connection.option_id != "api" {
@@ -666,6 +658,9 @@ fn verification_is_implemented(provider_id: &str, option_id: &str) -> bool {
             | ("claude", "subscription")
             | ("claude", "api")
             | ("antigravity", "subscription")
+            | ("cursor", "subscription")
+            | ("kimi", "subscription")
+            | ("opencode", "subscription")
             | ("magnific", "credits")
             | ("openrouter", "credits")
     )
@@ -782,141 +777,6 @@ fn unix_now() -> i64 {
 
 fn db_error(error: rusqlite::Error) -> String {
     format!("Falha ao acessar o banco local: {error}")
-}
-
-#[cfg(windows)]
-fn protect_secret(connection_id: &str, plaintext: &[u8]) -> Result<Vec<u8>, String> {
-    use std::{ffi::c_void, ptr};
-    #[repr(C)]
-    struct DataBlob {
-        size: u32,
-        data: *mut u8,
-    }
-    #[link(name = "Crypt32")]
-    unsafe extern "system" {
-        fn CryptProtectData(
-            input: *const DataBlob,
-            description: *const u16,
-            entropy: *const DataBlob,
-            reserved: *const c_void,
-            prompt: *const c_void,
-            flags: u32,
-            output: *mut DataBlob,
-        ) -> i32;
-    }
-    #[link(name = "Kernel32")]
-    unsafe extern "system" {
-        fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    }
-
-    let entropy_text = format!("QuotaDesk.Tauri.OpenSourceDev.Connection.v1:{connection_id}");
-    let mut entropy = entropy_text.into_bytes();
-    let input = DataBlob {
-        size: plaintext.len() as u32,
-        data: plaintext.as_ptr() as *mut u8,
-    };
-    let entropy_blob = DataBlob {
-        size: entropy.len() as u32,
-        data: entropy.as_mut_ptr(),
-    };
-    let mut output = DataBlob {
-        size: 0,
-        data: ptr::null_mut(),
-    };
-    // DPAPI binds this credential to the Windows user; app and connection entropy prevents cross-edition or row swaps.
-    let success = unsafe {
-        CryptProtectData(
-            &input,
-            ptr::null(),
-            &entropy_blob,
-            ptr::null(),
-            ptr::null(),
-            1,
-            &mut output,
-        )
-    };
-    entropy.fill(0);
-    if success == 0 || output.data.is_null() {
-        return Err("O Windows não conseguiu proteger a credencial".into());
-    }
-    let encrypted =
-        unsafe { std::slice::from_raw_parts(output.data, output.size as usize).to_vec() };
-    unsafe {
-        LocalFree(output.data.cast());
-    }
-    Ok(encrypted)
-}
-
-#[cfg(windows)]
-fn unprotect_secret(connection_id: &str, encrypted: &[u8]) -> Result<Vec<u8>, String> {
-    use std::{ffi::c_void, ptr};
-    #[repr(C)]
-    struct DataBlob {
-        size: u32,
-        data: *mut u8,
-    }
-    #[link(name = "Crypt32")]
-    unsafe extern "system" {
-        fn CryptUnprotectData(
-            input: *const DataBlob,
-            description: *mut *mut u16,
-            entropy: *const DataBlob,
-            reserved: *const c_void,
-            prompt: *const c_void,
-            flags: u32,
-            output: *mut DataBlob,
-        ) -> i32;
-    }
-    #[link(name = "Kernel32")]
-    unsafe extern "system" {
-        fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    }
-
-    let mut entropy =
-        format!("QuotaDesk.Tauri.OpenSourceDev.Connection.v1:{connection_id}").into_bytes();
-    let input = DataBlob {
-        size: encrypted.len() as u32,
-        data: encrypted.as_ptr() as *mut u8,
-    };
-    let entropy_blob = DataBlob {
-        size: entropy.len() as u32,
-        data: entropy.as_mut_ptr(),
-    };
-    let mut output = DataBlob {
-        size: 0,
-        data: ptr::null_mut(),
-    };
-    let success = unsafe {
-        CryptUnprotectData(
-            &input,
-            ptr::null_mut(),
-            &entropy_blob,
-            ptr::null(),
-            ptr::null(),
-            1,
-            &mut output,
-        )
-    };
-    entropy.fill(0);
-    if success == 0 || output.data.is_null() {
-        return Err("O Windows não conseguiu abrir a credencial deste perfil".into());
-    }
-    let plaintext =
-        unsafe { std::slice::from_raw_parts(output.data, output.size as usize).to_vec() };
-    unsafe {
-        LocalFree(output.data.cast());
-    }
-    Ok(plaintext)
-}
-
-#[cfg(not(windows))]
-fn protect_secret(_connection_id: &str, _plaintext: &[u8]) -> Result<Vec<u8>, String> {
-    Err("O armazenamento protegido de credenciais ainda não foi portado para este sistema".into())
-}
-
-#[cfg(not(windows))]
-fn unprotect_secret(_connection_id: &str, _encrypted: &[u8]) -> Result<Vec<u8>, String> {
-    Err("O armazenamento protegido de credenciais ainda não foi portado para este sistema".into())
 }
 
 #[cfg(all(test, windows))]
@@ -1061,6 +921,57 @@ mod tests {
         drop(credential);
         db.clear_credential(&id).unwrap();
         assert!(db.credential(&id).unwrap().is_none());
+        drop(db);
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+#[cfg(test)]
+mod cross_platform_tests {
+    use super::*;
+    use crate::credential_store::{SecretStore, TestXorSecretStore};
+    use std::{fs, sync::Arc, time::SystemTime};
+
+    #[test]
+    fn custom_secret_store_isolates_credentials_across_connections() {
+        let folder = std::env::temp_dir().join(format!(
+            "quotadesk-tauri-secret-store-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&folder).unwrap();
+        let db = LocalDatabase::open_with_store(
+            folder.join("isolated.sqlite3"),
+            Arc::new(TestXorSecretStore),
+        )
+        .unwrap();
+
+        let id = "e".repeat(32);
+        let input = ConnectionInput {
+            id: id.clone(),
+            provider_id: "claude".into(),
+            option_id: "api".into(),
+            display_name: "Anthropic API".into(),
+            billing_mode: "token_metered".into(),
+            enabled: true,
+            account_label: None,
+            workspace_id: None,
+            endpoint: None,
+        };
+        db.save(input, Some("sk-ant-fixture-secret".into())) // leak-scan:allow
+            .unwrap();
+
+        let loaded = db.credential(&id).unwrap().unwrap();
+        assert_eq!(loaded.expose(), b"sk-ant-fixture-secret"); // leak-scan:allow
+        drop(loaded);
+
+        let wrong_id = "f".repeat(32);
+        let store = TestXorSecretStore;
+        let encrypted = store.protect(&id, b"token").unwrap();
+        assert!(store.unprotect(&wrong_id, &encrypted).is_err());
+
         drop(db);
         let _ = fs::remove_dir_all(folder);
     }

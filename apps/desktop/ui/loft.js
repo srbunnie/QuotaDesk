@@ -594,6 +594,18 @@ function applyAntigravitySnapshot(card, snapshot) {
       ...snapshot.quota,
       windows: snapshot.quota.windows.filter((window) => groupForWindow(window) === selected)
     });
+  } else if (!(snapshot.quota.windows ?? []).length) {
+    renderQuota(card, snapshot.quota);
+    const reconnect = document.createElement("button");
+    reconnect.type = "button";
+    reconnect.className = "welcome-mini-btn";
+    reconnect.textContent = "Reconectar";
+    reconnect.addEventListener("click", async () => {
+      reconnect.disabled = true;
+      reconnect.textContent = "Reconectando…";
+      await refreshAntigravity(true);
+    });
+    card.limits.append(reconnect);
   } else {
     renderQuota(card, snapshot.quota);
   }
@@ -807,7 +819,7 @@ function renderConnections() {
     detail.textContent = verified?.message ?? `${provider?.label ?? connection.providerId} · ${option?.label ?? connection.optionId} · ${billingLabel(connection.billingMode)}${connection.accountLabel ? ` · ${connection.accountLabel}` : ""}${connection.hasSecret ? " · credencial protegida" : ""}`;
     info.append(title, detail);
     const actions = document.createElement("div"); actions.className = "connection-actions";
-    if (connection.optionId === "subscription" && ["codex", "claude", "antigravity"].includes(connection.providerId)) {
+    if (connection.optionId === "subscription" && ["codex", "claude", "antigravity", "cursor", "kimi", "opencode"].includes(connection.providerId)) {
       const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
       verify.addEventListener("click", async () => {
         verify.disabled = true;
@@ -872,6 +884,8 @@ function renderConnections() {
         actions.append(verify);
       }
     }
+    const reinstall = document.createElement("button"); reinstall.type = "button"; reinstall.textContent = "Reinstalar";
+    reinstall.addEventListener("click", () => void reinstallConnection(connection, reinstall));
     const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
     edit.addEventListener("click", () => showConnectionEditor(connection));
     const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remover";
@@ -880,7 +894,78 @@ function renderConnections() {
       try { await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id }); verificationResults.delete(connection.id); await loadConnections(); connectionStatus.textContent = "Conexão e credencial local removidas."; }
       catch (error) { connectionStatus.textContent = String(error); }
     });
-    actions.append(edit, remove); row.append(enabled, info, actions); connectionList.append(row);
+    actions.append(reinstall, edit, remove); row.append(enabled, info, actions); connectionList.append(row);
+  }
+}
+
+async function verifyConnectionById(connection) {
+  const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
+  verificationResults.set(connection.id, result);
+  return result;
+}
+
+async function verifyAllConnections(statusTarget = connectionStatus, rerenderWelcome = false) {
+  const active = connections.filter((item) => item.enabled);
+  if (!active.length) {
+    statusTarget.textContent = "Nenhuma conexão ativa para verificar.";
+    return;
+  }
+  statusTarget.textContent = `Verificando ${active.length} conexão(ões)…`;
+  let okCount = 0;
+  for (const conn of active) {
+    try {
+      const result = await verifyConnectionById(conn);
+      if (result.connected) okCount += 1;
+    } catch (error) {
+      verificationResults.set(conn.id, { connected: false, message: String(error) });
+    }
+  }
+  renderConnections();
+  if (rerenderWelcome) renderWelcomeProviders();
+  statusTarget.textContent = `Verificação concluída: ${okCount}/${active.length} provedor(es) respondendo.`;
+  void refreshAllProviders(true);
+}
+
+async function reinstallConnection(connection, button, rerenderWelcome = false) {
+  const provider = connectionCatalog.find((item) => item.id === connection.providerId);
+  const option = provider?.options.find((item) => item.id === connection.optionId);
+  if (option && (option.requiresCredential || option.billingMode === "credits")) {
+    if (welcomeDialog.open) welcomeDialog.close();
+    if (!connectionDialog.open) connectionDialog.showModal();
+    await loadConnections();
+    showConnectionEditor(connection);
+    connectionStatus.textContent = `Reconfigure ou reconecte ${connection.displayName}.`;
+    return;
+  }
+  if (button) button.disabled = true;
+  const statusTarget = rerenderWelcome ? welcomeStatus : connectionStatus;
+  statusTarget.textContent = `Reinstalando ${connection.displayName}…`;
+  try {
+    await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id });
+    verificationResults.delete(connection.id);
+    const freshId = crypto.randomUUID().replaceAll("-", "");
+    const fresh = {
+      id: freshId,
+      providerId: connection.providerId,
+      optionId: connection.optionId,
+      displayName: connection.displayName,
+      billingMode: connection.billingMode,
+      enabled: true,
+      accountLabel: connection.accountLabel ?? null,
+      workspaceId: connection.workspaceId ?? null,
+      endpoint: connection.endpoint ?? null,
+    };
+    await window.__TAURI__.core.invoke("save_provider_connection", { connection: fresh, secret: null });
+    const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: freshId });
+    verificationResults.set(freshId, result);
+    await loadConnections();
+    if (rerenderWelcome) renderWelcomeProviders();
+    statusTarget.textContent = `${connection.displayName} reinstalado: ${result.message}`;
+    void refreshAllProviders(true);
+  } catch (error) {
+    statusTarget.textContent = String(error);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 function updateOptionFields() {
@@ -943,6 +1028,197 @@ $("#manage-connections").addEventListener("click", async () => {
   try { await loadConnections(); connectionStatus.textContent = "Conexões ficam neste perfil local. Leitores migrados: Codex, assinatura Claude e Antigravity local."; }
   catch (error) { connectionStatus.textContent = String(error); }
 });
+
+const WELCOME_DISMISSED_KEY = "quotadesk.welcome.dismissed";
+const welcomeDialog = $("#welcome-dialog");
+const welcomeReadyList = $("#welcome-ready-list");
+const welcomeMoreGrid = $("#welcome-more-grid");
+const welcomeMoreToggle = $("#welcome-more-toggle");
+const welcomeStatus = $("#welcome-status");
+
+function createWelcomeLogo(providerId) {
+  const logo = document.createElement("img");
+  logo.className = "welcome-provider-logo";
+  logo.src = `assets/logos/${providerId}.png`;
+  logo.alt = "";
+  logo.addEventListener("error", () => { logo.hidden = true; });
+  return logo;
+}
+
+async function activateWelcomeProvider(provider, option, button) {
+  if (option.requiresCredential || option.billingMode === "credits") {
+    welcomeDialog.close();
+    connectionDialog.showModal();
+    await loadConnections();
+    showConnectionEditor();
+    connectionProvider.value = provider.id;
+    updateOptionChoices(provider.id);
+    connectionOption.value = option.id;
+    updateOptionFields();
+    return;
+  }
+  button.disabled = true;
+  welcomeStatus.textContent = `Ativando ${provider.label}…`;
+  try {
+    const existing = connections.find((item) => item.providerId === provider.id && item.optionId === option.id);
+    if (existing) {
+      await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: existing.id, enabled: true });
+    } else {
+      await window.__TAURI__.core.invoke("save_provider_connection", {
+        connection: {
+          id: crypto.randomUUID().replaceAll("-", ""),
+          providerId: provider.id,
+          optionId: option.id,
+          displayName: option.label,
+          billingMode: option.billingMode,
+          enabled: true,
+          accountLabel: null,
+          workspaceId: null,
+          endpoint: null,
+        },
+        secret: null,
+      });
+    }
+    await loadConnections();
+    renderWelcomeProviders();
+    welcomeStatus.textContent = `${provider.label} ativado neste perfil.`;
+    void refreshAllProviders(true);
+  } catch (error) {
+    welcomeStatus.textContent = String(error);
+    button.disabled = false;
+  }
+}
+
+function renderWelcomeProviders() {
+  welcomeReadyList.replaceChildren();
+  welcomeMoreGrid.replaceChildren();
+
+  const activeByProvider = new Map();
+  for (const conn of connections) {
+    if (conn.enabled && !activeByProvider.has(conn.providerId)) {
+      activeByProvider.set(conn.providerId, conn);
+    }
+  }
+
+  for (const provider of connectionCatalog) {
+    const active = activeByProvider.get(provider.id);
+    const primaryOption = provider.options[0];
+    if (active) {
+      const row = document.createElement("div");
+      row.className = "welcome-ready-row";
+      const left = document.createElement("div");
+      left.className = "welcome-provider-id";
+      const name = document.createElement("span");
+      name.className = "welcome-provider-name";
+      name.textContent = provider.label;
+      const meta = document.createElement("span");
+      meta.className = "welcome-provider-meta";
+      meta.textContent = active.displayName !== provider.label ? `· ${active.displayName}` : "";
+      left.append(createWelcomeLogo(provider.id), name, meta);
+
+      const badge = document.createElement("span");
+      const verified = verificationResults.get(active.id);
+      badge.className = verified && !verified.connected ? "welcome-ready-badge is-error" : "welcome-ready-badge";
+      badge.textContent = verified
+        ? (verified.connected ? "✓ Pronto" : "⚠ Atenção")
+        : "✓ Ativo";
+      if (verified?.message) badge.title = verified.message;
+
+      const verifyBtn = document.createElement("button");
+      verifyBtn.type = "button";
+      verifyBtn.className = "welcome-mini-btn";
+      verifyBtn.textContent = "Verificar";
+      verifyBtn.addEventListener("click", async () => {
+        verifyBtn.disabled = true;
+        welcomeStatus.textContent = `Verificando ${provider.label}…`;
+        try {
+          const result = await verifyConnectionById(active);
+          welcomeStatus.textContent = result.message;
+          renderWelcomeProviders();
+        } catch (error) {
+          welcomeStatus.textContent = String(error);
+        } finally {
+          verifyBtn.disabled = false;
+        }
+      });
+
+      const reinstallBtn = document.createElement("button");
+      reinstallBtn.type = "button";
+      reinstallBtn.className = "welcome-mini-btn";
+      reinstallBtn.textContent = "Reinstalar";
+      reinstallBtn.addEventListener("click", () => void reinstallConnection(active, reinstallBtn, true));
+
+      const rightActions = document.createElement("div");
+      rightActions.className = "welcome-ready-actions";
+      rightActions.append(badge, verifyBtn, reinstallBtn);
+      row.append(left, rightActions);
+      welcomeReadyList.append(row);
+    } else if (primaryOption) {
+      const item = document.createElement("div");
+      item.className = "welcome-more-item";
+      const left = document.createElement("div");
+      left.className = "welcome-provider-id";
+      const name = document.createElement("span");
+      name.className = "welcome-provider-name";
+      name.textContent = provider.label;
+      left.append(createWelcomeLogo(provider.id), name);
+
+      const turnOn = document.createElement("button");
+      turnOn.type = "button";
+      turnOn.className = "welcome-turn-on";
+      turnOn.textContent = "Ativar";
+      turnOn.addEventListener("click", () => void activateWelcomeProvider(provider, primaryOption, turnOn));
+      item.append(left, turnOn);
+      welcomeMoreGrid.append(item);
+    }
+  }
+
+  if (!welcomeReadyList.children.length) {
+    const hint = document.createElement("div");
+    hint.className = "welcome-provider-meta";
+    hint.textContent = "Nenhum provedor ativo ainda. Ative os que deseja monitorar abaixo.";
+    welcomeReadyList.append(hint);
+  }
+}
+
+async function openWelcomeDialog() {
+  welcomeDialog.showModal();
+  try {
+    await loadConnections();
+    renderWelcomeProviders();
+  } catch (error) {
+    welcomeStatus.textContent = String(error);
+  }
+}
+
+welcomeMoreToggle.addEventListener("click", () => {
+  const nextHidden = !welcomeMoreGrid.hidden;
+  welcomeMoreGrid.hidden = nextHidden;
+  welcomeMoreToggle.setAttribute("aria-expanded", String(!nextHidden));
+  const chevron = welcomeMoreToggle.querySelector(".welcome-chevron");
+  if (chevron) chevron.textContent = nextHidden ? "⌄" : "⌃";
+});
+
+function dismissWelcomeDialog() {
+  try { localStorage.setItem(WELCOME_DISMISSED_KEY, "1"); } catch {}
+  welcomeDialog.close();
+}
+
+$("#welcome-open").addEventListener("click", () => void openWelcomeDialog());
+$("#close-welcome").addEventListener("click", dismissWelcomeDialog);
+$("#welcome-continue").addEventListener("click", dismissWelcomeDialog);
+$("#welcome-verify-all").addEventListener("click", () => void verifyAllConnections(welcomeStatus, true));
+$("#verify-all-connections").addEventListener("click", () => void verifyAllConnections(connectionStatus, false));
+$("#welcome-manage-connections").addEventListener("click", () => {
+  dismissWelcomeDialog();
+  $("#manage-connections").click();
+});
+
+if (!uiDemoMode && !localStorage.getItem(WELCOME_DISMISSED_KEY)) {
+  void loadConnections().then(() => {
+    if (!connections.length) void openWelcomeDialog();
+  }).catch(() => {});
+}
 $("#save-connection").addEventListener("click", async () => {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
   const option = provider?.options.find((item) => item.id === connectionOption.value);
@@ -1229,9 +1505,13 @@ async function saveProviderPreferences(nextOrder, nextVisible) {
 }
 
 function renderDockSettings() {
-  const enabled = $("#dock-enabled-toggle"), pinned = $("#dock-pinned-toggle");
+  const enabled = $("#dock-enabled-toggle"), pinned = $("#dock-pinned-toggle"), menuDock = $("#dock-menu-toggle");
   enabled.textContent = dockEnabled ? "Ligada" : "Desligada";
   enabled.setAttribute("aria-pressed", String(dockEnabled));
+  if (menuDock) {
+    menuDock.textContent = dockEnabled ? "Barra lateral: ligada" : "Barra lateral: desligada";
+    menuDock.setAttribute("aria-pressed", String(dockEnabled));
+  }
   pinned.textContent = dockPinned ? "Ligado" : "Desligado";
   pinned.setAttribute("aria-pressed", String(dockPinned));
   for (const id of ["dock-monitor", "dock-edge", "dock-style", "dock-pinned-toggle"])
@@ -1406,9 +1686,59 @@ panelMenuToggle.addEventListener("click", () => {
 });
 $("#sound-header-toggle").addEventListener("click", () => $("#attention-sound-toggle").click());
 $("#position-lock-header").addEventListener("click", () => $("#position-lock-toggle").click());
-$("#exit-app").addEventListener("click", () => { void window.__TAURI__.core.invoke("exit_application"); });
-for (const id of ["settings-open", "manage-connections", "turing-toggle", "hide-window"])
+const exitDialog = $("#exit-dialog");
+const exitStartupCheckbox = $("#exit-startup-checkbox");
+const exitStartupNote = $("#exit-startup-note");
+const exitConfirmButton = $("#exit-confirm");
+let exitStartupAvailable = false;
+
+async function openExitDialog() {
+  exitConfirmButton.disabled = false;
+  exitStartupCheckbox.disabled = true;
+  exitStartupCheckbox.checked = false;
+  exitStartupNote.textContent = "Verificando preferência de inicialização…";
+  exitDialog.showModal();
+  try {
+    const info = await window.__TAURI__.core.invoke("app_build_info");
+    exitStartupAvailable = Boolean(info?.startup_setting_available);
+    if (!exitStartupAvailable) {
+      exitStartupNote.textContent = "Opção de inicialização automática disponível apenas no pacote Windows Release.";
+      return;
+    }
+    const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
+    exitStartupCheckbox.checked = Boolean(enabled);
+    exitStartupCheckbox.disabled = false;
+    exitStartupNote.textContent = "Preferência aplicada ao usuário atual do Windows.";
+  } catch (error) {
+    exitStartupAvailable = false;
+    exitStartupNote.textContent = `Não foi possível ler a inicialização: ${error}`;
+  }
+}
+
+$("#exit-app").addEventListener("click", () => void openExitDialog());
+$("#close-exit").addEventListener("click", () => exitDialog.close());
+$("#exit-cancel").addEventListener("click", () => exitDialog.close());
+exitConfirmButton.addEventListener("click", async () => {
+  exitConfirmButton.disabled = true;
+  if (exitStartupAvailable) {
+    try {
+      await window.__TAURI__.core.invoke("startup_set_enabled", { enabled: exitStartupCheckbox.checked });
+    } catch (error) {
+      exitStartupNote.textContent = `Falha ao salvar inicialização: ${error}`;
+      exitConfirmButton.disabled = false;
+      return;
+    }
+  }
+  await window.__TAURI__.core.invoke("exit_application");
+});
+$("#dock-menu-toggle")?.addEventListener("click", () => void saveDockSettings({ enabled: !dockEnabled }));
+for (const id of ["welcome-open", "settings-open", "manage-connections", "sound-header-toggle", "position-lock-header", "pin-toggle", "turing-toggle", "dock-menu-toggle", "minimize-window", "hide-window"])
   $("#" + id).addEventListener("click", closePanelMenu);
+document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
+  if (event.button !== 0 || positionLocked) return;
+  if (event.target.closest("button, a, input, select, [role='menu'], .panel-menu-items")) return;
+  void window.__TAURI__?.window?.getCurrentWindow?.().startDragging?.();
+});
 document.addEventListener("click", (event) => {
   if (!panelMenu.hidden && !panelMenu.contains(event.target) && !panelMenuToggle.contains(event.target)) closePanelMenu();
 });

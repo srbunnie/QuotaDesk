@@ -10,6 +10,7 @@ use tokio::{process::Command, time::timeout};
 use zeroize::Zeroize;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(10);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -39,11 +40,19 @@ impl AntigravityQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
+        let interval = {
+            let snapshot = self.snapshot_lock();
+            if snapshot.quota.windows.is_empty() || snapshot.quota.error.is_some() {
+                DISCONNECTED_RETRY_INTERVAL
+            } else {
+                REFRESH_INTERVAL
+            }
+        };
         let due = self
             .last_attempt
             .lock()
             .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < REFRESH_INTERVAL) {
+                if !force && last.is_some_and(|at| at.elapsed() < interval) {
                     false
                 } else {
                     *last = Some(Instant::now());
