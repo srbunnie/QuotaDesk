@@ -47,6 +47,32 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Intervalo de consulta dos providers configurável em 15, 30 ou 60 segundos, salvo no perfil local. A cadência da tela Turing (8 segundos) e os caches individuais permanecem independentes.
 - Atualização manual pelo botão na janela ou por F5; força nova leitura das fontes locais Codex/Claude/Antigravity e mantém os caches MCP/Figma.
 - Consultas periódicas de providers remotos suspensas quando os respectivos cartões estão ocultos. A atividade local continua disponível à Turing quando ativada.
+- Aparência "Retrô" (2026-11-30), portada do `ClassicOffice` do WinForms:
+  - **Cena:** a placa clássica de três mesas (`voxel-office.png`, 1494×381), com o céu dinâmico e o clima desenhados atrás das duas janelas transparentes, as telas dos monitores e as personas nas mesas em ordem de cartão.
+  - **Poses:** as mesmas do `ClassicOffice.PoseFor`: digitando, piscando e olhando quando trabalha, espera, café ou gole quando ociosa, e procurando sinal sem dado.
+  - **Assets:** o `prepare-assets.mjs` agora copia a placa e as 12 poses de cada persona.
+  - **Tamanho:** a janela fica 50 px mais alta nesse modo.
+  - **Fallback:** com menos de três ferramentas na página, usa o Loft, como o WinForms usa outra cena.
+  - **Ainda não portados do WinForms:** a cadeira vazia e a pausa para café quando a cota esgota, o gato, o vapor das canecas, os LEDs do servidor e o ciclo de cochilo.
+  - **Cartões retrô** (`PaintClassicBody`):
+    - Uma janela grande por cartão (a de menor sobra; as bolinhas alternam entre 5 h e semanal).
+    - Uso em número grande e restante.
+    - Barra com bandeirinha de ritmo ("ACIMA +N", "FOLGA N" ou "NO RITMO").
+    - "LEITURA hh:mm" ou "DESATUALIZADO".
+    - A outra janela numa barra fina.
+    - Caixa "RENOVA EM" com dia e hora.
+    - A janela tem 610 px nesse modo.
+- Menu "⋯" do cartão (2026-11-30), como o `ShowCardMenu` do WinForms:
+  - **Ações:** atualizar consumo; "como ter a cota exata" (Claude); conectar ou trocar conta (Magnific e OpenRouter); como conectar (sem leitura); pendências (Claude); próximo grupo (Antigravity); próxima ferramenta (Criativos); ocultar a ferramenta.
+  - **Nível visual:** só ícone, ícone e estado, ou dados completos.
+  - **Janelas visíveis:** 5 horas e semanal; a última não pode ser desligada.
+  - **Onde fica salvo:** `card_density` e `hidden_windows` no perfil.
+  - **Marcador de ritmo:** as barras do Loft também mostram onde o uso estaria se fosse gasto por igual.
+- Animações de clima (2026-11-30), portadas do `SkyService`/`SharedOfficeScene`:
+  - **Modelo puro em `ui/sky-model.js`:** tipos de clima pelo código WMO, cores do céu pela hora do sol acinzentadas pelo tempo ruim, e o relâmpago (testes em `tests/sky-model.test.js`).
+  - **Desenho:** nuvens voxel pela cobertura real, garoa, chuva e tempestade em gotas inclinadas, neve, neblina, relâmpago com raio, e clarão na sala inteira.
+  - **Relógio próprio (~9 quadros/s):** liga só com chuva, garoa, neve ou tempestade e com o painel visível.
+  - **Escala:** os traços seguem o tamanho na tela, para não sumirem na placa retrô.
 - Barra lateral minimalista no formato da notch do WinForms (2026-11-30):
   - **Recolhida:** faixa de 10 px com duas barrinhas por ferramenta (5 h e semanal).
   - **Aberta ao passar o mouse:** aba preta de 72 px com orelhas côncavas, anel duplo por ferramenta (logo no centro) e percentual embaixo. O Figma mostra o estado do serviço.
@@ -296,8 +322,22 @@ Validado nesta máquina: `scripts/test-windows.ps1` passou 78/78, `npm run test:
 Pendências conhecidas:
 
 1. **Envio ao GitHub:** o `AGENTS.md` diz que branches de trabalho não sobem e que só a `main` recebe, por PR ou pelo mantenedor. Confirme com o mantenedor como ele quer subir esta branch (PR para a `main` ou outro fluxo) antes de enviar.
-2. **Claude por assinatura desatualizado no Tauri:** o Tauri lê `plan-usage-history.json` do app Claude, e nesta máquina a amostra estava parada (5 h em 0%, semanal em 89%, marcada como desatualizada), enquanto o WinForms mostrava 84% na mesma hora. Investigar se o WinForms usa outra fonte e alinhar.
+2. **Claude por assinatura desatualizado no Tauri (investigado em 2026-11-30):**
+   - **Causa:** o Tauri lê corretamente `%APPDATA%\Claude\plan-usage-history.json`. Só que o app Claude de desktop grava amostras nesse arquivo apenas enquanto está aberto com a visão de uso ativa, e ele estava fechado (só o Claude Code CLI rodava). Por isso a última amostra era de 29/11 às 11:32 (5 h em 0%, semanal em 89%).
+   - **Fonte que falta no Tauri:** o WinForms tem uma fonte a mais, o `claude-limits.json`, gravado pelo `claude-statusline.ps1` a cada resposta do Claude Code no terminal, com percentuais e horários de renovação exatos.
+   - **O que existe nesta máquina:** a linha de status não está configurada no `~/.claude/settings.json`, e não existe `claude-limits.json` nenhum. Então o WinForms local também cairia no mesmo histórico parado; os 84% da captura vieram de um momento em que o app de desktop amostrava, ou de outra instância.
+   - **Corrigido em 2026-11-30:**
+     - O Tauri ganhou a fonte da linha de status: `apps/desktop/claude-statusline.ps1`, com cópia mantida pelo app em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\`, que grava `claude-limits.json` na mesma pasta.
+     - O `claude.rs` lê esse arquivo (percentual e renovação exatos, válido por 30 min, janelas já renovadas descartadas) e o mescla com o histórico pela regra do `ClaudeQuota.MergeSources`.
+     - A `statusLine` foi configurada no `~/.claude/settings.json` do mantenedor, com o OK dele. Há um backup `settings.json.antes-quotadesk-statusline-*.bak` ao lado.
+     - A primeira leitura exata chega depois da próxima resposta do Claude Code numa sessão no terminal.
+     - **Decisão do mantenedor (2026-11-30): manter só estas duas fontes.** T3 Code e OpenBot consultam a cota pela função experimental do SDK do Claude Code (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`), e o T3, com consentimento, chama `api.anthropic.com/api/oauth/usage` com o token de `~/.claude/.credentials.json`. Nenhum dos dois caminhos deve ser adotado no QuotaDesk.
 3. **Documentação publicada:** a página de privacidade e a lista de destinos de rede do README da raiz descrevem o WinForms. Quando o Tauri for publicado, incluir `api.met.no` (reserva do clima) e descrever o clima por coordenadas.
 4. **WinForms:** a leitura do arquivo `hub_<porta>.json` do Antigravity 2.34+ existe só no Tauri. A versão publicada continua sem a cota do Google nessas versões.
 5. **Opções do WinForms ainda ausentes no Tauri:** idioma (a interface só existe em português) e falas reais dos agentes.
 6. **Barra minimalista:** validar com mouse físico em monitores com escalas diferentes (125%/150%) e em múltiplos monitores. O arraste usa a posição do cursor em pixels físicos.
+
+## Novos provedores e consistência — 2026-11-30
+
+- **Provedores adicionais (`53f42a7`):** adicionados leitores somente leitura para **Cursor**, **Kimi Code** e **OpenCode Go**, usando `credential_store.rs` (DPAPI / Keychain / Secret Service) e `provider_core.rs`, além de página de boas-vindas (onboarding), diálogo de saída com opção de inicialização e barra de título compacta arrastável (`F11` alterna para o modo mini monitor).
+- **Consistência de cota e Turing:** `QuotaSnapshot` passou a expor `last_attempt_at` e `source_updated_at` além de `checked_at`; o botão `#refresh-providers` ganhou anel visual de atualização; os cartões priorizam janelas de 5 h e semanais; e a tela Turing 3,5" passou a exibir temperatura e ícone de clima (sol, chuva, tempestade) ao lado do horário, junto com LEDs de frescor.

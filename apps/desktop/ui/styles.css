@@ -361,3 +361,56 @@ body[data-glow="none"] .panel-action:hover, body[data-glow="none"] .panel-action
 .weather-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 6px 10px; border: 1px solid #263248; border-radius: 8px; color: #e6ecf7; background: #0b111b; font: 500 12px var(--font-text); text-align: left; cursor: pointer; }
 .weather-result small { flex-shrink: 0; color: #7f8ca3; font: 400 10px "JetBrains Mono", monospace; }
 .weather-result:hover, .weather-result:focus-visible { border-color: #24e5c9; background: #0f1d26; outline: none; }
+
+/* "Retrô": the classic three-desk plate (1494×381) needs a taller scene than the Loft. */
+body.is-retro .scene-panel { flex-basis: 234px; }
+body.is-retro #loft { height: 216px; }
+
+/* Card "⋯" menu, as in WinForms: actions, detail level and visible windows per tool. */
+.card-menu { position: fixed; z-index: 20; display: flex; flex-direction: column; min-width: 216px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid #354663; border-radius: 9px; background: #0b111c; box-shadow: 0 10px 26px #000b; }
+.card-menu[hidden] { display: none; }
+.card-menu-item { position: relative; min-height: 28px; padding: 0 10px 0 26px; border: 0; border-radius: 5px; color: #dce5f5; background: transparent; font: 500 12px var(--font-text); text-align: left; cursor: pointer; }
+.card-menu-item:hover:not(:disabled), .card-menu-item:focus-visible { background: #19263a; color: #fff; outline: none; }
+.card-menu-item:disabled { color: #5d6a80; cursor: default; }
+.card-menu-item.is-checked::before { content: "✓"; position: absolute; left: 9px; color: #24e5c9; }
+.card-menu-group { margin: 6px 0 2px; padding: 4px 10px 0; border-top: 1px solid #1d2738; color: #8d9bb1; font: 600 9px var(--font-text); letter-spacing: .08em; text-transform: uppercase; }
+/* Detail level: icon only, icon + status, or the full card. */
+.provider[data-density="icon"] .provider-identity, .provider[data-density="icon"] .provider-divider, .provider[data-density="icon"] .provider-limits:not([hidden]) { display: none; }
+.provider[data-density="icon"] .provider-head { grid-template-columns: 1fr 30px; }
+.provider[data-density="icon"] .provider-icon { width: 64px; height: 64px; margin: auto; }
+.provider[data-density="state"] .provider-divider, .provider[data-density="state"] .provider-limits:not([hidden]) { display: none; }
+/* Even-pace marker on each quota bar. */
+.quota-track { position: relative; }
+.pace-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: #c8d3e6; box-shadow: 0 0 0 1px #050a10; }
+
+/* Retro cards (WinForms PaintClassicBody): one big window, pace flags, the other window thin, the renewal box. */
+.classic-body { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; font: 400 11px "JetBrains Mono", monospace; color: rgb(172,180,198); }
+.classic-top { display: flex; align-items: center; justify-content: space-between; }
+.classic-label { font: 600 15px var(--font-title); letter-spacing: .02em; color: rgb(172,180,198); }
+.classic-dots { display: flex; gap: 4px; padding: 2px; border: 0; background: transparent; cursor: pointer; }
+.classic-dots i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(172,180,198,.5); }
+.classic-dots i.is-active { border-color: transparent; }
+.classic-figure { display: flex; align-items: flex-end; justify-content: space-between; }
+.provider .classic-number { font: 700 44px/1 var(--font-title); letter-spacing: -.01em; }
+.classic-side { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; line-height: 1.25; }
+.classic-side b { font-size: 13px; }
+.classic-bar { position: relative; height: 12px; margin: 4px 0 2px; border-radius: 6px; background: rgb(30,36,54); }
+.classic-bar span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(180deg, color-mix(in srgb, var(--fill) 75%, white), var(--fill)); }
+.classic-flag { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; box-shadow: 0 0 0 2px rgb(5,8,14); }
+.classic-status { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; white-space: nowrap; }
+.classic-status .is-stale { color: rgb(255,190,70); }
+.classic-other { display: flex; align-items: center; gap: 8px; }
+.classic-thin { position: relative; flex: 1; height: 5px; background: rgb(30,36,54); }
+.classic-thin span { position: absolute; inset: 0 auto 0 0; }
+.classic-thin .classic-flag { top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; }
+.classic-other b { font-size: 11px; white-space: nowrap; }
+.classic-reset { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 46px; margin-top: 2px; padding: 5px 10px; border: 2px solid rgb(44,52,76); border-radius: 10px; background: rgb(13,16,28); }
+.classic-clock { position: relative; width: 22px; height: 22px; border: 3px solid; border-radius: 50%; }
+.classic-clock::before, .classic-clock::after { content: ""; position: absolute; left: 50%; top: 50%; background: var(--hand); }
+.classic-clock::before { width: 3px; height: 6px; margin: -6px 0 0 -1.5px; }
+.classic-clock::after { width: 5px; height: 3px; margin: -1.5px 0 0 0; }
+.classic-reset-copy { display: flex; flex-direction: column; }
+.classic-reset-copy small { font-size: 10px; letter-spacing: .12em; }
+.classic-reset-copy strong { color: #f6f8fc; font: 700 18px var(--font-title); }
+.classic-reset-date { display: flex; flex-direction: column; align-items: flex-end; font-size: 11px; color: rgb(172,180,198); }
+body.is-retro .provider-limits:not([hidden]) { justify-content: flex-start; }

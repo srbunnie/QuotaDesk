@@ -1,4 +1,6 @@
 import { createLoftAnimation } from "./loft-animation.js";
+import { windowDurationSeconds } from "./dock-model.js";
+import { dropsFor, hash, isLively, lightning, mix, rgb, skyState } from "./sky-model.js";
 import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, transitionPanelState } from "./monitor-model.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -13,7 +15,11 @@ let loftAnimationReady = false, loftAnimation = null;
 let sceneMode = "loft", backgroundMode = "dynamic", animatePersonas = true, animateMonitors = true;
 let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherTimer = null, monitorFrame = 0, weatherUnit = "c";
 let weatherGeneration = 0, weatherBusy = false;
+// The weather clock: only while the panel is visible and it is raining, drizzling, snowing or storming.
+let weatherTick = 0, weatherAnimation = null;
 let pendingSessions = [];
+// Per-tool card choices from the "⋯" menu (saved in the profile): detail level and hidden quota windows.
+let cardDensity = {}, hiddenWindows = {};
 const dismissedPendingKeys = new Set();
 void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
   if (settingsHandlerReady) void openSettings();
@@ -22,6 +28,7 @@ void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
 void window.__TAURI__.event.listen("quotadesk:panel-hidden", () => {
   panelVisible = false;
   stopLoftAnimation();
+  ensureWeatherAnimation();
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:panel-shown", () => {
   panelVisible = true;
@@ -41,7 +48,10 @@ let providerOrder = [...order], visibleProviders = [...order];
 const labels = { codex: "ChatGPT Codex", claude: "Claude Code", antigravity: "Antigravity", magnific: "Magnific", figma: "Figma Agent", openrouter: "OpenRouter" };
 const manifest = await fetch("assets/office/manifest.json").then((r) => r.json());
 const plate = await loadImage("assets/office/voxel-loft.png"), sprites = new Map();
-for (const id of order) for (const pose of ["type-a", "type-b", "look", "coffee"]) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
+const RETRO_POSES = ["type-a", "type-b", "blink", "look", "wait", "coffee", "sip", "sleep", "stretch", "nosig-a", "nosig-b", "chair"];
+for (const id of order) for (const pose of RETRO_POSES) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
+// The "Retrô" look (WinForms ClassicOffice): optional, the Loft still draws when the plate is missing.
+const retroPlate = await loadImage("assets/office/voxel-office.png").catch(() => null);
 let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingFrameInFlight = false, turingRetryAfter = 0, lastTuringFrameKey = null;
 loftAnimation = createLoftAnimation({
   isReady: () => loftAnimationReady,
@@ -69,6 +79,52 @@ function updatePanelClock() {
 }
 updatePanelClock();
 setInterval(updatePanelClock, 15000);
+// ClassicOffice.cs, in plate pixels: the two windows (sky behind the glass) and the three desks in card order.
+const RETRO = {
+  width: 1494, height: 381,
+  windows: [[389, 27, 238, 188], [1010, 26, 216, 189]],
+  stations: [
+    { screen: [256, 171, 93, 71], anchor: [74, 366] },
+    { screen: [799, 172, 111, 71], anchor: [610, 366] },
+    { screen: [1259, 173, 121, 70], anchor: [1094, 368] },
+  ],
+};
+// Where each persona's chair wheel sits inside its pose canvas (ProviderModuleCatalog anchorX).
+const RETRO_ANCHOR_X = { codex: 42, claude: 46, antigravity: 32, magnific: 27, figma: 65, openrouter: 24 };
+const LOFT_CANVAS_HEIGHT = canvas.height;
+
+/** ClassicOffice.PoseFor: one pose per real state, with small variations so nobody sits frozen. */
+function retroPose(state, slot) {
+  if (!animatePersonas) return { working: "type-a", waiting: "wait", idle: "coffee" }[state] ?? "nosig-a";
+  const t = frame + slot * 23;
+  if (state === "working") return t % 170 < 10 ? "look" : t % 37 < 2 ? "blink" : Math.floor(t / 3) % 2 === 0 ? "type-a" : "type-b";
+  if (state === "waiting") return "wait";
+  if (state === "idle") return (frame + slot * 13) % 45 < 7 ? "sip" : "coffee";
+  return Math.floor(t / 14) % 2 === 0 ? "nosig-a" : "nosig-b";
+}
+
+function renderRetro(selected) {
+  if (canvas.width !== RETRO.width) canvas.width = RETRO.width;
+  if (canvas.height !== RETRO.height) canvas.height = RETRO.height;
+  ctx.fillStyle = "#080a12"; ctx.fillRect(0, 0, RETRO.width, RETRO.height);
+  for (const [x, y, w, h] of RETRO.windows) {
+    ctx.save(); ctx.translate(x, y); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+    drawSceneSky(ctx, w, h, weatherTick);
+    ctx.restore();
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(retroPlate, 0, 0, RETRO.width, RETRO.height);
+  selected.forEach((id, slot) => {
+    const station = RETRO.stations[slot];
+    const state = providerStates.get(id) ?? "unknown";
+    const [sx, sy, sw, sh] = station.screen;
+    paintMonitorScreen(ctx, sx, sy, sw, sh, id, state, monitorFrame + slot * 5, providerFreshness.get(id) ?? "live");
+    const sprite = sprites.get(`${id}:${retroPose(state, slot)}`) || sprites.get(`${id}:type-a`);
+    if (sprite) ctx.drawImage(sprite, station.anchor[0] - (RETRO_ANCHOR_X[id] ?? 32), station.anchor[1] - sprite.height);
+  });
+  flashScene(ctx, RETRO.width, RETRO.height);
+}
+
 function render() {
  const model = buildMonitorModel(order.map((id) => ({
    id,
@@ -92,6 +148,7 @@ function render() {
    if (!item) return;
    item.card.hidden = false;
    item.card.dataset.provider = member.id;
+   item.card.dataset.density = cardDensity[member.id] ?? "full";
    item.card.dataset.category = slot.category ?? "";
    item.card.style.setProperty("--provider-accent", providerAccent[member.id] ?? providerAccent.fallback);
    item.icon.src = `assets/logos/${member.id}.png`;
@@ -102,12 +159,20 @@ function render() {
    item.cycle.hidden = !slot.category || slot.members.length < 2;
    if (!item.cycle.hidden) item.cycleLabel.textContent = `${slot.members.findIndex((entry) => entry.id === member.id) + 1}/${slot.members.length}`;
  });
+ const retro = Boolean(sceneMode === "retro" && retroPlate && selected.length === 3);
+ if (document.body.classList.contains("is-retro") !== retro) {
+   document.body.classList.toggle("is-retro", retro);
+   // Cards switch between the Loft rows and the retro body with the scene.
+   for (const item of providerCards.values()) if (item.lastQuota) renderQuota(item, item.lastQuota);
+ }
+ if (retro) renderRetro(selected);
  const roomWidth = manifest.providers[1].room[1];
- if (canvas.width !== roomWidth * selected.length) canvas.width = roomWidth * selected.length;
- ctx.clearRect(0, 0, canvas.width, canvas.height);
- drawSceneSky(ctx, canvas.width, canvas.height, monitorFrame);
+ if (!retro && canvas.height !== LOFT_CANVAS_HEIGHT) canvas.height = LOFT_CANVAS_HEIGHT;
+ if (!retro && canvas.width !== roomWidth * selected.length) canvas.width = roomWidth * selected.length;
+ if (!retro) ctx.clearRect(0, 0, canvas.width, canvas.height);
+ if (!retro) drawSceneSky(ctx, canvas.width, canvas.height, weatherTick);
  ctx.imageSmoothingEnabled = false;
- selected.forEach((id, slot) => {
+ if (!retro) selected.forEach((id, slot) => {
    const room = manifest.providers.find((entry) => entry.id === id);
    if (!room) return;
    const sourceX = room.room[0], destX = slot * roomWidth;
@@ -125,40 +190,117 @@ function render() {
      ctx.drawImage(sprite, x - w / 2, manifest.floorY - h, w, h);
    }
  });
+ if (!retro) flashScene(ctx, canvas.width, canvas.height);
+ ensureWeatherAnimation();
  const first = selected.length ? page * 3 + 1 : 0;
  const last = Math.min(visibleOrder.length, page * 3 + selected.length);
  $("#room-range").textContent = "Salas " + first + "–" + last + " de " + visibleOrder.length;
  $("#previous").disabled = page === 0;
  $("#next").disabled = page >= pageCount - 1;
 }
+/** Current sky from the clock, the saved place's sun times and the live weather (WinForms SkyService.Compute). */
+function currentSky() {
+  const now = new Date(), minutes = now.getHours() * 60 + now.getMinutes();
+  const toMinutes = (value) => { const match = value?.match(/T(\d{2}):(\d{2})/); return match ? Number(match[1]) * 60 + Number(match[2]) : null; };
+  const live = weatherEnabled || uiDemoMode ? weatherSnapshot : null;
+  return skyState({
+    minutes,
+    sunrise: toMinutes(live?.sunrise) ?? 360,
+    sunset: toMinutes(live?.sunset) ?? 1080,
+    code: live ? live.weather_code : null,
+    cloudCover: live ? live.cloud_cover : null,
+    alwaysNight: backgroundMode === "night",
+  });
+}
+
+const CLOUD_SHAPE = ["...####....", ".########..", "###########", ".#########."];
+
+/**
+ * The sky behind the windows, after WinForms SharedOfficeScene.PaintSky: gradient, stars, sun or moon, voxel
+ * clouds by real cloud cover, and the live weather (drizzle, rain, storm with lightning, snow, fog).
+ * `tick` drives the motion; the weather clock advances it several times a second while it rains or snows.
+ */
 function drawSceneSky(target, width, height, tick) {
-  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
-  const toHour = (value) => { const match = value?.match(/T(\d{2}):(\d{2})/); return match ? Number(match[1]) + Number(match[2]) / 60 : null; };
-  const sunrise = weatherSnapshot ? (toHour(weatherSnapshot.sunrise) ?? 6) : 6;
-  const sunset = weatherSnapshot ? (toHour(weatherSnapshot.sunset) ?? 19) : 19;
-  const night = backgroundMode === "night" || hour < sunrise || hour >= sunset;
+  const sky = currentSky();
+  // Canvas pixels per on-screen pixel: the retro plate is drawn at 1494 px and shown at about 850, so
+  // streaks and flakes are sized for the screen, not the canvas, or they vanish when scaled down.
+  const k = Math.max(1, target.canvas.width / (target.canvas.clientWidth || target.canvas.width));
   const gradient = target.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, night ? "#11172b" : "#4d88c4");
-  gradient.addColorStop(.7, night ? "#303653" : "#d88464");
-  gradient.addColorStop(1, night ? "#42364b" : "#f0b076");
+  gradient.addColorStop(0, rgb(sky.top)); gradient.addColorStop(1, rgb(sky.bottom));
   target.fillStyle = gradient; target.fillRect(0, 0, width, height);
-  if (night) {
-    target.fillStyle = "rgba(235,241,255,.78)";
-    for (let i = 0; i < 34; i++) target.fillRect((i * 137 + 31) % width, (i * 71 + 17) % Math.max(1, Math.floor(height * .55)), 1 + (i % 5 === 0 ? 1 : 0), 1 + (i % 5 === 0 ? 1 : 0));
-    target.fillStyle = "#f4e6bf"; target.beginPath(); target.arc(width * .78, height * .22, Math.max(5, height * .055), 0, Math.PI * 2); target.fill();
-  } else {
-    target.fillStyle = "#ffe39a"; target.beginPath(); target.arc(width * Math.min(.88, Math.max(.12, (hour - sunrise) / Math.max(1, sunset - sunrise))), height * .27, Math.max(7, height * .08), 0, Math.PI * 2); target.fill();
+  const clear = 1 - Math.min(1, Math.max(0, sky.cloud / 100));
+  if (sky.night > .35) {
+    const alpha = Math.min(1, (sky.night - .35) / .5) * (.2 + .8 * clear);
+    for (let i = 0; i < Math.max(12, width / 7); i++) {
+      const twinkle = (i + Math.floor(tick / 9)) % 5 === 0 ? .35 : 1;
+      target.fillStyle = `rgba(235,240,255,${(alpha * twinkle).toFixed(3)})`;
+      const size = (i % 4 === 0 ? 2 : 1) * k;
+      target.fillRect(hash(i * 7 + 3) % width, hash(i * 13 + 1) % Math.max(1, Math.floor(height * .6)), size, size);
+    }
   }
-  const code = weatherSnapshot ? weatherSnapshot.weather_code : 0;
-  const clouds = weatherSnapshot && weatherSnapshot.cloud_cover > 45 ? Math.min(7, 2 + Math.floor(weatherSnapshot.cloud_cover / 18)) : code >= 45 ? 5 : 1;
-  for (let i = 0; i < clouds; i++) {
-    const x = ((i * 181 + tick * (i % 2 ? -.15 : .1)) % (width + 80) + width + 80) % (width + 80) - 40;
-    const y = height * (.18 + (i % 3) * .09); target.fillStyle = night ? "rgba(103,116,147,.5)" : "rgba(229,239,247,.68)";
-    target.fillRect(x, y + 4, 34, 8); target.fillRect(x + 8, y, 18, 9); target.fillRect(x + 22, y + 2, 16, 10);
+  if (sky.night > .5) {
+    // Square voxel moon, as in WinForms; dimmed behind clouds.
+    const alpha = Math.min(1, (sky.night - .3) / .4) * (.35 + .65 * clear), size = Math.max(6, height * .07);
+    target.fillStyle = `rgba(254,252,214,${alpha.toFixed(3)})`; target.fillRect(width * .78, height * .16, size, size);
+  } else if (sky.sunT > -.03 && sky.sunT < 1.03) {
+    const t = Math.min(.999, Math.max(0, sky.sunT)), size = Math.max(7, height * .08);
+    const cx = width * (.08 + t * .84), cy = height * .62 - Math.sin(Math.PI * t) * height * .45;
+    const strength = sky.cloud > 85 ? .35 : 1, warm = t < .08 || t > .92;
+    target.fillStyle = warm ? `rgba(255,170,90,${strength})` : `rgba(255,236,150,${strength})`;
+    target.fillRect(cx - size / 2, cy - size / 2, size, size);
   }
-  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95 || (code >= 71 && code <= 77)) {
-    const snow = code >= 71 && code <= 77; target.strokeStyle = snow ? "rgba(230,240,255,.6)" : "rgba(175,207,244,.55)";
-    for (let i = 0; i < Math.min(45, width / 7); i++) { const x = (i * 47 + tick * .65) % width, y = (i * 83 + tick * (snow ? .2 : 1)) % height; target.beginPath(); target.moveTo(x,y); target.lineTo(x - (snow ? 0 : 2), y + (snow ? 2 : 6)); target.stroke(); }
+  // Voxel clouds: count and colour follow the real cover; wet weather turns them grey.
+  const wet = ["drizzle", "rain", "storm"].includes(sky.kind);
+  const base = wet || sky.kind === "cloudy" ? mix([150, 156, 170], [40, 44, 58], sky.night) : mix([242, 245, 252], [62, 68, 92], sky.night);
+  const cloudColor = mix(base, sky.bottom, .18);
+  const count = sky.kind === "clear" && sky.cloud < 8 ? 0 : sky.cloud < 15 ? 3 : sky.cloud < 40 ? 7 : sky.cloud < 70 ? 11 : 16;
+  if (sky.cloud >= 80) for (let band = 0; band < 3; band++) { target.fillStyle = rgb(cloudColor, (200 - band * 55) / 255); target.fillRect(0, band * 4, width, 4); }
+  const cell = Math.max(2, height / 75), span = width + 80;
+  target.fillStyle = rgb(cloudColor, .92);
+  for (let i = 0; i < Math.ceil(count * width / 900); i++) {
+    const x = ((hash(i * 29 + 3) % span) + tick * (.18 + (i % 4) * .05) * (span / 900)) % span - 40;
+    const y = 3 + hash(i * 7 + 3) % Math.max(1, Math.floor(height * .3));
+    CLOUD_SHAPE.forEach((row, r) => [...row].forEach((dot, c) => { if (dot === "#") target.fillRect(x + c * cell, y + r * cell, cell, cell); }));
+  }
+  // Falling weather, in screen-space streaks so it reads at any canvas size.
+  const drops = Math.round(dropsFor(sky.kind) * Math.max(1, width / k / 110));
+  if (drops) {
+    target.strokeStyle = `rgba(190,212,245,${sky.kind === "drizzle" ? .5 : .72})`;
+    target.lineWidth = 1.2 * k;
+    const fall = 7 * k;
+    for (let i = 0; i < drops; i++) {
+      const y = (hash(i * 7) % height + tick * fall) % height;
+      const x = ((hash(i * 13 + 5) % width) - y / 3 + width) % width;
+      target.beginPath(); target.moveTo(x, y); target.lineTo(x - fall * .27, y + fall); target.stroke();
+    }
+  }
+  if (sky.kind === "snow") {
+    target.fillStyle = "rgba(245,248,255,.9)";
+    for (let i = 0; i < Math.round(16 * Math.max(1, width / k / 110)); i++) {
+      const y = (hash(i * 5) % height + tick * k) % height;
+      const x = ((hash(i * 11) % width) + Math.sin((tick + i * 9) / 6) * 3 * k + width) % width;
+      target.fillRect(x, y, 2 * k, 2 * k);
+    }
+  }
+  if (sky.kind === "fog") { target.fillStyle = rgb(mix([190, 196, 206], [60, 64, 80], sky.night), .43); target.fillRect(0, 0, width, height); }
+  if (sky.kind === "storm" && lightning(tick)) {
+    target.fillStyle = "rgba(235,240,255,.5)"; target.fillRect(0, 0, width, height);
+    let bx = 10 + hash(tick) % Math.max(1, width - 20);
+    target.fillStyle = "#fff";
+    for (let step = 0; step < 10; step++) { bx += (hash(tick + step) % 3 - 1) * 2.5 * k; target.fillRect(bx, step * height / 14, 2 * k, height / 14); }
+  }
+}
+
+function ensureWeatherAnimation() {
+  const wanted = panelVisible && sceneMode !== "cards" && isLively(currentSky().kind);
+  if (wanted && weatherAnimation === null) weatherAnimation = setInterval(() => { weatherTick++; render(); }, 110);
+  else if (!wanted && weatherAnimation !== null) { clearInterval(weatherAnimation); weatherAnimation = null; }
+}
+
+/** A storm's lightning lights the whole room for a moment, not just the glass. */
+function flashScene(target, width, height) {
+  if (currentSky().kind === "storm" && lightning(weatherTick)) {
+    target.fillStyle = "rgba(220,228,255,.11)"; target.fillRect(0, 0, width, height);
   }
 }
 function paintMonitorScreen(target, x, y, width, height, id, state, tick, freshness = "live") {
@@ -208,7 +350,7 @@ function cycleCategory(category, step) {
   else if (next.id === "figma") void refreshFigmaHealth();
 }
 function startLoftAnimation() {
-  if (sceneMode === "loft" && (animatePersonas || animateMonitors)) loftAnimation?.start();
+  if (sceneMode !== "cards" && (animatePersonas || animateMonitors)) loftAnimation?.start();
   else loftAnimation?.stop();
 }
 
@@ -317,7 +459,8 @@ for (const id of order) {
   identity.append(name, pillRow);
   const menu = document.createElement("button"); menu.type = "button"; menu.className = "provider-menu"; menu.innerHTML = '<img src="icons/lucide/ellipsis.svg" alt="">';
   menu.setAttribute("aria-label", `Opções de ${labels[id]}`);
-  menu.addEventListener("click", () => { $("#manage-connections").click(); });
+  menu.setAttribute("aria-haspopup", "menu"); menu.setAttribute("aria-expanded", "false");
+  menu.addEventListener("click", (event) => { event.stopPropagation(); openCardMenu(providerCards.get(id)?.card.dataset.provider || id, menu); });
   head.append(icon, identity, menu);
   const divider = document.createElement("div"); divider.className = "provider-divider";
   const limits = document.createElement("div");
@@ -488,9 +631,258 @@ function prioritizeQuotaWindows(windows) {
   return [...windows].sort((a, b) => rank(a.label) - rank(b.label)).slice(0, 3);
 }
 
+
+// ---------------------------------------------------------------- card "⋯" menu (WinForms ShowCardMenu)
+
+const cardMenu = $("#card-menu");
+const TIME_WINDOW_TOOLS = new Set(["codex", "claude", "antigravity", "kimi", "opencode"]);
+const DENSITIES = [["icon", "Só ícone"], ["state", "Ícone + estado"], ["full", "Dados completos"]];
+
+function quotaWindowKind(label) {
+  if (/5\s*h|5 horas|session|sess[aã]o/i.test(label ?? "")) return "five_hour";
+  if (/seman|week/i.test(label ?? "")) return "weekly";
+  return "other";
+}
+
+function closeCardMenu() {
+  cardMenu.hidden = true;
+  cardMenu.replaceChildren();
+  document.querySelectorAll(".provider-menu[aria-expanded='true']").forEach((button) => button.setAttribute("aria-expanded", "false"));
+}
+
+function refreshOneProvider(id) {
+  if (id === "codex") return refreshProviderQuota("codex", "codex_quota", true);
+  if (id === "claude") return refreshProviderQuota("claude", "claude_quota", true);
+  if (id === "antigravity") return refreshAntigravity(true);
+  if (id === "figma") return refreshFigmaHealth();
+  if (id === "magnific" || id === "openrouter") return refreshMcpQuota(id);
+  return Promise.resolve();
+}
+
+async function saveCardPreferences(id, density, hidden) {
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_card_preferences", { provider: id, density, hiddenWindows: hidden });
+    cardDensity = prefs.card_density ?? {}; hiddenWindows = prefs.hidden_windows ?? {};
+    render();
+    const card = providerCards.get(id);
+    if (card?.lastQuota) renderQuota(card, card.lastQuota);
+  } catch (error) { $("#settings-status").textContent = String(error); }
+}
+
+function menuItem(label, action, { checked = null, disabled = false, hint = "" } = {}) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.setAttribute("role", checked === null ? "menuitem" : "menuitemcheckbox");
+  if (checked !== null) item.setAttribute("aria-checked", String(checked));
+  item.className = `card-menu-item${checked ? " is-checked" : ""}`;
+  item.textContent = label;
+  item.disabled = disabled;
+  if (hint) item.title = hint;
+  item.addEventListener("click", () => { closeCardMenu(); void action(); });
+  return item;
+}
+
+function menuGroup(title) {
+  const heading = document.createElement("div"); heading.className = "card-menu-group"; heading.textContent = title;
+  return heading;
+}
+
+function openCardMenu(id, button) {
+  if (!cardMenu.hidden && cardMenu.dataset.provider === id) { closeCardMenu(); return; }
+  closeCardMenu();
+  const card = providerCards.get(id);
+  const quota = card?.lastQuota;
+  const hasReading = Boolean(quota?.windows?.length) && !quota?.error;
+  const items = [menuItem("Atualizar consumo", () => refreshOneProvider(id))];
+  if (id === "claude") items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
+    { hint: "O app Claude só registra a cota a cada ~15 min e enquanto está aberto; o Claude Code no terminal informa a cota exata." }));
+  if (id === "magnific" || id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
+  if (!hasReading) items.push(menuItem(`Como conectar: ${labels[id]}…`, () => window.__TAURI__.core.invoke("open_guide", { topic: `connect-${id}` })));
+  if (id === "claude") {
+    const count = pendingSessions.length;
+    items.push(menuItem(count ? `Ver pendências (${count})` : "Nenhuma pendência", () => $("#pending-open").click(), { disabled: !count }));
+  }
+  if (id === "antigravity" && antigravityGroups.length > 1) items.push(menuItem("Próximo grupo / modelo", () => stepAntigravityGroup(1)));
+  if (card?.card.dataset.category === "criativos") items.push(menuItem("Próxima ferramenta de Criativos", () => cycleCategory("criativos", 1)));
+
+  const density = cardDensity[id] ?? "full";
+  const hidden = hiddenWindows[id] ?? [];
+  items.push(menuGroup("Nível visual"));
+  for (const [value, label] of DENSITIES) items.push(menuItem(label, () => saveCardPreferences(id, value, hidden), { checked: density === value }));
+  if (TIME_WINDOW_TOOLS.has(id)) {
+    items.push(menuGroup("Janelas visíveis"));
+    for (const [kind, label] of [["five_hour", "5 horas"], ["weekly", "Semanal"]]) {
+      const shown = !hidden.includes(kind);
+      // The last visible window stays: a card with no rows would read as "no data".
+      const lastOne = shown && ["five_hour", "weekly"].filter((other) => !hidden.includes(other)).length <= 1;
+      items.push(menuItem(label, () => saveCardPreferences(id, density, shown ? [...hidden, kind] : hidden.filter((other) => other !== kind)),
+        { checked: shown, disabled: lastOne }));
+    }
+  }
+  if (visibleProviders.length > 1) items.push(menuItem("Ocultar esta ferramenta", () => saveProviderPreferences(providerOrder, visibleProviders.filter((other) => other !== id))));
+  cardMenu.replaceChildren(...items);
+  cardMenu.dataset.provider = id;
+  cardMenu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  // Below the button, kept inside the window.
+  const anchor = button.getBoundingClientRect(), box = cardMenu.getBoundingClientRect();
+  const left = Math.min(Math.max(8, anchor.right - box.width), window.innerWidth - box.width - 8);
+  const top = anchor.bottom + 6 + box.height > window.innerHeight - 8 ? Math.max(8, anchor.top - box.height - 6) : anchor.bottom + 6;
+  Object.assign(cardMenu.style, { left: `${left}px`, top: `${top}px` });
+  cardMenu.querySelector("button:not(:disabled)")?.focus();
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!cardMenu.hidden && !cardMenu.contains(event.target) && !event.target.closest(".provider-menu")) closeCardMenu();
+});
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !cardMenu.hidden) { event.stopPropagation(); closeCardMenu(); } }, true);
+
+// ---------------------------------------------------------------- "Retrô" cards (WinForms PaintClassicBody)
+
+// The window each retro card shows when it has both; picked automatically until the user clicks the dots.
+const classicView = {};
+const PACE_COLOR = (delta) => delta > 10 ? "rgb(255,72,110)" : delta > 3 ? "rgb(255,190,70)" : "rgb(60,255,170)";
+const PACE_LABEL = (delta) => delta > 3 ? `ACIMA +${Math.round(delta)}` : delta < -3 ? `FOLGA ${Math.round(-delta)}` : "NO RITMO";
+
+/** Share of the window already elapsed (0–100), or null when the window's length or reset is unknown. */
+function pacePercent(window) {
+  const duration = windowDurationSeconds(window?.label), reset = window?.resets_at;
+  if (!duration || !Number.isFinite(reset)) return null;
+  const elapsed = (1 - (reset - Date.now() / 1000) / duration) * 100;
+  return elapsed >= 2 && elapsed <= 100 ? elapsed : null;
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function paceFlag(window, stale) {
+  const pace = stale ? null : pacePercent(window);
+  if (pace === null) return null;
+  const used = Number(window.used_percent) || 0;
+  const flag = element("i", "classic-flag");
+  flag.style.left = `${Math.min(99, Math.max(1, pace)).toFixed(1)}%`;
+  flag.style.background = PACE_COLOR(used - pace);
+  return { flag, delta: used - pace };
+}
+
+function renderClassicBody(card, quota, windows) {
+  const id = card.card.dataset.provider;
+  const accent = providerAccent[id] ?? providerAccent.fallback;
+  const stale = Boolean(quota?.stale);
+  const five = windows.find((window) => quotaWindowKind(window.label) === "five_hour");
+  const week = windows.find((window) => quotaWindowKind(window.label) === "weekly");
+  const both = Boolean(five && week);
+  const left = (window) => 100 - (Number(window?.used_percent) || 0);
+  const kind = both ? (classicView[id] ?? (left(week) < left(five) ? "weekly" : "five_hour")) : five ? "five_hour" : week ? "weekly" : "other";
+  const main = kind === "weekly" ? week : kind === "five_hour" ? five : windows[0];
+  const balance = main?.amount != null;
+  const body = element("div", "classic-body");
+
+  const top = element("div", "classic-top");
+  top.append(element("span", "classic-label", kind === "weekly" ? "USO SEMANAL" : kind === "five_hour" ? "USO 5 HORAS" : balance ? "SALDO" : "USO POR MODELO"));
+  if (both) {
+    // Two dots: this card can switch between the 5-hour and weekly windows.
+    const dots = element("button", "classic-dots");
+    dots.type = "button";
+    dots.setAttribute("aria-label", `Alternar entre 5 horas e semanal (agora: ${kind === "weekly" ? "semanal" : "5 horas"})`);
+    for (const option of ["five_hour", "weekly"]) {
+      const dot = element("i", option === kind ? "is-active" : "");
+      if (option === kind) dot.style.background = accent;
+      dots.append(dot);
+    }
+    dots.addEventListener("click", (event) => {
+      event.stopPropagation();
+      classicView[id] = kind === "weekly" ? "five_hour" : "weekly";
+      renderQuota(card, quota);
+    });
+    top.append(dots);
+  }
+  body.append(top);
+
+  const used = Math.round(Math.max(0, Math.min(100, Number(main?.used_percent) || 0)));
+  const expired = Number.isFinite(main?.resets_at) && main.resets_at <= Date.now() / 1000;
+  const figure = element("div", "classic-figure");
+  const number = element("strong", "classic-number", main && !expired ? `${used}%` : "--");
+  number.style.color = !main || expired ? "#46506a" : stale ? "rgb(152,160,196)" : used >= 90 ? "rgb(255,72,110)" : "#f6f8fc";
+  const side = element("span", "classic-side");
+  if (main && !expired) side.append(element("b", "", main.amount ?? `${100 - used}%`), element("small", "", main.amount ? "disponível" : "restante"));
+  else side.append(element("small", "", quota?.error ? "sem dados" : expired ? "aguardando" : "não informado"));
+  figure.append(number, side);
+  body.append(figure);
+
+  const bar = element("div", "classic-bar");
+  if (main && !expired && used > 0) {
+    const fill = element("span");
+    fill.style.width = `${Math.max(6, used)}%`;
+    fill.style.setProperty("--fill", stale ? "rgb(104,110,150)" : used >= 90 ? "rgb(255,72,110)" : accent);
+    bar.append(fill);
+  }
+  const mainPace = main && !expired ? paceFlag(main, stale) : null;
+  if (mainPace) bar.append(mainPace.flag);
+  body.append(bar);
+
+  const status = element("div", "classic-status");
+  const read = quota?.checked_at ? new Date(quota.checked_at * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
+  const freshness = element("span", stale ? "is-stale" : "", read ? `${stale ? "DESATUALIZADO" : "LEITURA"} ${read}` : "AGUARDANDO DADOS");
+  if (id === "antigravity" && main) freshness.textContent = (main.group ?? main.label ?? "").slice(0, 35);
+  status.append(freshness);
+  if (mainPace) { const pace = element("b", "", PACE_LABEL(mainPace.delta)); pace.style.color = PACE_COLOR(mainPace.delta); status.append(pace); }
+  body.append(status);
+
+  // The other window as a thin bar, so both stay visible at once.
+  const other = both ? (kind === "weekly" ? five : week) : null;
+  if (other) {
+    const row = element("div", "classic-other");
+    const thin = element("div", "classic-thin");
+    const fill = element("span");
+    const otherUsed = Math.round(Number(other.used_percent) || 0);
+    fill.style.width = `${otherUsed}%`;
+    fill.style.background = stale ? "rgb(104,110,150)" : otherUsed >= 90 ? "rgb(255,72,110)" : `color-mix(in srgb, ${accent} 70%, white)`;
+    thin.append(fill);
+    const otherPace = paceFlag(other, stale);
+    if (otherPace) thin.append(otherPace.flag);
+    const label = element("b", "", `${kind === "weekly" ? "5H" : "SEM"} ${otherUsed}%${otherPace && Math.abs(otherPace.delta) > 3 ? ` ${otherPace.delta > 0 ? "+" : "-"}${Math.round(Math.abs(otherPace.delta))}` : ""}`);
+    if (otherPace) label.style.color = PACE_COLOR(otherPace.delta);
+    row.append(thin, label);
+    body.append(row);
+  }
+
+  const box = element("div", "classic-reset");
+  const clock = element("i", "classic-clock"); clock.style.borderColor = accent; clock.style.setProperty("--hand", accent);
+  const copy = element("div", "classic-reset-copy");
+  copy.append(element("small", "", "RENOVA EM"));
+  const when = Number.isFinite(main?.resets_at) && !expired ? new Date(main.resets_at * 1000) : null;
+  copy.append(element("strong", "", quota?.error && !main ? "sem dados" : when ? formatResetDuration(main.resets_at) : expired ? "renovando" : "--"));
+  const date = element("div", "classic-reset-date");
+  if (when) {
+    date.append(element("span", "", when.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "").replace(/^\w/, (c) => c.toUpperCase())),
+      element("span", "", when.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })));
+  }
+  box.append(clock, copy, date);
+  body.append(box);
+  card.limits.append(body);
+}
+
 function renderQuota(card, quota) {
   card.limits.replaceChildren();
-  const sortedWindows = quota?.windows?.length ? prioritizeQuotaWindows(quota.windows) : quota?.windows;
+  card.lastQuota = quota;
+  // Windows the user switched off in the card menu, unless that would leave the card empty.
+  const hiddenKinds = hiddenWindows[card.card.dataset.provider] ?? [];
+  let ownWindows = quota?.windows ?? [];
+  const kept = ownWindows.filter((window) => !hiddenKinds.includes(quotaWindowKind(window.label)));
+  if (kept.length) ownWindows = kept;
+  const sortedWindows = ownWindows.length ? prioritizeQuotaWindows(ownWindows) : quota?.windows;
+  if (document.body.classList.contains("is-retro") && ownWindows.length) {
+    // The retro look brings back the original card: one big window per card instead of stacked rows.
+    card.limits.hidden = false;
+    renderClassicBody(card, quota, ownWindows);
+    applyCardFreshness(card, quota);
+    return;
+  }
   const normalizedQuota = quota ? { ...quota, windows: sortedWindows } : quota;
   const presentedRows = buildQuotaRows(normalizedQuota, card.card.dataset.provider);
   if (sortedWindows?.length) {
@@ -504,6 +896,16 @@ function renderQuota(card, quota) {
       if (used !== null) { track.setAttribute("role", "meter"); track.setAttribute("aria-valuenow", String(used)); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); }
       else track.setAttribute("aria-hidden", "true");
       const fill = document.createElement("span"); fill.style.width = used === null ? "0%" : used+"%"; track.append(fill);
+      // Even-pace marker (WinForms): where usage would be if spent evenly across the window.
+      const duration = windowDurationSeconds(source.label);
+      if (duration && window.resetAt && window.status === "available") {
+        const elapsed = 1 - (window.resetAt - Date.now() / 1000) / duration;
+        if (elapsed > 0 && elapsed < 1) {
+          const mark = document.createElement("i"); mark.className = "pace-mark"; mark.style.left = `${(elapsed * 100).toFixed(1)}%`;
+          mark.title = `Ritmo uniforme: ${Math.round(elapsed * 100)}% da janela já passou`;
+          track.append(mark);
+        }
+      }
       const footer = document.createElement("div"); footer.className = "quota-footer";
       const baseRemaining = window.amount ?? (window.remainingPercent === null ? window.resetHint : `${window.remainingPercent.toFixed(0)}% restante`);
       const baseReset = window.resetAt ? (window.status === "expired" ? "renovação pendente" : `renova em ${formatResetDuration(window.resetAt)}`) : "";
@@ -1548,13 +1950,14 @@ try {
   const prefs = await window.__TAURI__.core.invoke("window_preferences");
   pinned = Boolean(prefs.always_on_top);
   positionLocked = Boolean(prefs.position_locked);
-  sceneMode = prefs.scene_mode === "cards" ? "cards" : "loft";
+  sceneMode = ["cards", "retro"].includes(prefs.scene_mode) ? prefs.scene_mode : "loft";
   backgroundMode = prefs.background_mode === "night" ? "night" : "dynamic";
   animatePersonas = prefs.animate_personas !== false;
   animateMonitors = prefs.animate_monitors !== false;
   weatherEnabled = !uiDemoMode && Boolean(prefs.weather_enabled);
   weatherCity = prefs.weather_city ?? null;
   weatherUnit = prefs.weather_unit === "f" ? "f" : "c";
+  cardDensity = prefs.card_density ?? {}; hiddenWindows = prefs.hidden_windows ?? {};
   $("#weather-unit").value = weatherUnit;
   showWeatherPlace();
   syncAppearanceControls();

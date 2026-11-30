@@ -106,6 +106,10 @@ struct WindowPreferences {
     weather_latitude: Option<f64>,
     weather_longitude: Option<f64>,
     weather_unit: String,
+    /// Per tool: "icon", "state" or "full" (the WinForms card "Nível visual"); missing means full.
+    card_density: std::collections::BTreeMap<String, String>,
+    /// Per tool: quota windows the card leaves out ("five_hour", "weekly", "other").
+    hidden_windows: std::collections::BTreeMap<String, Vec<String>>,
     provider_order: Vec<String>,
     visible_providers: Vec<String>,
     show_header: bool,
@@ -341,6 +345,47 @@ impl WindowPreferencesState {
         Ok(self.snapshot())
     }
 
+    fn remember_card_preferences(
+        &self,
+        provider: &str,
+        density: &str,
+        hidden_windows: Vec<String>,
+    ) -> Result<WindowPreferences, String> {
+        let provider = provider.trim().to_ascii_lowercase();
+        if !PROVIDER_ORDER.contains(&provider.as_str()) {
+            return Err("Ferramenta desconhecida".into());
+        }
+        if !matches!(density, "icon" | "state" | "full") {
+            return Err("Nível visual inválido".into());
+        }
+        let mut kinds = Vec::new();
+        for kind in hidden_windows {
+            if !matches!(kind.as_str(), "five_hour" | "weekly" | "other") {
+                return Err("Janela de cota inválida".into());
+            }
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        {
+            let mut preferences = self.lock();
+            if density == "full" {
+                preferences.card_density.remove(&provider);
+            } else {
+                preferences
+                    .card_density
+                    .insert(provider.clone(), density.into());
+            }
+            if kinds.is_empty() {
+                preferences.hidden_windows.remove(&provider);
+            } else {
+                preferences.hidden_windows.insert(provider, kinds);
+            }
+        }
+        self.save()?;
+        Ok(self.snapshot())
+    }
+
     fn remember_weather_unit(&self, unit: &str) -> Result<String, String> {
         let unit = normalize_weather_unit(unit)?;
         self.lock().weather_unit = unit.clone();
@@ -509,6 +554,8 @@ impl WindowPreferencesState {
             weather_latitude: preferences.weather_latitude,
             weather_longitude: preferences.weather_longitude,
             weather_unit: preferences.weather_unit.clone(),
+            card_density: preferences.card_density.clone(),
+            hidden_windows: preferences.hidden_windows.clone(),
             provider_order: preferences.provider_order.clone(),
             visible_providers: preferences.visible_providers.clone(),
             show_header: preferences.show_header,
@@ -572,7 +619,7 @@ fn normalize_title_font(font: &str) -> Result<String, String> {
 
 fn normalize_scene_mode(mode: &str) -> Result<String, String> {
     match mode {
-        "loft" | "cards" => Ok(mode.into()),
+        "loft" | "retro" | "cards" => Ok(mode.into()),
         _ => Err("Visual do painel inválido".into()),
     }
 }
@@ -1710,6 +1757,9 @@ fn open_guide(topic: String) -> Result<(), String> {
         "connect-antigravity" => "connect-antigravity",
         "connect-claude" => "connect-claude",
         "connect-codex" => "connect-codex",
+        "connect-figma" => "connect-figma",
+        "connect-magnific" => "connect-magnific",
+        "connect-openrouter" => "connect-openrouter",
         "settings" => "settings",
         _ => return Err("Guia desconhecido".into()),
     };
@@ -1737,6 +1787,17 @@ fn set_weather_location(
 ) -> Result<WindowPreferences, String> {
     let location = weather::checked_location(&city, latitude, longitude)?;
     state.remember_weather_location(location)
+}
+
+/// The card's "⋯" menu: detail level and visible quota windows for one tool.
+#[tauri::command]
+fn set_card_preferences(
+    provider: String,
+    density: String,
+    hidden_windows: Vec<String>,
+    state: tauri::State<'_, WindowPreferencesState>,
+) -> Result<WindowPreferences, String> {
+    state.remember_card_preferences(&provider, &density, hidden_windows)
 }
 
 #[tauri::command]
@@ -1936,8 +1997,11 @@ fn remember_webview_position(window: &WebviewWindow, state: &WindowPreferencesSt
 
 fn panel_size(preferences: &WindowPreferences) -> tauri::LogicalSize<f64> {
     let width = panel_width(preferences.visible_providers.len());
+    // The retro look needs room for its taller plate (1494×381) and the original, taller cards.
     let height = if preferences.compact || preferences.scene_mode == "cards" {
         350.0
+    } else if preferences.scene_mode == "retro" {
+        610.0
     } else {
         494.0
     };
@@ -2031,6 +2095,47 @@ mod preference_tests {
         let size = panel_size(&scaled);
         assert!((size.height - 494.0 * 1.2).abs() < 0.01);
         std::fs::remove_file(path).expect("remove look fixture");
+    }
+
+    #[test]
+    fn card_preferences_accept_only_known_tools_levels_and_windows() {
+        let path = std::env::temp_dir().join(format!(
+            "quotadesk-card-preferences-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let state = WindowPreferencesState::new(path.clone());
+        let saved = state
+            .remember_card_preferences("codex", "state", vec!["weekly".into(), "weekly".into()])
+            .expect("valid card preferences");
+        assert_eq!(
+            saved.card_density.get("codex").map(String::as_str),
+            Some("state")
+        );
+        assert_eq!(
+            saved.hidden_windows.get("codex"),
+            Some(&vec!["weekly".to_owned()])
+        );
+        let reset = state
+            .remember_card_preferences("codex", "full", vec![])
+            .expect("back to full");
+        assert!(reset.card_density.is_empty() && reset.hidden_windows.is_empty());
+        assert!(
+            state
+                .remember_card_preferences("unknown", "full", vec![])
+                .is_err()
+        );
+        assert!(
+            state
+                .remember_card_preferences("codex", "tiny", vec![])
+                .is_err()
+        );
+        assert!(
+            state
+                .remember_card_preferences("codex", "full", vec!["daily".into()])
+                .is_err()
+        );
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
@@ -2343,6 +2448,7 @@ pub fn run() {
             search_weather_places,
             set_weather_location,
             set_weather_unit,
+            set_card_preferences,
             set_weather_enabled,
             refresh_weather,
             set_always_on_top,
@@ -2378,6 +2484,9 @@ pub fn run() {
             let data_dir = app.path().app_local_data_dir()?;
             profile_storage::migrate_existing_profile(&legacy_data_dir, &data_dir)?;
             fs::create_dir_all(&data_dir)?;
+            // Claude Code's statusLine (exact limits) writes claude-limits.json here; keep its script next to it.
+            claude::set_data_dir(data_dir.clone());
+            let _ = claude::install_status_line_script(&data_dir);
             let database_path = data_dir.join("quotadesk.sqlite3");
             profile_storage::validate_existing_profile(&database_path)
                 .map_err(std::io::Error::other)?;

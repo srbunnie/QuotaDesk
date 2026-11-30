@@ -36,6 +36,7 @@
         <canvas id="turing-frame" width="320" height="480" hidden aria-hidden="true"></canvas>
       </section>
       <div class="providers" id="providers"></div>
+      <div id="card-menu" class="card-menu" role="menu" aria-label="Opções da ferramenta" hidden></div>
     </div>
   <dialog id="pending-dialog" aria-labelledby="pending-title">
     <div class="pending-shell">
@@ -88,7 +89,7 @@
         <div class="setting-row"><div class="setting-label"><strong>Borda</strong></div><select id="dock-edge" class="settings-select"><option value="left">Esquerda</option><option value="right">Direita</option><option value="top">Em cima</option><option value="bottom">Embaixo</option></select></div>
       </div>
       <div class="settings-page" data-settings-page="aparencia">
-        <div class="setting-row"><div class="setting-label"><strong>Visual do painel</strong><small>Escritório animado ou só os cartões</small></div><select id="scene-mode" class="settings-select"><option value="loft">Escritório</option><option value="cards">Só os cartões</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Visual do painel</strong><small>Escritório animado, retrô ou só os cartões</small></div><select id="scene-mode" class="settings-select"><option value="loft">Escritório</option><option value="retro">Retrô</option><option value="cards">Só os cartões</option></select></div>
         <div class="setting-row"><div class="setting-label"><strong>Plano de fundo</strong></div><select id="background-mode" class="settings-select"><option value="dynamic">Céu da hora local</option><option value="night">Noite</option></select></div>
         <div class="setting-row"><div class="setting-label"><strong>Animação das personas</strong></div><button type="button" class="switch" id="animate-personas-toggle" aria-pressed="true">Ligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong>Animação dos monitores</strong></div><button type="button" class="switch" id="animate-monitors-toggle" aria-pressed="true">Ligado</button></div>

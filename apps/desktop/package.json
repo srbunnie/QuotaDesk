@@ -12,7 +12,7 @@
                     "prepare:assets":  "node prepare-assets.mjs",
                     "test:dock":  "node --test ./tests/dock-model.test.js",
                     "test:loft-animation":  "node --test ./tests/loft-animation.test.js",
-                    "test:ui":  "node --test ./tests/dock-model.test.js ./tests/loft-animation.test.js ./tests/monitor-model.test.js"
+                    "test:ui":  "node --test ./tests/dock-model.test.js ./tests/loft-animation.test.js ./tests/monitor-model.test.js ./tests/sky-model.test.js"
                 },
     "devDependencies":  {
                             "@tauri-apps/cli":  "^2"
