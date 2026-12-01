@@ -1,67 +1,77 @@
 # Configurações
 
-O que cada opção das cinco abas de configurações faz: Geral, Aparência, Avisos, Dados e Ferramentas.
+O que cada opção das seis abas de configurações do QuotaDesk faz: **Geral**, **Conexões**, **Monitores**, **Aparência**, **Avisos** e **Dados**.
 
-Abra pelo botão de configurações no topo do painel.
+Abra pelo ícone de engrenagem no topo do painel.
 
-![Janela de configurações na aba Geral, com Idioma, Iniciar com o Windows e Sempre no topo](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
+![Janela de configurações v0.5.0 com as seis abas: Geral, Conexões, Monitores, Aparência, Avisos e Dados](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
 
 ## Geral
 
 | Opção | O que faz |
 |---|---|
-| **Idioma / Language** | **Automático** (segue o Windows), **Português** ou **English**. O QuotaDesk reinicia para aplicar. Também fica no menu da bandeja. |
 | **Sempre no topo** | Mantém o painel acima das outras janelas. |
 | **Fixar a posição** | Impede de arrastar o painel. |
-| **Iniciar com o Windows** | Abre o QuotaDesk quando você entra no Windows. |
-| **Exibir menu superior** | Mostra a barra de botões no topo do painel. Ligado por padrão. |
-| **Minimizar para a bandeja** | Esconde o painel; ele continua no ícone da bandeja. |
-| **Desligar o QuotaDesk** | Fecha o app. |
-| **Resolução** | Desktop ou mini monitor 480×320. `F11` alterna. |
-| **Segunda tela (mini monitor)** | Liga a tela USB de 3,5" ou o monitor pequeno ao lado. Veja [Mini monitor](use.md#mini-monitor). |
-| **Estado da tela USB** | Mostra *conectada em COM3*, *encontrada* ou *nenhuma tela encontrada*, e o ritmo real: envios por segundo e KB/s. |
-| **Procurar a tela de novo** | Refaz a busca. Feche antes o programa do fabricante da tela: só um programa por vez usa a porta. |
-| **Tela USB deitada** | Para a tela apoiada na horizontal: o QuotaDesk desenha o layout 480×320 e gira a imagem 90°. Desligado por padrão. |
+| **Iniciar com o sistema** | Abre o QuotaDesk quando você entra no Windows (disponível na versão instalada). |
+| **Exibir menu superior** | Ligado, deixa a barra de ações fixa no topo; desligado, o menu recolhe em uma faixa discreta e abre ao passar o mouse. |
+| **Minimizar para a bandeja** | Esconde o painel; ele continua rodando no ícone da bandeja. |
+
+## Conexões
+
+- **Lista de ferramentas:** ligue ou desligue cada IA e **arraste pela alça** para escolher a ordem dos cards e salas.
+- **Adicionar provedor / conexão:** clique em **`+ Adicionar`** para conectar uma conta (OAuth ou chave de API protegida por DPAPI) ou em **Gerenciar** para verificar, editar, habilitar/desabilitar ou remover conexões avançadas. Veja também [Adicionar provedor](add-provider.md).
+- **Clima:**
+  - **Clima real na janela:** ligado, exibe nuvens, chuva, tempestade, neve, neblina e fases do dia reais nas janelas do escritório; desligado, segue apenas o relógio local.
+  - **Local e temperatura (°C / °F):** busque uma cidade pelo nome ou informe coordenadas (`-23.55, -46.63`). Dados gratuitos via **Open-Meteo** com reserva **MET Norway** (CC BY 4.0), sem telemetria.
+
+## Monitores
+
+| Opção | O que faz |
+|---|---|
+| **Resolução** | **Desktop** ou **Compacto**. `F11` também alterna. |
+| **Segunda tela (mini monitor)** | Liga a tela USB de 3,5" (Turing Smart Screen ou compatível). Veja [Mini monitor](use.md#mini-monitor). |
+| **Estado da tela USB** | Mostra *Conectada em COMx*, *Encontrada em COMx · desligada* ou *Nenhuma tela USB encontrada*. |
+| **Tela USB deitada** | Desenha o layout horizontal 480×320 e gira 90° ao enviar para a tela física. |
+| **Procurar a tela de novo** | Revarre as portas seriais. Feche antes o software do fabricante da tela. |
+| **Simular tela no computador** | **Abrir prévia** inicia o **Simulador Turing 3,5"** na área de trabalho com zoom (1×, 1,5×, 2×) e troca de página. |
+| **Providers por tela** | **1 por tela (distância)**, **2 por tela** ou **3 por tela (padrão)**. |
+| **Mostrar personagens no Turing** | Ocultar libera o frame para barras e percentuais ainda maiores. |
+| **Tamanho das informações** | **Padrão**, **Grande** ou **Extra grande** para leitura à distância. |
+| **Mostrar cabeçalho no Turing** | Mostra logo, relógio, clima e LED geral de estado no topo da telinha. |
+| **Troca de página no Turing** | Alterna automaticamente a cada 5, 8, 12 ou 20 segundos, ou mantém fixo na 1ª página. |
+| **Provedores exibidos no Turing** | Escolha livremente quais ferramentas aparecem na segunda tela. |
+| **Barra lateral** | Liga a barra presa na borda do monitor escolhido (**Esquerda**, **Direita**, **Em cima** ou **Embaixo**). |
 
 ## Aparência
 
 | Opção | O que faz |
 |---|---|
-| **Visual do painel** | **Escritório** (animado), **Retrô** ou **Só os cards**. |
-| **Barra na borda da tela** | **Anéis**, **Minimalista** ou **Desligada**. É o resumo sempre à vista, colado na borda do monitor. |
-| **Fixar a barra (mantê-la aberta)** | Desligado, a barra recolhe e abre ao passar o mouse. Também dá para ligar com o botão direito na barra. |
-| **Escala** | 70%, 80% (padrão), 100% ou 120%. |
-| **Brilho das bordas** | Sem brilho, suave ou normal. |
-| **Fonte do texto** | JetBrains Mono (padrão), Roboto, Exo 2 ou a clássica (Cascadia). Muda na hora. |
-| **Fonte dos títulos e números** | Exo 2 (padrão), Geist Pixel, Jersey 25 ou a clássica, a fonte pixelada original dos cards. Muda na hora. |
+| **Visual do painel** | **Escritório** (voxel animado), **Retrô** (escritório clássico de três mesas e cards retrô) ou **Só os cartões**. |
+| **Plano de fundo** | **Céu da hora local** ou **Noite** permanente. |
+| **Animação das personas / monitores** | Liga ou desliga separadamente o movimento dos personagens e das telas das salas. |
+| **Cotas e custos** | Alterna exibição global das janelas de **5 horas**, **semanal** e **Créditos + Custo API** (OpenRouter, Magnific e Anthropic API). |
+| **Estilo da barra lateral** | **Minimalista** (aba estilo notch instantânea on/off com anéis duplos e balão) ou **Expandido**. |
+| **Fixar a barra lateral** | Desligado, recolhe em uma faixa fina e abre instantaneamente ao passar o mouse. |
+| **Escala** | 80%, 90%, **100% (padrão)**, 110% ou 120%. |
+| **Brilho das bordas** | **Sem brilho**, **Suave** ou **Normal**. |
+| **Fonte do texto / títulos e números** | **Roboto** ou **JetBrains Mono** no texto; **Exo 2**, **Roboto** ou **JetBrains Mono** nos títulos e percentuais. |
 
 ## Avisos
 
 | Opção | O que faz |
 |---|---|
-| **Som ao pedir atenção** | Toca um som quando um agente precisa de você. |
-| **Avisar pendências** | Notifica perguntas e permissões aguardando você. Clique na notificação *Aguardando você* para ver a lista. |
-| **Falas reais dos agentes** | O balão do personagem mostra o título da tarefa e a última ação ("Executou o comando"). Montado só com nomes de eventos e ferramentas, nunca com o conteúdo dos prompts. |
-| **Avisar renovação de cota** | Notifica quando uma cota renova. |
+| **Som ao pedir atenção** | Toca um alerta discreto quando uma IA pede sua resposta ou permissão. |
+| **Avisar pendências** | Dispara notificação do Windows quando o Claude Code aguarda permissão ou pergunta. |
+| **Avisar renovação de cota** | Notifica quando uma janela esgotada volta a ficar disponível. |
 
 ## Dados
 
 | Opção | O que faz |
 |---|---|
-| **Atualização automática** | Manual, ou a cada 1, 5, 15 ou 30 min. |
-| **Atualizar agora** | Lê todas as ferramentas de novo. Atalho: `F5`. |
-| **Última atualização** | Horário da última leitura. |
-
-## Ferramentas
-
-Uma caixa por ferramenta. Desmarque as que você não usa para escondê-las.
-
-No fim da aba, **Adicionar provedor › Ver guia** abre a página [Adicionar provedor](add-provider.md).
+| **Atualização automática** | **15 segundos**, **30 segundos** ou **60 segundos**. |
+| **Atualizar agora** | Lê todas as ferramentas imediatamente (atalho `F5`). |
+| **Última atualização** | Horário da leitura mais recente e dados da build instalada. |
 
 ## Onde as preferências ficam
 
-Em `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (ou na pasta do ambiente, veja [Ambientes](develop.md#ambientes)). Atualizar ou reinstalar o QuotaDesk não mexe nesse arquivo. Nunca anexe ele em issues.
-
-> **Abrir o Claude Code ao iniciar** não existe mais. Para atualizar a cota exata do Claude, use o menu do card do Claude › **Abrir Claude Code no terminal**.
->
-> **Versão 0.5.0 (Tauri 2):** as configurações ficam em seis abas (Geral, Conexões, Monitores, Aparência, Avisos e Dados), incluindo **Simulador Turing**, customização de leitura à distância da tela de 3,5" e botão `+ Adicionar` provedor/conexão. Veja [Nova geração desktop](desktop.md#configuracoes).
+Preferências, conexões protegidas por DPAPI e estado da janela ficam em **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`** (`quotadesk.sqlite3` e `window-state.json`). Atualizar ou reinstalar o QuotaDesk preserva seus dados locais. Nunca anexe esses arquivos em issues ou PRs.

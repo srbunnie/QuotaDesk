@@ -13,14 +13,14 @@ QuotaDesk reads what each tool already stores or exposes on your machine. It doe
 | [OpenRouter](#openrouter) | **Connect OpenRouter** and sign in in your browser | 1 min |
 | [Figma](#figma) | Nothing | — |
 
-To hide a tool you don't use: **Settings › Tools**, then uncheck its name.
+To hide a tool you don't use: **Settings › Connections**, toggle its switch off (or **Hide tool** in the card `⋯` menu).
 
 Where to find the actions mentioned below:
 
 - **Tray menu:** right-click the QuotaDesk icon near the clock.
-- **Launcher:** the start window, with the *Open panel* and *Connect* buttons.
-- **Card menu:** the menu button in the corner of each card in the panel.
-- **Settings:** the settings button at the top of the panel.
+- **Connections / Onboarding:** **Settings › Connections › + Add** or **Manage** (plus the welcome dialog when configuring a new profile).
+- **Card menu:** the `⋯` button in the corner of each card in the panel.
+- **Settings:** the gear button at the top of the panel (6 tabs: General, Connections, Monitors, Appearance, Alerts and Data).
 
 ---
 
@@ -67,34 +67,36 @@ There is a fourth way to get the exact limit without depending on the terminal o
 > - The endpoint is not publicly documented and may change or rate-limit requests (a 429 response) without notice.
 > - On failure, the card would show the last reading marked as old, never an invented number.
 
-### 1. Find the statusLine script
+### 1. Find the `statusLine` script
 
-- **Installed from a Release:** `%LOCALAPPDATA%\Programs\QuotaDesk\claude-statusline.ps1`. It ships in the package starting with the version after 0.4.0. On 0.4.0, use the copy from the repository.
-- **From the repository:** `src\QuotaDesk\claude-statusline.ps1`.
+When you launch QuotaDesk **v0.5.0**, it creates and maintains the script automatically at:
 
-Note the folder, for example `C:\Users\<your-user>\AppData\Local\Programs\QuotaDesk`.
+- `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`
+
+Note the full path with your Windows username, for example `C:\Users\<your-user>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
+
+> If you upgraded from `.NET 10.0` (`0.4.0`), make sure `settings.json` does not still point to legacy folders (`Desktop\Git Projects\...` or `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edit Claude Code's `settings.json`
 
-1. Close Claude Code.
-2. Make a copy of `%USERPROFILE%\.claude\settings.json`. If it doesn't exist, create a file containing `{}`.
-3. Open `claude-settings-additions.template.json`, next to the script, and copy the `statusLine` and `hooks` keys into your `settings.json`. If you already have `hooks`, merge the events instead of replacing them.
-4. Replace `{{PASTA_DO_PROJETO}}` with the folder from step 1, with doubled backslashes:
+1. Close active Claude Code sessions.
+2. Back up `%USERPROFILE%\.claude\settings.json` (create `{}` if missing).
+3. Point `statusLine` to the script in `com.quotadesk.opensource.dev`, doubling backslashes `\\`:
 
 ```json
 "statusLine": {
   "type": "command",
-  "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<your-user>\\AppData\\Local\\Programs\\QuotaDesk\\claude-statusline.ps1\""
+  "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<your-user>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\""
 }
 ```
 
-Claude Code accepts a single `statusLine`. If you already use another one, pick one of the two.
+If you also want real-time pending alerts and animations, merge the `hooks` section from `claude-settings-additions.template.json` without overwriting your existing hooks. Claude Code accepts one `statusLine`.
 
 ### 3. Check it
 
-1. With QuotaDesk open, open Claude Code **in the terminal** and send any message.
-2. The Claude card now shows the limits without `~`, and the file `%LOCALAPPDATA%\AIUsageMonitor\claude-limits.json` appears.
-3. While Claude works, the character types. When it asks for permission, the card gets a badge and Windows shows a notification.
+1. With QuotaDesk running, open Claude Code **in the terminal** and send any message.
+2. The Claude card displays limits without `~` and writes `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+3. While Claude works, the character types; when it asks for permission, the bell icon lights up with the pending counter and Windows notifies you.
 
 ### Keep the limit up to date without opening the terminal
 
@@ -130,22 +132,20 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 
 **Shows:** your credit balance, how much you spend per day and when the balance runs out at that pace. It appears on the **Creative** card.
 
-1. Click **Connect Magnific**: in the tray menu, in the launcher or in the card menu (`Connect Magnific…`).
+1. Open **Settings › Connections › + Add** (or use the card `⋯` / tray menu).
 2. Your browser opens Magnific's official login. Sign in and authorize access.
-3. Go back to QuotaDesk. The balance appears in a few seconds.
+3. Return to QuotaDesk. The balance appears in a few seconds.
 
-**Where the data comes from:** Magnific's official MCP (`mcp.magnific.com`), using only the balance-reading tools. The login is stored in `magnific-mcp-token.dat`, protected with DPAPI: only your Windows user on this machine can open it.
+**Where the data comes from:** Magnific's official MCP (`mcp.magnific.com`), using only balance-reading tools. The OAuth token lives in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, encrypted with Windows DPAPI.
 
-**Switch accounts:** card menu › **Switch account…**. If the browser signs you straight back into the same account, sign out on the Magnific site first.
-
-**From the terminal:** `QuotaDesk.exe --connect-magnific` signs in without opening the panel.
+**Switch accounts:** card menu › **Switch account…** or **Settings › Connections › Manage**. If the browser signs straight back into the same account, sign out on the Magnific site first.
 
 **If it doesn't show up:**
 
 | Message | What to do |
 |---|---|
-| *Connect or re-authorize Magnific from the tray menu.* | The login expired or was revoked. Connect again. |
-| *Could not read the Magnific credits; next try in 15 minutes.* | Network or service failure. The card keeps the last reading, marked as old. |
+| *Connect or re-authorize Magnific…* | Login expired or revoked. Connect again. |
+| *Could not read the Magnific credits…* | Network or service failure. The card keeps the last reading marked as stale. |
 
 ---
 
@@ -153,19 +153,19 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 
 **Shows:** your balance in US$, spending per day and a forecast of when the balance runs out.
 
-1. Click **Connect OpenRouter**: in the tray menu, in the launcher or in the card menu.
+1. Open **Settings › Connections › + Add** (or use the card `⋯` / tray menu).
 2. Sign in to OpenRouter in your browser and authorize.
-3. Go back to QuotaDesk.
+3. Return to QuotaDesk.
 
-**Where the data comes from:** OpenRouter's official MCP (`mcp.openrouter.ai`). The login is stored in `openrouter-mcp-token.dat`, with DPAPI.
+**Where the data comes from:** OpenRouter's official MCP (`mcp.openrouter.ai/mcp`). The OAuth token lives in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, encrypted with Windows DPAPI.
 
-**Switch accounts:** card menu › **Switch account…**.
+**Switch accounts:** card menu › **Switch account…** or **Settings › Connections › Manage**.
 
-**If it doesn't show up:** *Connect or re-authorize OpenRouter from the tray menu.* asks you to sign in again. *Could not read the OpenRouter balance* retries after 1 hour and keeps the last reading.
+**If it doesn't show up:** *Connect or re-authorize OpenRouter…* asks you to sign in again. *Could not read the OpenRouter balance* retries automatically and keeps the last reading.
 
-**The login lasts 7 days.** OpenRouter does not renew it by itself: after a week, choose **Connect OpenRouter** again. The key it creates has a US$ 0 limit on purpose: it can only read the balance.
+**The login lasts 7 days.** OpenRouter does not renew it by itself: after a week, choose **Connect OpenRouter** again. The key created has a US$ 0 limit on purpose: it can only read the balance.
 
-**Organization accounts:** if the key is created in an organization workspace where you are not an admin, OpenRouter refuses the balance (*only management keys or keys created by organization admins can see the organization balance*). When connecting, pick your personal workspace, or ask an admin to authorize.
+**Organization accounts and personal keys:** if the key belongs to an organization workspace where you are not an admin, QuotaDesk automatically falls back to `get-current-key` on the official MCP to inspect your key's limit and spend. If neither returns accessible balance data, connect your personal (`Default`) workspace or ask an organization admin to authorize.
 
 ---
 
@@ -179,13 +179,12 @@ There's nothing to set up. QuotaDesk reads the public `status.figma.com` page on
 
 ## Extras
 
-- **Real weather in the window:** tray menu › **Real weather in the window (Open-Meteo)** and **Weather city**. Open-Meteo only gets latitude and longitude.
-- **Mini monitor:** tray menu › **Mini monitor (second screen)**, or **Settings › General › Second screen**. 3.5" USB-C screens that show up as a serial port are detected automatically. Close the screen maker's software first: only one program can use the port. If the screen lies on its side, turn on **USB screen on its side**. After the first frame only the parts that change are sent, and the **USB screen status** line shows the real rate.
-- **Language:** **Settings › General › Idioma / Language** (Automatic / Português / English), also in the tray menu. QuotaDesk restarts to apply it.
+- **Real weather in the window:** **Settings › Connections › Weather** — search your city or enter coordinates (`-23.55, -46.63`). Free data from **Open-Meteo** with **MET Norway** fallback (receives position rounded to ~1 km only).
+- **Mini monitor & Simulator:** **Settings › Monitors › Second screen (mini monitor)** or **Open preview (Turing 3.5" Simulator)**. Close the USB screen manufacturer's software first. Customize providers per page (1, 2 or 3), typography scale and character visibility for distance reading.
 
 ## Where your data lives and how to disconnect everything
 
-Everything is in `%LOCALAPPDATA%\AIUsageMonitor`: preferences (`settings.json`), logins (`*.dat`), credit history (`*-usage.json`) and the error log. To disconnect Magnific and OpenRouter, close QuotaDesk and delete the `*.dat` files. To also revoke access on the service side, remove the authorization on the Magnific or OpenRouter site.
+Everything lives in **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`** (`quotadesk.sqlite3` with DPAPI-encrypted tokens and `window-state.json`). To disconnect Magnific, OpenRouter or Anthropic API, use **Settings › Connections › Manage › Remove** (or close QuotaDesk and delete that folder). To revoke access remotely as well, remove authorization in each service's dashboard.
 
 Never attach these files to issues: see [SECURITY.md](../SECURITY.md#english).
 

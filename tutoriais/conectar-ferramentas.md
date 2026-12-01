@@ -13,14 +13,14 @@ O QuotaDesk lê o que cada ferramenta já guarda ou expõe na sua máquina. Ele 
 | [OpenRouter](#openrouter) | **Conectar OpenRouter** e fazer login no navegador | 1 min |
 | [Figma](#figma) | Nada | — |
 
-Para esconder uma ferramenta que você não usa: **Configurações › Ferramentas**, desmarque o nome.
+Para esconder uma ferramenta que você não usa: **Configurações › Conexões**, desmarque o interruptor dela (ou **Ocultar ferramenta** no menu `⋯`).
 
 Onde ficam as ações citadas abaixo:
 
 - **Menu da bandeja:** clique com o botão direito no ícone do QuotaDesk perto do relógio.
-- **Central:** a janela de início, com os botões *Abrir painel* e *Conectar*.
-- **Menu do card:** o botão de menu no canto de cada card do painel.
-- **Configurações:** o botão de configurações no topo do painel.
+- **Conexões / Boas-vindas:** **Configurações › Conexões › + Adicionar** ou **Gerenciar** (e a tela de boas-vindas ao configurar um perfil novo).
+- **Menu do card:** o botão `⋯` no canto de cada card do painel.
+- **Configurações:** o ícone de engrenagem no topo do painel (6 abas: Geral, Conexões, Monitores, Aparência, Avisos e Dados).
 
 ---
 
@@ -67,34 +67,36 @@ Há uma quarta forma de obter a cota exata sem depender do terminal nem do app: 
 > - O endpoint não é documentado publicamente e pode mudar ou limitar consultas (resposta 429) sem aviso.
 > - Em caso de falha, o card mostraria a última leitura marcada como antiga, nunca um número inventado.
 
-### 1. Ache o script do statusLine
+### 1. Localize o script do `statusLine`
 
-- **Instalado pela Release:** `%LOCALAPPDATA%\Programs\QuotaDesk\claude-statusline.ps1`. Ele vem no pacote a partir da versão seguinte à 0.4.0. Na 0.4.0, use a cópia do repositório.
-- **A partir do repositório:** `src\QuotaDesk\claude-statusline.ps1`.
+Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente em:
 
-Anote a pasta, por exemplo `C:\Users\<seu-usuario>\AppData\Local\Programs\QuotaDesk`.
+- `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`
+
+Anote o caminho completo com o seu usuário do Windows, por exemplo `C:\Users\<seu-usuario>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
+
+> Se você atualizou da versão anterior (`.NET 10.0`), confira se o seu `settings.json` não ficou apontando para pastas antigas (`Desktop\Git Projects\...` ou `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edite o `settings.json` do Claude Code
 
 1. Feche o Claude Code.
-2. Faça uma cópia de `%USERPROFILE%\.claude\settings.json`. Se ele não existir, crie um arquivo com `{}`.
-3. Abra `claude-settings-additions.template.json`, que fica ao lado do script, e copie as chaves `statusLine` e `hooks` para dentro do seu `settings.json`. Se você já tem `hooks`, junte os eventos em vez de substituir.
-4. Troque `{{PASTA_DO_PROJETO}}` pela pasta do passo 1, com as barras dobradas:
+2. Faça uma cópia de segurança de `%USERPROFILE%\.claude\settings.json` (se não existir, crie `{}`).
+3. Aponte a chave `statusLine` para o script em `com.quotadesk.opensource.dev`, com barras dobradas `\\`:
 
 ```json
 "statusLine": {
   "type": "command",
-  "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<seu-usuario>\\AppData\\Local\\Programs\\QuotaDesk\\claude-statusline.ps1\""
+  "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<seu-usuario>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\""
 }
 ```
 
-O Claude Code aceita um único `statusLine`. Se você já usa outro, escolha um dos dois.
+Se quiser também os avisos e animações em tempo real, mescle as chaves `hooks` de `claude-settings-additions.template.json` sem apagar os hooks que você já tiver. O Claude Code aceita um único `statusLine`.
 
 ### 3. Confira
 
 1. Com o QuotaDesk aberto, abra o Claude Code **no terminal** e mande qualquer mensagem.
-2. O card do Claude passa a mostrar as cotas sem `~`, e aparece o arquivo `%LOCALAPPDATA%\AIUsageMonitor\claude-limits.json`.
-3. Enquanto o Claude trabalha, o personagem digita. Quando ele pede permissão, o card ganha um selo e o Windows mostra uma notificação.
+2. O card do Claude passa a mostrar as cotas sem `~` e grava `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+3. Enquanto o Claude trabalha, o personagem digita; quando pede permissão, o ícone de sino no topo exibe o contador de pendências e o Windows mostra a notificação.
 
 ### Manter a cota atualizada sem abrir o terminal
 
@@ -124,7 +126,7 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
 
-**Antigravity 2.34 ou mais novo:** o servidor local passou a receber o token da sessão em sigilo, pela entrada padrão (`--read_host_bridge_token_from_stdin`), e não o mostra mais na linha de comando. O novo app desktop (Tauri) lê o token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json`, só para o processo aberto e a porta que ele escuta. Esse arquivo não é documentado pelo Google e pode mudar. Sem ele, o card mostra *Antigravity aberto · servidor local não encontrado*. A versão WinForms ainda não lê esse arquivo. A forma oficial de ver a cota continua sendo as **Configurações** do Antigravity ou `/usage` (ou `/quota`) no `agy`.
+**Antigravity 2.34 ou mais novo:** o servidor local passou a receber o token da sessão em sigilo, pela entrada padrão (`--read_host_bridge_token_from_stdin`), e não o mostra mais na linha de comando. Na versão **v0.5.0** (Tauri 2 + Rust), o app descobre o servidor pelos arquivos `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json` e `ls_<id>.json`, validando o PID ativo e a porta que ele escuta. Esse arquivo não é documentado pelo Google e pode mudar; sem ele, o card mostra *Antigravity aberto · servidor local não encontrado*. A forma oficial continua sendo as **Configurações** do Antigravity ou `/usage` (ou `/quota`) no `agy`.
 
 ---
 
@@ -132,22 +134,20 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **Mostra:** saldo de créditos, quanto você gasta por dia e quando o saldo acaba nesse ritmo. Aparece no card **Criativos**.
 
-1. Clique em **Conectar Magnific**: no menu da bandeja, na central ou no menu do card (`Conectar Magnific…`).
+1. Abra **Configurações › Conexões › + Adicionar** (ou o menu `⋯` do card / bandeja).
 2. O navegador abre o login oficial da Magnific. Entre e autorize o acesso.
 3. Volte ao QuotaDesk. O saldo aparece em alguns segundos.
 
-**De onde vem:** o MCP oficial da Magnific (`mcp.magnific.com`), só com ferramentas de leitura de saldo. O login fica em `magnific-mcp-token.dat`, protegido com DPAPI: só o seu usuário do Windows nesta máquina consegue abri-lo.
+**De onde vêm os dados:** o MCP oficial da Magnific (`mcp.magnific.com`), só com ferramentas de leitura de saldo. O token OAuth fica no banco local `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, protegido com Windows DPAPI.
 
-**Trocar de conta:** menu do card › **Trocar conta…**. Se o navegador entrar direto na mesma conta, saia dela no site da Magnific antes.
-
-**Pelo terminal:** `QuotaDesk.exe --connect-magnific` faz o login sem abrir o painel.
+**Trocar de conta:** menu do card › **Trocar conta…** ou **Configurações › Conexões › Gerenciar**. Se o navegador entrar direto na mesma conta, saia dela no site da Magnific antes.
 
 **Se não aparecer:**
 
 | Mensagem | O que fazer |
 |---|---|
-| *Conecte ou reautorize Magnific no menu da bandeja.* | O login expirou ou foi revogado. Conecte de novo. |
-| *Não foi possível consultar os créditos do Magnific; nova tentativa em 15 minutos.* | Falha de rede ou do serviço. O card mantém a última leitura marcada como antiga. |
+| *Conecte ou reautorize Magnific…* | O login expirou ou foi revogado. Conecte de novo. |
+| *Não foi possível consultar os créditos do Magnific…* | Falha de rede ou do serviço. O card mantém a última leitura marcada como desatualizada. |
 
 ---
 
@@ -155,19 +155,19 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **Mostra:** saldo em US$, gasto por dia e previsão de quando o saldo acaba.
 
-1. Clique em **Conectar OpenRouter**: no menu da bandeja, na central ou no menu do card.
+1. Abra **Configurações › Conexões › + Adicionar** (ou o menu `⋯` do card / bandeja).
 2. Entre na OpenRouter no navegador e autorize.
 3. Volte ao QuotaDesk.
 
-**De onde vem:** o MCP oficial da OpenRouter (`mcp.openrouter.ai`). O login fica em `openrouter-mcp-token.dat`, com DPAPI.
+**De onde vêm os dados:** o MCP oficial da OpenRouter (`mcp.openrouter.ai/mcp`). O token OAuth fica no banco local `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, protegido com Windows DPAPI.
 
-**Trocar de conta:** menu do card › **Trocar conta…**.
+**Trocar de conta:** menu do card › **Trocar conta…** ou **Configurações › Conexões › Gerenciar**.
 
-**Se não aparecer:** *Conecte ou reautorize OpenRouter no menu da bandeja.* pede um novo login. *Não foi possível consultar o saldo do OpenRouter* tenta de novo após 1 hora, mantendo a última leitura.
+**Se não aparecer:** *Conecte ou reautorize OpenRouter…* pede um novo login. *Não foi possível consultar o saldo do OpenRouter* tenta de novo e mantém a última leitura.
 
 **O login vale 7 dias.** A OpenRouter não renova esse login sozinha: depois de uma semana, escolha **Conectar OpenRouter** de novo. A chave criada tem limite de US$ 0, de propósito: ela só serve para ler o saldo.
 
-**Conta de organização:** se a chave for criada num workspace de organização em que você não é admin, a OpenRouter recusa o saldo (*só chaves de gerenciamento ou de admins da organização veem o saldo da organização*). Ao conectar, escolha o seu workspace pessoal, ou peça a um admin para autorizar.
+**Conta de organização e chaves pessoais:** se a chave for criada num workspace de organização em que você não é admin, o QuotaDesk usa automaticamente o fallback `get-current-key` no MCP oficial para ler o limite e o gasto da sua chave atual. Se mesmo assim não houver saldo acessível, conecte sua chave pessoal (`Default`) ou peça autorização a um admin.
 
 ---
 
@@ -181,38 +181,36 @@ Não há nada a configurar. O QuotaDesk lê a página pública `status.figma.com
 
 ## Cadastro de providers
 
-1. Abra **Provedores** na Central de controle ou em **Configurações › Ferramentas › Conexões de provedores**.
-2. Escolha um provedor e o tipo de conexão. Informe um nome para identificar a conta; campos secretos aparecem mascarados e são salvos em um arquivo DPAPI por conexão.
-3. Ative ou desative cada linha separadamente. Use **Verificar conexão** apenas quando quiser testar a fonte. **Editar** permite trocar conta/configuração; **Remover** pede confirmação e apaga a credencial local daquela conexão.
-4. O painel consolidado de custo, tokens e limites serÃ¡ implementado em uma prÃ³xima etapa.
+1. Abra **Configurações › Conexões › + Adicionar** ou **Gerenciar**.
+2. Escolha um provedor e o tipo de conexão. Informe um nome para identificar a conta; campos secretos aparecem mascarados e são salvos no banco local com criptografia **Windows DPAPI**.
+3. Ative ou desative cada linha separadamente. Use **Verificar** apenas quando quiser testar a fonte. **Editar** permite trocar conta/configuração; **Remover** pede confirmação e apaga a credencial local daquela conexão.
+4. O painel consolidado de custo, tokens e limites será implementado em uma próxima etapa.
 
 O mesmo provedor pode ter conexões independentes. Claude pode ter **Claude subscription** para os limites locais do plano e **Anthropic API** para tokens/custo da organização ao mesmo tempo. Elas têm contas, estados e dados separados.
 
 | Conexão | O que a fonte informa | O que ela não informa |
 |---|---|---|
 | Claude subscription | Janelas de limite lidas dos arquivos locais do Claude Code/Desktop | Histórico de tokens, custo ou preço da assinatura |
-| Anthropic API | Tokens e custo reportado pela organização em USD | Limites do plano Claude Pro/Max; não separa automaticamente Claude Code da organização inteira |
-| Codex subscription | Limites de conta lidos pelo app-server local do Codex | Histórico de tokens e custo |
+| Anthropic API | Tokens e custo reportado pela organização em USD (30 dias) | Limites do plano Claude Pro/Max; não separa automaticamente Claude Code da organização inteira |
+| Codex subscription | Limites de conta e resets extras lidos pelo app-server local do Codex | Histórico de tokens e custo |
 | Google Antigravity | Limites de uso por grupo disponíveis no leitor local | Histórico de tokens e custo |
-| OpenRouter / Magnific | Saldo de créditos e ritmo local estimado a partir de leituras de saldo | Tokens usados e custo real por modelo |
+| OpenRouter / Magnific | Saldo de créditos (`get-credits` / `get-current-key` na OpenRouter) e ritmo estimado | Tokens usados e custo real por modelo |
 | Figma | Estado global público do serviço na página de status | Uso, cobrança ou limites da sua conta |
 
 O QuotaDesk não consulta tabelas de preço para estimar custo de tokens. Linhas de taxa de assinatura, estimativa e equivalência de API ficam vazias quando não há um valor de origem; um painel não interpreta isso como custo zero.
 
 **Anthropic API:** a chave deve ser uma credencial Admin API ou Analytics com o escopo requerido pela organização. A atualização envia chave, intervalo de datas e parâmetros de agregação diretamente a `api.anthropic.com`; não envia prompts e não chama modelos. A Analytics API é beta, tem atraso típico de horas (podendo chegar a 24 h), e restringe consultas a 31 dias por chamada e aos últimos 365 dias. Uso/custo da organização pode incluir outros apps e usuários da organização, não apenas Claude Code. Se você não tiver uma chave organizacional, deixe essa conexão sem configurar.
 
-O painel futuro separarÃ¡ valores reportados, estimativas, taxas de assinatura, crÃ©ditos e tokens conforme os dados de cada fonte. O cadastro atual mantÃ©m essas conexÃµes separadas sem afirmar que uma leitura de saldo representa tokens ou custo real.
-
-A base SQLite `usage.db` jÃ¡ estÃ¡ preparada para o futuro histÃ³rico agregado, mas esta etapa ainda nÃ£o coleta nem exibe dados de uso. ConexÃµes e credenciais permanecem locais; desativar uma conexÃ£o interrompe verificaÃ§Ãµes futuras, enquanto remover apaga sua credencial DPAPI.
+Um painel futuro separará valores reportados, estimativas, taxas de assinatura, créditos e tokens conforme os dados de cada fonte. O cadastro atual mantém essas conexões separadas sem afirmar que uma leitura de saldo representa tokens ou custo real.
 
 ## Extras
 
-- **Clima real na janela:** menu da bandeja › **Clima real na janela (Open-Meteo)** e **Cidade do clima**. O Open-Meteo recebe só latitude e longitude.
-- **Mini monitor:** menu da bandeja › **Mini monitor (tela secundária)**, ou **Configurações › Geral › Segunda tela**. Telas USB-C de 3,5" que aparecem como porta serial são detectadas sozinhas. Feche antes o programa do fabricante da tela: só um programa por vez usa a porta. Se a tela fica apoiada na horizontal, ligue **Tela USB deitada**. Depois do primeiro quadro, só as partes que mudam são enviadas, e a linha **Estado da tela USB** mostra o ritmo real.
+- **Clima real na janela:** **Configurações › Conexões › Clima** — busque sua cidade ou digite coordenadas (`-23.55, -46.63`). Dados gratuitos do **Open-Meteo** com reserva **MET Norway** (recebem apenas posição arredondada para ~1 km).
+- **Mini monitor e Simulador:** **Configurações › Monitores › Segunda tela (mini monitor)** ou **Abrir prévia (Simulador Turing 3,5")**. Feche antes o software do fabricante da tela USB. Personalize providers por tela (1, 2 ou 3), tamanho da fonte e oculte personagens se desejar leitura à distância.
 
 ## Onde ficam os dados e como desconectar tudo
 
-Tudo fica em `%LOCALAPPDATA%\AIUsageMonitor`: preferências (`settings.json`), logins (`*.dat`), histórico de créditos (`*-usage.json`) e o log de erros. Para desconectar Magnific e OpenRouter, feche o QuotaDesk e apague os arquivos `*.dat`. Para revogar o acesso também do lado do serviço, remova a autorização no site da Magnific ou da OpenRouter.
+Tudo fica em **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`** (`quotadesk.sqlite3` com tokens protegidos por Windows DPAPI e `window-state.json`). Para desconectar Magnific, OpenRouter ou Anthropic API, use **Configurações › Conexões › Gerenciar › Remover** (ou apague a pasta acima após fechar o app). Para revogar também do lado do serviço, remova a autorização no site de cada ferramenta.
 
 Nunca anexe esses arquivos em issues: veja o [SECURITY.md](../SECURITY.md).
 

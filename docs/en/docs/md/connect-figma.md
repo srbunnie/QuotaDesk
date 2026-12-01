@@ -1,13 +1,13 @@
 # Connect Figma
 
-There's nothing to set up: the card shows whether the Figma Agent service is up.
+There's nothing to set up: the card shows whether the **Figma Agent** service is operational.
 
-**Shows:** whether the **Figma Agent** service is operational, degraded or down.
+**Shows:** whether **Figma Agent** is operational, degraded or experiencing an outage.
 
 ## How it works
 
-QuotaDesk reads the public `status.figma.com` page once an hour. This is the global service status: it doesn't check your account's credits or tasks, and it doesn't ask you to sign in.
+QuotaDesk reads the public `status.figma.com` page once an hour. This reflects global service status only: it never reads your account's credits or tasks and requires no login.
 
 ## If you don't use Figma
 
-Hide the card in **Settings › Tools** by unchecking its name.
+Disable or reorder the card under **Settings › Connections**, or select **Hide tool** in the card menu `⋯`.

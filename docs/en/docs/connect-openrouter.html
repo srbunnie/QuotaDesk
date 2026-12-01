@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect OpenRouter · QuotaDesk Docs</title>
-<meta name="description" content="Sign in once in your browser and the card shows your balance, your daily spending and when it runs out.">
+<meta name="description" content="Sign in once in your browser and the card shows your balance, daily spending and forecast.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/en/docs/connect-openrouter.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/connect-openrouter.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/connect-openrouter.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/connect-openrouter.html">
 <link rel="alternate" type="text/markdown" href="md/connect-openrouter.md">
 <meta property="og:title" content="Connect OpenRouter · QuotaDesk Docs">
-<meta property="og:description" content="Sign in once in your browser and the card shows your balance, your daily spending and when it runs out.">
+<meta property="og:description" content="Sign in once in your browser and the card shows your balance, daily spending and forecast.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/en/docs/connect-openrouter.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Connect</li><li><span aria-current="page">Connect OpenRouter</span></li></ol></nav>
       <h1>Connect OpenRouter</h1>
-      <p class="lead">Sign in once in your browser and the card shows your balance, your daily spending and when it runs out.</p>
+      <p class="lead">Sign in once in your browser and the card shows your balance, daily spending and forecast.</p>
       <div class="page-actions" role="group" aria-label="Page actions">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Ask about this page</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -68,27 +68,27 @@
   <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
 </div>
       <div class="prose">
-<p><strong>Shows:</strong> your balance in US$, spending per day and a forecast of when the balance runs out.</p>
+<p><strong>Shows:</strong> your US$ balance (or key limit/usage), daily spend and exhaustion forecast.</p>
 <h2 id="step-by-step">Step by step<a class="anchor" href="#step-by-step" aria-hidden="true" tabindex="-1">#</a></h2>
-<ol><li>Click <strong>Connect OpenRouter</strong>: in the tray menu, in the launcher or in the card menu.</li><li>Sign in to OpenRouter in your browser and authorize.</li><li>Go back to QuotaDesk.</li></ol>
+<ol><li>Open <strong>Settings › Connections › + Add</strong> (or click <strong>Connect…</strong> from the card menu <code>⋯</code> or tray menu).</li><li>Sign in to OpenRouter in your browser and authorize.</li><li>Return to QuotaDesk.</li></ol>
 <h2 id="where-the-data-comes-from">Where the data comes from<a class="anchor" href="#where-the-data-comes-from" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>OpenRouter&#x27;s official MCP (<code>mcp.openrouter.ai</code>). The login is stored in <code>openrouter-mcp-token.dat</code>, protected with DPAPI: only your Windows user on this machine can open it.</p>
+<p>OpenRouter&#x27;s official MCP (<code>mcp.openrouter.ai/mcp</code>). The OAuth token is stored in <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev&#92;quotadesk.sqlite3</code>, protected with <strong>Windows DPAPI</strong> so only your Windows user on this machine can read it.</p>
 <h2 id="switch-accounts">Switch accounts<a class="anchor" href="#switch-accounts" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Card menu › <strong>Switch account…</strong>. It forgets the current login and opens the login page in your browser.</p>
-<h2 id="if-it-doesnt-show-up">If it doesn&#x27;t show up<a class="anchor" href="#if-it-doesnt-show-up" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead><tbody><tr><td><em>Connect or re-authorize OpenRouter from the tray menu.</em></td><td>The login expired or was revoked. Connect again.</td></tr><tr><td><em>Could not read the OpenRouter balance</em></td><td>Network or service failure. QuotaDesk retries after 1 hour and keeps the last reading.</td></tr></tbody></table></div>
+<p>Card menu (<code>⋯</code>) › <strong>Switch account…</strong> or <strong>Settings › Connections › Manage</strong>. It clears the current session and opens browser OAuth.</p>
+<h2 id="troubleshooting">Troubleshooting<a class="anchor" href="#troubleshooting" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead><tbody><tr><td><em>Connect or re-authorize OpenRouter…</em></td><td>Login expired or revoked. Connect again.</td></tr><tr><td><em>Could not read the OpenRouter balance</em></td><td>Network or service error. QuotaDesk retries automatically and keeps the last reading.</td></tr></tbody></table></div>
 <h2 id="the-login-lasts-7-days">The login lasts 7 days<a class="anchor" href="#the-login-lasts-7-days" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>OpenRouter does not renew this login by itself: after a week the card asks you to connect again (<em>Authorization expired</em>). Choose <strong>Connect OpenRouter</strong> once more. The key it creates has a US$ 0 limit on purpose: it can only read the balance, never spend.</p>
+<p>OpenRouter does not renew OAuth grants automatically: after one week, the card prompts you to reconnect (<em>Authorization expired</em>). Choose <strong>Connect OpenRouter</strong> again. The token created has a US$ 0 spend limit on purpose: it can only inspect balance, never spend.</p>
 <h2 id="organization-accounts-and-personal-keys">Organization accounts and personal keys<a class="anchor" href="#organization-accounts-and-personal-keys" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>If the key is created in an organization workspace where you are not an admin, OpenRouter may deny the organization-wide <code>get-credits</code> tool. In that case, QuotaDesk automatically falls back to <code>get-current-key</code> on the official MCP to read your key&#x27;s limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (<code>Default</code>) workspace or ask an organization admin to authorize.</p>
+<p>If a key belongs to an organization workspace where you are not an admin, OpenRouter may deny the organization-wide <code>get-credits</code> tool. In that case, QuotaDesk automatically falls back to <code>get-current-key</code> on the official MCP to read your key&#x27;s limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (<code>Default</code>) workspace or request organization admin access.</p>
 <h2 id="disconnect">Disconnect<a class="anchor" href="#disconnect" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Close QuotaDesk and delete <code>openrouter-mcp-token.dat</code> in <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>. To also revoke access on the service side, remove the authorization on the OpenRouter site.</p>
+<p>Open <strong>Settings › Connections › Manage</strong> and click <strong>Remove</strong> on the OpenRouter connection. To revoke access remotely as well, remove the authorization in your OpenRouter settings.</p>
       </div>
       <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="connect-magnific.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Connect Magnific</span></a><a class="pager-next" href="connect-figma.html" rel="next"><span class="pager-label">Next <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Connect Figma</span></a></nav>
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#step-by-step">Step by step</a></li><li class="toc-l2"><a href="#where-the-data-comes-from">Where the data comes from</a></li><li class="toc-l2"><a href="#switch-accounts">Switch accounts</a></li><li class="toc-l2"><a href="#if-it-doesnt-show-up">If it doesn&#x27;t show up</a></li><li class="toc-l2"><a href="#the-login-lasts-7-days">The login lasts 7 days</a></li><li class="toc-l2"><a href="#organization-accounts-and-personal-keys">Organization accounts and personal keys</a></li><li class="toc-l2"><a href="#disconnect">Disconnect</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#step-by-step">Step by step</a></li><li class="toc-l2"><a href="#where-the-data-comes-from">Where the data comes from</a></li><li class="toc-l2"><a href="#switch-accounts">Switch accounts</a></li><li class="toc-l2"><a href="#troubleshooting">Troubleshooting</a></li><li class="toc-l2"><a href="#the-login-lasts-7-days">The login lasts 7 days</a></li><li class="toc-l2"><a href="#organization-accounts-and-personal-keys">Organization accounts and personal keys</a></li><li class="toc-l2"><a href="#disconnect">Disconnect</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

@@ -77,18 +77,22 @@ O executável não é assinado digitalmente. Na primeira execução o Windows po
 
 **Visual Retrô ou Escritório moderno.** Alterne em **Configurações › Aparência** entre o **Escritório** moderno, o visual **Retrô** clássico de três mesas ou **Só os cartões**, além de personalizar fonte, brilho e escala (80% a 120%).
 
+![Visual Retrô clássico de três mesas com os cards numéricos originais](docs/assets/screens/panel-retro.png)
+
 **Acompanhar créditos pré-pagos e API.** Para Magnific e OpenRouter (inclusive chaves pessoais não-admin via `get-current-key`), o card mostra o saldo, o limite configurado e o consumo; no Claude, é possível adicionar também uma conexão **Anthropic API** independente para acompanhar o gasto de 30 dias.
 
 **Ver de relance, sem abrir nada.** A barra lateral minimalista (estilo notch, com resposta instantânea on/off) fica colada em qualquer borda de qualquer monitor. Ao passar o mouse, abre os anéis duplos por ferramenta e um balão com limites, ritmo, resets e previsão; clique com o botão direito para fixar, trocar de estilo ou desligar. O ícone da bandeja também exibe um medidor por ferramenta.
 
-<p align="center"><img src="docs/assets/screens/notch.png" alt="Balão da barra na borda da tela com as cotas do Claude Code e a previsão de quando acabam" width="382"></p>
+<p align="center"><img src="docs/assets/screens/notch.png" alt="Balão da barra na borda da tela com as cotas do Claude Code e a previsão de quando acabam" width="400"></p>
 
 **Um painel dedicado numa telinha (com simulador no PC).** Uma tela USB-C de 3,5" (Turing Smart Screen e clones, via CH340) vira um mini painel permanente com paginação automática. É possível ocultar personagens, esconder o cabeçalho, escolher 1, 2 ou 3 providers por tela, escalar o texto para leitura à distância e abrir o **Simulador Turing 3,5"** diretamente no computador antes de enviar para o hardware.
 
 <p align="center">
-<img src="docs/assets/screens/mini-landscape.png" alt="Mini monitor 480x320 com três ferramentas" width="480">
-<img src="docs/assets/screens/mini-portrait.png" alt="Mini monitor 320x480 em retrato" width="213">
+<img src="docs/assets/screens/mini-landscape.png" alt="Mini monitor 480x320 com três ferramentas" width="460">
+<img src="docs/assets/screens/mini-portrait.png" alt="Mini monitor 320x480 em retrato" width="205">
 </p>
+
+<p align="center"><img src="docs/assets/screens/turing-sim.png" alt="Simulador Turing 3,5 polegadas no desktop exibindo a prévia 480x320" width="480"></p>
 
 **Deixar o escritório bonito o dia todo.** As janelas mostram o céu real de qualquer lugar do planeta (opcional, via Open-Meteo com fallback MET Norway CC BY 4.0): amanhecer, sol, nuvens, chuva, tempestade com relâmpagos, neve e lua na fase certa.
 
@@ -103,13 +107,13 @@ O executável não é assinado digitalmente. Na primeira execução o Windows po
 O passo a passo de cada uma, com o que fazer quando algo não aparece, está em **[tutoriais/conectar-ferramentas.md](tutoriais/conectar-ferramentas.md)**. Em resumo:
 
 - **Codex:** basta ter o Codex CLI ou o app desktop instalado e logado. O executável é procurado em `AI_MONITOR_CODEX_EXE`, no `PATH` e na pasta do app.
-- **Claude Code:** a cota exata vem do statusLine, que só roda no Claude Code de terminal. Mescle `claude-settings-additions.template.json` no seu `%USERPROFILE%\.claude\settings.json` (faça backup e troque `{{PASTA_DO_PROJETO}}` pela pasta onde está o `claude-statusline.ps1`: a do app instalado ou `src/QuotaDesk`). Isso liga o statusLine e os hooks do estado em tempo real. Para atualizar a cota quando você só usa o app Claude, abra o menu do card do Claude › **Abrir Claude Code no terminal**.
-- **Antigravity:** abra o Antigravity; a cota aparece sozinha enquanto ele está aberto.
-- **Magnific e OpenRouter:** **Conectar** no menu da bandeja ou na central, e faça o login no navegador. **Trocar conta…** no card esquece o login atual.
-- **Clima (opcional):** menu da bandeja › Cidade do clima.
-- **Idioma:** **Configurações › Geral › Idioma / Language** (Automático / Português / English), também no menu da bandeja; o app reinicia para aplicar.
+- **Claude Code:** a cota exata vem do `statusLine`, que roda no Claude Code de terminal. Aponte o `statusLine` em `%USERPROFILE%\.claude\settings.json` para `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` (script mantido automaticamente pelo app) e opcionalmente mescle os `hooks` para estado em tempo real. Veja [Conectar o Claude Code](https://srbunnie.github.io/QuotaDesk/docs/connect-claude.html).
+- **Antigravity:** abra o Antigravity; a cota aparece sozinha enquanto ele está aberto (inclui descoberta `daemon/hub_*.json` e `ls_*.json` no 2.34+).
+- **Magnific e OpenRouter:** use **Configurações › Conexões › + Adicionar** (ou o menu do card) e faça o login no navegador. **Trocar conta…** no card esquece o login atual.
+- **Clima (opcional):** **Configurações › Conexões › Clima** (busque sua cidade ou digite coordenadas).
+- **Configurações (6 abas):** Geral, Conexões, Monitores, Aparência, Avisos e Dados.
 
-<p align="center"><img src="docs/assets/screens/settings.png" alt="Janela de configurações" width="440"></p>
+<p align="center"><img src="docs/assets/screens/settings.png" alt="Janela de configurações v0.5.0 com as seis abas" width="470"></p>
 
 ## Privacidade e segurança
 
@@ -128,7 +132,7 @@ Falhas de segurança: veja o [SECURITY.md](SECURITY.md).
 
 Para agentes de código, o roteiro completo, com as regras do projeto e o esqueleto do adaptador, está no **[AGENTS.md](AGENTS.md#tutorial-adicionar-uma-ferramenta)**. Codex, Cursor e outros leem esse arquivo sozinhos; o Claude Code o recebe pelo `CLAUDE.md`.
 
-A skill [`skills/add-provider`](skills/add-provider/SKILL.md) ensina um agente (Claude Code, Codex…) a colocar uma ferramenta nova de ponta a ponta: o adaptador em C#, a sala no escritório e o personagem com 12 poses. Ela traz os prompts de geração, as regras de chroma-key e os scripts que recortam, alinham e validam a arte:
+A skill [`skills/add-provider`](skills/add-provider/SKILL.md) ensina um agente (Claude Code, Codex…) a colocar uma ferramenta nova de ponta a ponta: o leitor, a sala no escritório e o personagem com 12 poses. Ela traz os prompts de geração, as regras de chroma-key e os scripts que recortam, alinham e validam a arte:
 
 ```bash
 python skills/add-provider/scripts/add_room.py --id cursor --room cursor-room.png --seat 182

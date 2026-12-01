@@ -9,10 +9,9 @@ Não abra uma issue pública. Use **Security › Report a vulnerability** neste 
 O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 
 - o receptor local de hooks em `127.0.0.1:32871`;
-- o retorno do login OAuth (porta local temporária) e os tokens da Magnific e da OpenRouter, guardados com DPAPI em `%LOCALAPPDATA%\AIUsageMonitor`;
-- a chave Admin/Analytics da Anthropic, digitada para a conexão API e protegida por DPAPI em `usage-credential-<id>.dat`; consultas explícitas seguem diretamente para `api.anthropic.com`;
-- o histórico agregado em `usage.db`, que contém datas, IDs de conexão/provedor/modelo, métricas de tokens, custos e proveniência, além de limites normalizados. Ele não recebe prompts, respostas ou payloads brutos;
-- a leitura do servidor local do Antigravity.
+- o retorno do login OAuth (porta local temporária) e tokens da Magnific, OpenRouter e chave Admin/Analytics da Anthropic protegidos com **Windows DPAPI** no banco local em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (ou `%LOCALAPPDATA%\AIUsageMonitor` em versões legadas `.NET 10.0`);
+- o histórico agregado local em `quotadesk.sqlite3` (datas, IDs de conexão/provedor/modelo, métricas e limites normalizados — nunca recebe prompts, respostas ou payloads brutos);
+- a leitura do servidor local do Antigravity (via processo ou arquivos de descoberta `daemon/*.json`, token mantido somente em memória).
 
 ## Nunca publique credenciais
 
@@ -61,8 +60,8 @@ Don't open a public issue. Use **Security › Report a vulnerability** in this r
 QuotaDesk runs only on the user's machine. The most sensitive parts are:
 
 - the local hook receiver on `127.0.0.1:32871`;
-- the OAuth login callback (temporary local port) and the Magnific and OpenRouter tokens, stored with DPAPI in `%LOCALAPPDATA%\AIUsageMonitor`;
-- reading Antigravity's local server.
+- the OAuth login callback (temporary local port) and Magnific, OpenRouter and Anthropic API credentials, encrypted with **Windows DPAPI** in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (or legacy `%LOCALAPPDATA%\AIUsageMonitor` on older `.NET 10.0` builds);
+- reading Antigravity's local server (discovery files in memory only, never saved to disk or logs).
 
 ### Never publish credentials
 

@@ -1,6 +1,6 @@
 # Conectar o Figma
 
-Não há nada a configurar: o card mostra se o serviço Figma Agent está no ar.
+Não há nada a configurar: o card mostra se o serviço **Figma Agent** está no ar.
 
 **Mostra:** se o serviço **Figma Agent** está operacional, degradado ou fora do ar.
 
@@ -10,4 +10,4 @@ O QuotaDesk lê a página pública `status.figma.com` uma vez por hora. É o sta
 
 ## Se você não usa o Figma
 
-Esconda o card em **Configurações › Ferramentas**, desmarcando o nome.
+Desative ou reordene o card em **Configurações › Conexões**, ou use **Ocultar ferramenta** no menu `⋯` do card.
