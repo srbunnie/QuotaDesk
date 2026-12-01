@@ -48,6 +48,16 @@ test("keeps room pages bounded and selects cards and rooms from the same page", 
   assert.equal(buildMonitorModel(providers, { page: -4 }, 2).page, 1);
 });
 
+test("slides one room at a time when sliding viewport is enabled with 4 providers", () => {
+  const step1 = buildMonitorModel(providers, { page: 1, sliding: true }, 3);
+  assert.equal(step1.pageCount, 2);
+  assert.deepEqual(step1.selected.map((item) => item.id), ["codex", "claude", "category:creativos"]);
+
+  const step2 = buildMonitorModel(providers, { page: 2, sliding: true }, 3);
+  assert.equal(step2.page, 2);
+  assert.deepEqual(step2.selected.map((item) => item.id), ["claude", "category:creativos", "figma"]);
+});
+
 test("builds two real subscription rows with remaining and reset values", () => {
   const rows = buildQuotaRows({ windows: [
     { label: "5 horas", used_percent: 25.4, resets_at: 1_900_000_000 },

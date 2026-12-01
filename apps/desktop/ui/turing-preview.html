@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>QuotaDesk · Simulador Turing</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #050a10; color: #eaf0fa; font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+    .toolbar { height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; background: #0a101b; border-bottom: 1px solid #1f2c42; }
+    .sim-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; font-weight: 600; color: #c7d2e4; white-space: nowrap; }
+    .sim-dot { width: 7px; height: 7px; border-radius: 50%; background: #24e5c9; flex-shrink: 0; }
+    .sim-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .sim-btn, .sim-select { height: 24px; padding: 0 7px; border: 1px solid #2b3850; border-radius: 6px; background: #101725; color: #dce5f5; font: 600 11px/1 "Segoe UI", sans-serif; cursor: pointer; }
+    .sim-btn:hover, .sim-select:hover { border-color: #24e5c9; color: #fff; }
+    .sim-btn:disabled { opacity: 0.4; cursor: default; }
+    .sim-screen-wrap { display: grid; place-items: center; background: #03060a; }
+    #sim-frame { display: block; image-rendering: auto; background: #050a10; }
+    body.zoom-2x #sim-frame { image-rendering: pixelated; }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="sim-meta">
+      <span class="sim-dot" aria-hidden="true"></span>
+      <span id="sim-info">Aguardando quadro…</span>
+    </div>
+    <div class="sim-actions">
+      <button type="button" class="sim-btn" id="sim-prev" title="Página anterior" aria-label="Página anterior">&lt;</button>
+      <button type="button" class="sim-btn" id="sim-next" title="Próxima página" aria-label="Próxima página">&gt;</button>
+      <select id="sim-zoom" class="sim-select" aria-label="Zoom do simulador">
+        <option value="1">1×</option>
+        <option value="1.5">1,5×</option>
+        <option value="2">2×</option>
+      </select>
+    </div>
+  </header>
+  <main class="sim-screen-wrap">
+    <img id="sim-frame" width="480" height="320" alt="Simulação da tela Turing 3,5 polegadas">
+  </main>
+  <script type="module" src="turing-preview.js"></script>
+</body>
+</html>

@@ -54,6 +54,18 @@ internal static class AntigravityChecks
         ModelChoice.Selected = null;
         using var none = JsonDocument.Parse("{\"response\":{}}");
         Check(AntigravityAgent.ParseQuotaSummary(none.RootElement).Count == 0, "versão sem grupos cai na leitura por modelo");
+
+        var hubBytes = System.Text.Encoding.UTF8.GetBytes("{\"pid\":42,\"httpPort\":53972,\"csrfToken\":\"abc\"}");
+        Check(AntigravityAgent.IsDiscoveryFilename("hub_53972.json") && AntigravityAgent.IsDiscoveryFilename("ls_deadbeef.json") && !AntigravityAgent.IsDiscoveryFilename("ls_deadbeef.log"),
+            "arquivos hub_*.json e ls_*.json são reconhecidos para descoberta");
+        Check(AntigravityAgent.ParseHubFile(hubBytes, 42, [53972, 53974]) == ("abc", 53972),
+            "arquivo de descoberta casa PID vivo e porta em listen");
+        Check(AntigravityAgent.ParseHubFile(hubBytes, 99, [53972]) is null,
+            "arquivo antigo de outro PID é ignorado");
+        Check(AntigravityAgent.ParseHubFile(hubBytes, 42, [9999]) is null,
+            "porta diferente da lista em listen é ignorada");
+        Check(AntigravityAgent.ParseHubFile(hubBytes, 42, []) == ("abc", 53972),
+            "sem lista de portas, PID exato continua válido");
         return string.Join(Environment.NewLine, checks);
     }
 }

@@ -651,6 +651,215 @@ pub async fn verify_provider_connection(
     })
 }
 
+const ANTHROPIC_COST_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+#[derive(Default)]
+pub struct AnthropicCostCache {
+    entries:
+        Mutex<std::collections::HashMap<String, (std::time::Instant, crate::codex::QuotaSnapshot)>>,
+}
+
+impl AnthropicCostCache {
+    pub async fn read_enabled(
+        &self,
+        db: &LocalDatabase,
+        force: bool,
+    ) -> Option<crate::codex::QuotaSnapshot> {
+        let connections = db
+            .list()
+            .ok()?
+            .into_iter()
+            .filter(|item| item.enabled && item.provider_id == "claude" && item.option_id == "api")
+            .collect::<Vec<_>>();
+        if connections.is_empty() {
+            return None;
+        }
+        let mut combined = crate::codex::QuotaSnapshot::default();
+        for connection in connections {
+            let cached = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&connection.id)
+                .cloned();
+            let snapshot = if let Some((at, snap)) = cached.as_ref() {
+                if !force && at.elapsed() < ANTHROPIC_COST_CACHE_TTL {
+                    snap.clone()
+                } else {
+                    match fetch_anthropic_cost(db, &connection).await {
+                        Ok(fresh) => {
+                            self.entries
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .insert(
+                                    connection.id.clone(),
+                                    (std::time::Instant::now(), fresh.clone()),
+                                );
+                            fresh
+                        }
+                        Err(err) => {
+                            let mut stale_snap = snap.clone();
+                            stale_snap.stale = !stale_snap.windows.is_empty();
+                            stale_snap.error = Some(err);
+                            stale_snap
+                        }
+                    }
+                }
+            } else {
+                match fetch_anthropic_cost(db, &connection).await {
+                    Ok(fresh) => {
+                        self.entries
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(
+                                connection.id.clone(),
+                                (std::time::Instant::now(), fresh.clone()),
+                            );
+                        fresh
+                    }
+                    Err(err) => crate::codex::QuotaSnapshot {
+                        error: Some(err),
+                        last_attempt_at: Some(unix_now()),
+                        ..crate::codex::QuotaSnapshot::default()
+                    },
+                }
+            };
+            combined.windows.extend(snapshot.windows);
+            combined.checked_at = combined.checked_at.max(snapshot.checked_at);
+            combined.last_attempt_at = combined.last_attempt_at.max(snapshot.last_attempt_at);
+            combined.source_updated_at = combined.source_updated_at.max(snapshot.source_updated_at);
+            combined.stale |= snapshot.stale;
+            if combined.error.is_none() {
+                combined.error = snapshot.error;
+            }
+        }
+        Some(combined)
+    }
+}
+
+async fn fetch_anthropic_cost(
+    db: &LocalDatabase,
+    connection: &ProviderConnection,
+) -> Result<crate::codex::QuotaSnapshot, String> {
+    let Some(secret) = db.credential(&connection.id)? else {
+        return Err("Chave Admin/Analytics não configurada".into());
+    };
+    let api_key = reqwest::header::HeaderValue::from_bytes(secret.expose())
+        .map_err(|_| "A chave armazenada não é válida para o cabeçalho Anthropic".to_owned())?;
+    drop(secret);
+    let now = time::OffsetDateTime::now_utc();
+    let end = now.date().with_time(time::Time::MIDNIGHT).assume_utc();
+    let earliest = time::Date::from_calendar_date(2026, time::Month::January, 1)
+        .map_err(|_| "Data local inválida".to_owned())?;
+    let mut start_date = end.date();
+    for _ in 0..30 {
+        start_date = start_date.previous_day().unwrap_or(start_date);
+    }
+    if start_date < earliest {
+        start_date = earliest;
+    }
+    let start = start_date
+        .with_time(time::Time::MIDNIGHT)
+        .assume_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|_| "Não foi possível preparar a consulta Analytics".to_owned())?;
+    let end = end
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|_| "Não foi possível preparar a consulta Analytics".to_owned())?;
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Não foi possível preparar a conexão HTTPS".to_owned())?;
+    let mut request = client
+        .get("https://api.anthropic.com/v1/organizations/analytics/cost")
+        .header("x-api-key", api_key)
+        .header("anthropic-version", "2026-10-21")
+        .header("anthropic-beta", "analytics-usage-cost-2026-08-24")
+        .query(&[
+            ("starting_at", start.as_str()),
+            ("ending_at", end.as_str()),
+            ("time_bucket_width", "1d"),
+            ("group_by[]", "model"),
+            ("order_by", "time"),
+            ("order", "asc"),
+            ("limit", "1000"),
+        ]);
+    if let Some(workspace) = connection.workspace_id.as_deref() {
+        request = request.query(&[("workspace_ids[]", workspace)]);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "Não foi possível alcançar a Anthropic Analytics API".to_owned())?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(match status.as_u16() {
+            401 | 403 => "Chave recusada ou sem escopo de Analytics".to_owned(),
+            429 => "Anthropic limitou temporariamente as consultas".to_owned(),
+            code => format!("Anthropic respondeu HTTP {code}"),
+        });
+    }
+    if response
+        .content_length()
+        .is_some_and(|size| size > 2_000_000)
+    {
+        return Err("A resposta ultrapassou o limite de segurança local".to_owned());
+    }
+    let body = response
+        .bytes()
+        .await
+        .ok()
+        .filter(|bytes| bytes.len() <= 2_000_000)
+        .ok_or_else(|| "Resposta da Anthropic inválida ou acima do limite local".to_owned())?;
+    let total_usd = parse_anthropic_cost_usd(&body)
+        .ok_or_else(|| "A Anthropic respondeu em formato inesperado".to_owned())?;
+    let now_ts = unix_now();
+    let label = if connection.display_name.trim().is_empty()
+        || connection
+            .display_name
+            .eq_ignore_ascii_case("Anthropic API")
+    {
+        "Custo API (30d)".to_owned()
+    } else {
+        format!("Custo API · {}", connection.display_name)
+    };
+    Ok(crate::codex::QuotaSnapshot {
+        windows: vec![crate::codex::QuotaWindow {
+            label,
+            group: Some("Anthropic API".into()),
+            amount: Some(format!("US$ {:.2} gastos", total_usd).replace('.', ",")),
+            used_percent: 0.0,
+            resets_at: None,
+        }],
+        checked_at: Some(now_ts),
+        resets: None,
+        last_attempt_at: Some(now_ts),
+        source_updated_at: Some(now_ts),
+        stale: false,
+        error: None,
+    })
+}
+
+fn parse_anthropic_cost_usd(body: &[u8]) -> Option<f64> {
+    let document: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let data = document.get("data")?.as_array()?;
+    let mut total_cents = 0.0;
+    for row in data {
+        let Some(amount) = row.get("cost").and_then(|cost| cost.get("amount")) else {
+            continue;
+        };
+        let cents = amount
+            .as_f64()
+            .or_else(|| amount.as_str().and_then(|s| s.parse::<f64>().ok()));
+        if let Some(cents) = cents.filter(|v| v.is_finite() && *v >= 0.0) {
+            total_cents += cents;
+        }
+    }
+    Some(total_cents / 100.0)
+}
+
 fn verification_is_implemented(provider_id: &str, option_id: &str) -> bool {
     matches!(
         (provider_id, option_id),

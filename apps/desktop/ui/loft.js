@@ -1,7 +1,18 @@
 import { createLoftAnimation } from "./loft-animation.js";
-import { windowDurationSeconds } from "./dock-model.js";
+import { filterVisibleWindows, formatResetCredits, quotaForecast, quotaWindowKind, windowDurationSeconds } from "./dock-model.js";
 import { dropsFor, hash, isLively, lightning, mix, rgb, skyState } from "./sky-model.js";
 import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, transitionPanelState } from "./monitor-model.js";
+import {
+  computeCardBodyRect,
+  computeCardTypography,
+  computeTuringLayout,
+  normalizeTuringPageSeconds,
+  normalizeTuringPerPage,
+  normalizeTuringTextScale,
+  resolveTuringProviders,
+  sliceTuringPage,
+  turingPageCount,
+} from "./turing-model.js";
 
 const $ = (selector) => document.querySelector(selector);
 const uiDemoMode = await window.__TAURI__.core.invoke("ui_demo_mode").catch(() => false);
@@ -20,6 +31,7 @@ let weatherTick = 0, weatherAnimation = null;
 let pendingSessions = [];
 // Per-tool card choices from the "⋯" menu (saved in the profile): detail level and hidden quota windows.
 let cardDensity = {}, hiddenWindows = {};
+let showFiveHour = true, showWeekly = true, creditDisplayMode = "both";
 const dismissedPendingKeys = new Set();
 void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
   if (settingsHandlerReady) void openSettings();
@@ -37,7 +49,6 @@ void window.__TAURI__.event.listen("quotadesk:panel-shown", () => {
   else refreshRequestedWhileLoading = true;
 }).catch(() => {});
 window.addEventListener("focus", startLoftAnimation);
-window.addEventListener("blur", stopLoftAnimation);
 const canvas = $("#loft"), ctx = canvas.getContext("2d", { alpha: false });
 const turingCanvas = $("#turing-frame"), turingCtx = turingCanvas.getContext("2d");
 const landscapeCanvas = document.createElement("canvas");
@@ -47,21 +58,55 @@ const order = ["codex", "claude", "magnific", "antigravity", "figma", "openroute
 let providerOrder = [...order], visibleProviders = [...order];
 const labels = { codex: "ChatGPT Codex", claude: "Claude Code", antigravity: "Antigravity", magnific: "Magnific", figma: "Figma Agent", openrouter: "OpenRouter" };
 const manifest = await fetch("assets/office/manifest.json").then((r) => r.json());
-const plate = await loadImage("assets/office/voxel-loft.png"), sprites = new Map();
+const plate = await loadImage("assets/office/voxel-loft.png"), sprites = new Map(), logos = new Map();
 const RETRO_POSES = ["type-a", "type-b", "blink", "look", "wait", "coffee", "sip", "sleep", "stretch", "nosig-a", "nosig-b", "chair"];
-for (const id of order) for (const pose of RETRO_POSES) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
+for (const id of order) {
+  try { logos.set(id, await loadImage(`assets/logos/${id}.png`)); } catch {}
+  for (const pose of RETRO_POSES) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
+}
 // The "Retrô" look (WinForms ClassicOffice): optional, the Loft still draws when the plate is missing.
 const retroPlate = await loadImage("assets/office/voxel-office.png").catch(() => null);
-let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingFrameInFlight = false, turingRetryAfter = 0, lastTuringFrameKey = null;
+let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingSimulatorOpen = false, turingFrameInFlight = false, turingPushQueued = false, turingRetryAfter = 0, lastTuringFrameKey = null;
+function turingActive() { return turingEnabled || turingSimulatorOpen; }
+void window.__TAURI__.event.listen("quotadesk:turing-sim-opened", () => {
+  turingSimulatorOpen = true;
+  lastTuringFrameKey = null;
+  void pushTuringFrame();
+}).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:turing-sim-ready", () => {
+  turingSimulatorOpen = true;
+  lastTuringFrameKey = null;
+  void pushTuringFrame();
+}).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:turing-sim-closed", () => {
+  turingSimulatorOpen = false;
+}).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:turing-sim-step", (event) => {
+  const pages = turingPagesCount();
+  const delta = Number(event.payload) || 0;
+  if (pages > 1) {
+    turingPage = (turingPage + delta + pages) % pages;
+    lastTuringFrameKey = null;
+    void pushTuringFrame();
+  }
+}).catch(() => {});
 loftAnimation = createLoftAnimation({
   isReady: () => loftAnimationReady,
   isVisible: () => panelVisible,
-  hasFocus: () => document.hasFocus(),
-  onFrame: () => { if (animatePersonas) frame++; if (animateMonitors) monitorFrame++; render(); },
+  hasFocus: () => true,
+  onFrame: () => {
+    if (animatePersonas) frame++;
+    if (animateMonitors) monitorFrame++;
+    if (isLively(currentSky().kind)) weatherTick++;
+    render();
+  },
   schedule: (callback, intervalMs) => window.setInterval(callback, intervalMs),
   cancel: (timer) => window.clearInterval(timer),
+  intervalMs: 125,
 });
 let positionLocked = false, turingLandscape = false;
+let turingShowPersonas = true, turingProvidersPerPage = 3, turingShowHeader = true, turingTextScale = "normal", turingPageSeconds = 8, turingVisibleProviders = [];
+let turingPageTimer = null;
 let showHeader = true, uiScale = 1, borderGlow = "normal", textFont = "roboto", titleFont = "exo2";
 const TEXT_FONTS = { roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace', system: '"Segoe UI", system-ui, sans-serif' };
 const TITLE_FONTS = { exo2: '"Exo 2", sans-serif', roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace' };
@@ -83,24 +128,126 @@ setInterval(updatePanelClock, 15000);
 const RETRO = {
   width: 1494, height: 381,
   windows: [[389, 27, 238, 188], [1010, 26, 216, 189]],
+  mugs: [[345, 250], [891, 252], [1381, 255]],
   stations: [
-    { screen: [256, 171, 93, 71], anchor: [74, 366] },
-    { screen: [799, 172, 111, 71], anchor: [610, 366] },
-    { screen: [1259, 173, 121, 70], anchor: [1094, 368] },
+    { screen: [256, 171, 93, 71], anchor: [74, 366], head: [150, 122] },
+    { screen: [799, 172, 111, 71], anchor: [610, 366], head: [665, 132] },
+    { screen: [1259, 173, 121, 70], anchor: [1094, 368], head: [1140, 133] },
   ],
 };
 // Where each persona's chair wheel sits inside its pose canvas (ProviderModuleCatalog anchorX).
 const RETRO_ANCHOR_X = { codex: 42, claude: 46, antigravity: 32, magnific: 27, figma: 65, openrouter: 24 };
 const LOFT_CANVAS_HEIGHT = canvas.height;
+const AMBIENT_PROVIDERS = new Set(["magnific", "figma", "openrouter"]);
 
-/** ClassicOffice.PoseFor: one pose per real state, with small variations so nobody sits frozen. */
-function retroPose(state, slot) {
-  if (!animatePersonas) return { working: "type-a", waiting: "wait", idle: "coffee" }[state] ?? "nosig-a";
-  const t = frame + slot * 23;
-  if (state === "working") return t % 170 < 10 ? "look" : t % 37 < 2 ? "blink" : Math.floor(t / 3) % 2 === 0 ? "type-a" : "type-b";
-  if (state === "waiting") return "wait";
-  if (state === "idle") return (frame + slot * 13) % 45 < 7 ? "sip" : "coffee";
-  return Math.floor(t / 14) % 2 === 0 ? "nosig-a" : "nosig-b";
+function quotaPauseKind(id) {
+  const quota = providerCards.get(id)?.lastQuota;
+  const now = Date.now() / 1000;
+  for (const w of quota?.windows ?? []) {
+    if (Number.isFinite(w.resets_at) && w.resets_at <= now) continue;
+    if ((Number(w.used_percent) || 0) < 100) continue;
+    const kind = quotaWindowKind(w.label, w);
+    if (kind === "weekly") return "weekly";
+    if (kind === "five_hour") return "five_hour";
+  }
+  return null;
+}
+
+/** SharedOfficeScene.PoseFor: fluid 125 ms pose loop with blinking, glancing, sipping, stretching, sleeping and quota breaks. */
+function personaPose(id, state, slot, activeFrame = frame) {
+  const pause = quotaPauseKind(id);
+  if (!animatePersonas) return pause === "weekly" ? "chair" : pause === "five_hour" ? "coffee" : ({ working: "type-a", waiting: "wait", idle: "coffee" }[state] ?? "nosig-a");
+  const tick = activeFrame + slot * 17;
+  if (pause === "weekly") return "chair";
+  if (pause === "five_hour") return tick % 120 < 90 ? (tick % 37 < 7 ? "sip" : "coffee") : "stretch";
+  const ambient = AMBIENT_PROVIDERS.has(id) && (state === "idle" || state === "working");
+  if (ambient) {
+    const t = tick % 200;
+    return t < 6 ? "blink" : t < 90 ? "look" : t < 96 ? "blink" : t < 150 ? (tick % 29 < 6 ? "sip" : "coffee") : t < 162 ? "stretch" : "look";
+  }
+  if (state === "working") return tick % 170 < 8 ? "look" : tick % 31 < 3 ? "blink" : Math.floor(tick / 4) % 2 === 0 ? "type-a" : "type-b";
+  if (state === "waiting") return tick % 79 < 5 ? "blink" : "wait";
+  if (state === "idle") return tick % 220 < 160 ? (tick % 37 < 7 ? "sip" : "coffee") : tick % 220 < 173 ? "stretch" : "sleep";
+  return Math.floor(tick / 11) % 2 === 0 ? "nosig-a" : "nosig-b";
+}
+
+function drawSleepZzz(target, x, y, tick, size = 2.6) {
+  const count = Math.floor(tick / 6) % 4;
+  const glyph = ["####", "..#.", ".#..", "####"];
+  for (let i = 0; i < count; i++) {
+    const cell = size + i * size * 0.35;
+    const ox = x + i * size * 4.5;
+    const oy = y - i * size * 5.5;
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        if (glyph[row][col] !== "#") continue;
+        target.fillStyle = "rgba(10,12,24,0.6)";
+        target.fillRect(ox + col * cell + cell * 0.35, oy + row * cell + cell * 0.35, cell, cell);
+        target.fillStyle = "#e2ecff";
+        target.fillRect(ox + col * cell, oy + row * cell, cell, cell);
+      }
+    }
+  }
+}
+
+function drawThinkingBubble(target, x, y, tick, accent, scale = 1) {
+  const s = scale;
+  target.fillStyle = "#0c0d16";
+  target.fillRect(x + 2 * s, y, 32 * s, 18 * s);
+  target.fillRect(x, y + 2 * s, 36 * s, 14 * s);
+  target.fillStyle = "#f2f4fa";
+  target.fillRect(x + 2 * s, y + 2 * s, 32 * s, 14 * s);
+  target.fillStyle = "#0c0d16";
+  target.fillRect(x + s, y + 19 * s, 6 * s, 5 * s);
+  target.fillStyle = "#f2f4fa";
+  target.fillRect(x + 2.5 * s, y + 20.5 * s, 3 * s, 2 * s);
+  const activeDot = Math.floor(tick / 3) % 3;
+  for (let dot = 0; dot < 3; dot++) {
+    target.fillStyle = dot === activeDot ? accent : "#787e92";
+    target.fillRect(x + (6.5 + dot * 8.5) * s, y + 7 * s, 5 * s, 5 * s);
+  }
+}
+
+function drawNoSignalOverlay(target, x, y, tick) {
+  target.fillStyle = "#0c0d16";
+  target.fillRect(x + 3, y, 58, 44);
+  target.fillRect(x, y + 3, 64, 38);
+  target.fillStyle = "#f2f4fa";
+  target.fillRect(x + 3, y + 3, 58, 38);
+  target.fillStyle = "#0c0d16";
+  target.fillRect(x + 52, y + 46, 9, 8);
+  target.fillStyle = "#f2f4fa";
+  target.fillRect(x + 54, y + 44, 5, 8);
+  const icon = [".#######.", "#.......#", "..#####..", ".#.....#.", "...###...", "....#...."];
+  target.fillStyle = Math.floor(tick / 5) % 2 === 0 ? "#969cb0" : "#c4c8d6";
+  for (let row = 0; row < icon.length; row++) {
+    for (let col = 0; col < icon[row].length; col++) {
+      if (icon[row][col] === "#") target.fillRect(x + 14 + col * 4, y + 10 + row * 4, 4, 4);
+    }
+  }
+  if (Math.floor(tick / 5) % 2 === 0) {
+    target.fillStyle = "#e83c46";
+    for (let step = 0; step < 7; step++) target.fillRect(x + 16 + step * 5, y + 32 - step * 4, 6, 5);
+  }
+}
+
+function drawMugSteam(target, mx, my, tick) {
+  for (let puff = 0; puff < 3; puff++) {
+    const phase = (tick + puff * 5) % 15;
+    const alpha = Math.max(0, 0.47 * (1 - phase / 15));
+    target.fillStyle = `rgba(236,240,250,${alpha.toFixed(2)})`;
+    target.fillRect(mx - 2 + Math.sin((phase + puff * 3) / 2.5) * 3, my - 6 - phase * 1.6, 4, 4);
+  }
+}
+
+function drawServerLeds(target, tick, busy) {
+  const rate = busy ? 2 : 7;
+  for (let row = 0; row < 5; row++) {
+    if (hash(Math.floor(tick / rate) * 13 + row * 5) % 4 === 0) {
+      target.fillStyle = "#0e1422";
+      target.fillRect(486, 185 + row * 24, 10, 9);
+    }
+  }
 }
 
 function renderRetro(selected) {
@@ -114,13 +261,21 @@ function renderRetro(selected) {
   }
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(retroPlate, 0, 0, RETRO.width, RETRO.height);
+  const anyWorking = selected.some((id) => (providerStates.get(id) ?? "unknown") === "working");
+  drawServerLeds(ctx, frame, anyWorking);
+  drawSleepZzz(ctx, 598, 286, frame + 9, 3);
+  RETRO.mugs.forEach(([mx, my], i) => drawMugSteam(ctx, mx, my, frame + i * 5));
   selected.forEach((id, slot) => {
     const station = RETRO.stations[slot];
     const state = providerStates.get(id) ?? "unknown";
     const [sx, sy, sw, sh] = station.screen;
     paintMonitorScreen(ctx, sx, sy, sw, sh, id, state, monitorFrame + slot * 5, providerFreshness.get(id) ?? "live");
-    const sprite = sprites.get(`${id}:${retroPose(state, slot)}`) || sprites.get(`${id}:type-a`);
+    const pose = personaPose(id, state, slot);
+    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
     if (sprite) ctx.drawImage(sprite, station.anchor[0] - (RETRO_ANCHOR_X[id] ?? 32), station.anchor[1] - sprite.height);
+    if (pose === "sleep") drawSleepZzz(ctx, station.head[0] + 48, station.head[1] + 6, frame + slot * 7, 4);
+    else if (pose === "wait") drawThinkingBubble(ctx, station.head[0] + 46, station.head[1] - 22, frame + slot * 2, providerAccent[id] ?? "#55b9ff", 1.5);
+    else if (pose.startsWith("nosig")) drawNoSignalOverlay(ctx, station.head[0] - 78, station.head[1] - 14, frame + slot * 3);
   });
   flashScene(ctx, RETRO.width, RETRO.height);
 }
@@ -135,6 +290,7 @@ function render() {
    visible_providers: visibleProviders,
    category_members: categoryMembers,
    page: page + 1,
+   sliding: true,
  }, 3);
  page = model.page - 1;
  const visibleOrder = model.visibleProviders.map((provider) => provider.selectedMember.id);
@@ -178,25 +334,32 @@ function render() {
    const sourceX = room.room[0], destX = slot * roomWidth;
    ctx.drawImage(plate, sourceX * 2, 0, roomWidth * 2, manifest.height * 2, destX, 0, roomWidth, manifest.height);
    const index = order.indexOf(id);
-   if (room.screen) paintMonitorScreen(ctx, destX + room.screen[0] - sourceX, room.screen[1], room.screen[2], room.screen[3], id, providerStates.get(id) ?? "unknown", monitorFrame + index * 5);
-   const cycle = Math.floor(frame / 7 + index * 5) % 4;
    const state = providerStates.get(id) ?? "unknown";
-   const pose = !animatePersonas ? (state === "working" ? "type-a" : state === "idle" ? "coffee" : "look")
-     : state === "working" ? (cycle % 2 ? "type-a" : "type-b") : state === "idle" ? (cycle % 2 ? "coffee" : "look") : state === "waiting" ? "look" : (cycle % 2 ? "type-a" : "look");
+   if (room.screen) paintMonitorScreen(ctx, destX + room.screen[0] - sourceX, room.screen[1], room.screen[2], room.screen[3], id, state, monitorFrame + index * 5, providerFreshness.get(id) ?? "live");
+   const pose = personaPose(id, state, index);
    const sprite = sprites.get(id + ":" + pose) || sprites.get(id + ":type-a");
    if (sprite) {
      const w = sprite.width * room.spriteScale, h = sprite.height * room.spriteScale;
      const x = destX + room.seat - sourceX;
      ctx.drawImage(sprite, x - w / 2, manifest.floorY - h, w, h);
    }
+   if (room.head) {
+     const hx = destX + room.head[0] - sourceX, hy = room.head[1];
+     if (pose === "sleep") drawSleepZzz(ctx, hx + 24, hy + 10, frame + index * 7, 2.6);
+     else if (pose === "wait") drawThinkingBubble(ctx, hx + 26, hy - 8, frame + index * 2, providerAccent[id] ?? "#55b9ff", 1);
+   }
  });
  if (!retro) flashScene(ctx, canvas.width, canvas.height);
  ensureWeatherAnimation();
- const first = selected.length ? page * 3 + 1 : 0;
- const last = Math.min(visibleOrder.length, page * 3 + selected.length);
+ const first = selected.length ? page + 1 : 0;
+ const last = Math.min(visibleOrder.length, page + selected.length);
  $("#room-range").textContent = "Salas " + first + "–" + last + " de " + visibleOrder.length;
+ const hasNav = pageCount > 1;
+ $("#previous").hidden = !hasNav;
+ $("#next").hidden = !hasNav;
  $("#previous").disabled = page === 0;
  $("#next").disabled = page >= pageCount - 1;
+ syncTrayIcon();
 }
 /** Current sky from the clock, the saved place's sun times and the live weather (WinForms SkyService.Compute). */
 function currentSky() {
@@ -292,8 +455,9 @@ function drawSceneSky(target, width, height, tick) {
 }
 
 function ensureWeatherAnimation() {
-  const wanted = panelVisible && sceneMode !== "cards" && isLively(currentSky().kind);
-  if (wanted && weatherAnimation === null) weatherAnimation = setInterval(() => { weatherTick++; render(); }, 110);
+  const drivenByLoft = sceneMode !== "cards" && (animatePersonas || animateMonitors) && loftAnimationReady;
+  const wanted = panelVisible && sceneMode !== "cards" && isLively(currentSky().kind) && !drivenByLoft;
+  if (wanted && weatherAnimation === null) weatherAnimation = setInterval(() => { weatherTick++; render(); }, 125);
   else if (!wanted && weatherAnimation !== null) { clearInterval(weatherAnimation); weatherAnimation = null; }
 }
 
@@ -303,33 +467,207 @@ function flashScene(target, width, height) {
     target.fillStyle = "rgba(220,228,255,.11)"; target.fillRect(0, 0, width, height);
   }
 }
-function paintMonitorScreen(target, x, y, width, height, id, state, tick, freshness = "live") {
-  target.save(); target.beginPath(); target.rect(x,y,width,height); target.clip();
-  target.fillStyle = "#080b12"; target.fillRect(x,y,width,height);
-  const u = Math.max(1,width/38), v = Math.max(1,height/13), accent = providerAccent[id] || "#73b7ff";
-  const pixel = (color,px,py,w,h) => { target.fillStyle=color; target.fillRect(x+px*u,y+py*v,Math.max(1,w*u),Math.max(1,h*v)); };
-  if (freshness === "stale" || freshness === "offline") {
-    const tone = freshness === "stale" ? "rgba(255,189,96,.55)" : "rgba(148,163,184,.38)";
-    for (let i = 0; i < 18; i++) {
-      target.fillStyle = tone;
-      target.fillRect(x + ((i * 19 + 5) % 38) * u, y + ((i * 7 + 2) % 13) * v, u, v);
+const SCREEN_TEXT_ACCENT = {
+  codex: "#9cdcfe",
+  claude: "#ffd0a8",
+  antigravity: "#a8c7fa",
+  magnific: "#f2a7ff",
+  figma: "#ffb3a7",
+  openrouter: "#d2b4ff",
+  fallback: "#a8c7fa",
+};
+
+const MONITOR_GLYPHS = {
+  S: [" ####", "#    ", "#    ", " ### ", "    #", "    #", "#### "],
+  E: ["#####", "#    ", "#    ", "#### ", "#    ", "#    ", "#####"],
+  M: ["#   #", "## ##", "# # #", "# # #", "#   #", "#   #", "#   #"],
+  I: [" ### ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", " ### "],
+  N: ["#   #", "##  #", "# # #", "#  ##", "#   #", "#   #", "#   #"],
+  A: [" ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"],
+  L: ["#    ", "#    ", "#    ", "#    ", "#    ", "#    ", "#####"],
+};
+
+function bounceRange(t, max) {
+  if (max <= 0) return 0;
+  const period = 2 * max;
+  const mod = ((t % period) + period) % period;
+  return Math.abs(mod - max);
+}
+
+function drawMonitorWord(target, word, cx, y, color, scale = 1) {
+  const letters = [...word];
+  const letterW = 5 * scale;
+  const totalW = letters.length * letterW + Math.max(0, letters.length - 1) * scale;
+  let ox = Math.round(cx - totalW / 2);
+  target.fillStyle = color;
+  for (const ch of letters) {
+    const rows = MONITOR_GLYPHS[ch];
+    if (rows) {
+      for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < rows[r].length; c++) {
+          if (rows[r][c] === "#") target.fillRect(ox + c * scale, y + r * scale, scale, scale);
+        }
+      }
     }
-    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 17, 4, 4, 1);
-    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 18, 6, 2, 2);
-    pixel(freshness === "stale" ? "#ffbd60" : "#64748b", 18, 9, 2, 1);
+    ox += letterW + scale;
+  }
+}
+
+function paintMonitorScreen(target, x, y, width, height, id, state, tick, freshness = "live", slotIndex = null) {
+  const slot = slotIndex ?? Math.max(0, order.indexOf(id));
+  const pixelScale = width >= 90 ? width / 68 : 1;
+  const w = Math.max(24, Math.round(width / pixelScale));
+  const h = Math.max(16, Math.round(height / pixelScale));
+  target.save();
+  target.beginPath();
+  target.rect(x, y, width, height);
+  target.clip();
+  target.translate(x, y);
+  target.scale(width / w, height / h);
+
+  const accent = providerAccent[id] || providerAccent.fallback;
+  const screenText = SCREEN_TEXT_ACCENT[id] || SCREEN_TEXT_ACCENT.fallback;
+  const pause = quotaPauseKind(id);
+  const ambient = AMBIENT_PROVIDERS.has(id) && freshness !== "offline" && (state === "idle" || state === "working");
+  const fill = (color, px, py, pw, ph) => {
+    if (pw <= 0 || ph <= 0) return;
+    target.fillStyle = color;
+    target.fillRect(Math.round(px), Math.round(py), Math.round(pw), Math.round(ph));
+  };
+
+  if (freshness === "offline" || (state === "unknown" && !ambient && !pause)) {
+    // TV static with blinking "SEM / SINAL" plaque (SharedOfficeScene.PaintStatic).
+    fill("#10121a", 0, 0, w, h);
+    const specks = Math.max(18, Math.floor((w * h) / 18));
+    for (let speck = 0; speck < specks; speck++) {
+      const hv = hash(speck * 17 + Math.floor(tick / 2) * 131 + slot);
+      const alpha = ((40 + (hv % 90)) / 255).toFixed(2);
+      fill(`rgba(200,206,220,${alpha})`, Math.floor(hv / 7) % w, Math.floor(hv / 131) % h, 2, 1);
+    }
+    const ink = Math.floor(tick / 5) % 2 === 0 ? "#f0f2f8" : "#aab0c4";
+    fill("rgba(16,18,26,.82)", 2, Math.floor(h / 2) - 11, w - 4, 21);
+    drawMonitorWord(target, "SEM", w / 2, Math.floor(h / 2) - 9, ink, 1);
+    drawMonitorWord(target, "SINAL", w / 2, Math.floor(h / 2), ink, 1);
     target.restore();
     return;
   }
+
+  if (pause === "weekly" || ambient || state === "idle" || pause === "five_hour") {
+    // SharedOfficeScene.PaintScreensaver (dimmed when weekly quota paused).
+    fill("#06080e", 0, 0, w, h);
+    if (pause === "weekly") target.globalAlpha = 0.35;
+    if (id === "claude") {
+      const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
+      const r = 6 + Math.floor(Math.sin(tick / 4) * 2.5);
+      for (let a = 0; a < 8; a++) {
+        const ang = (a * Math.PI) / 4 + tick / 30;
+        for (let s = 2; s <= r; s++) {
+          fill(accent, Math.round(cx + Math.cos(ang) * s) - 1, Math.round(cy + Math.sin(ang) * s) - 1, 2, 2);
+        }
+      }
+      fill(accent, cx - 2, cy - 2, 4, 4);
+    } else if (id === "antigravity") {
+      const hues = ["#4285f4", "#ea4335", "#fbbc05", "#34a853"];
+      const color = hues[Math.floor(tick / 6) % 4];
+      const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
+      const r = 9 + Math.floor(Math.sin(tick / 3) * 2);
+      for (let s = 0; s <= r; s++) {
+        const t = Math.max(1, Math.floor((r - s) / 3));
+        fill(color, cx - t, cy - s, t * 2, 1);
+        fill(color, cx - t, cy + s, t * 2, 1);
+        fill(color, cx - s, cy - t, 1, t * 2);
+        fill(color, cx + s, cy - t, 1, t * 2);
+      }
+      for (let i = 0; i < 3; i++) {
+        const ang = tick / 5 + i * 2.1;
+        fill("rgba(255,255,255,.86)", cx + Math.cos(ang) * 17, cy + Math.sin(ang) * 11, 2, 2);
+      }
+    } else if (id === "figma") {
+      const fills = ["#f24e1e", "#a259ff", "#1abcfe", "#0acf83"];
+      fill("#1e2028", 0, 0, w, 4);
+      for (let i = 0; i < 3; i++) {
+        const fx = 6 + Math.floor((i * (w - 12)) / 3);
+        const fw = Math.floor((w - 12) / 3) - 4;
+        fill("#343846", fx, 9, fw, h - 16);
+        fill(fills[i], fx + 2, 11, fw - 4, 5);
+        fill("rgba(200,206,220,.55)", fx + 2, 19, fw - 8, 2);
+        fill("rgba(200,206,220,.55)", fx + 2, 23, fw - 12, 2);
+      }
+      const t = ((tick % 60) / 60) * Math.PI * 2;
+      const px = Math.floor(w / 2 + Math.cos(t) * (w / 2 - 12));
+      const py = Math.floor(h / 2 + Math.sin(t * 2) * (h / 4));
+      for (let row = 0; row < 5; row++) fill("#ffffff", px, py + row, Math.max(1, 5 - row), 1);
+      fill(fills[3], px + 4, py + 5, 8, 3);
+    } else if (id === "openrouter") {
+      const hx = Math.floor(w / 2), hy = Math.floor(h / 2);
+      const nodes = [[8, 8], [w - 9, 8], [8, h - 9], [w - 9, h - 9]];
+      target.strokeStyle = accent;
+      target.lineWidth = 1;
+      target.save();
+      target.globalAlpha *= 0.38;
+      for (const [nx, ny] of nodes) {
+        target.beginPath();
+        target.moveTo(hx, hy);
+        target.lineTo(nx, ny);
+        target.stroke();
+      }
+      target.restore();
+      for (const [nx, ny] of nodes) fill("rgba(220,214,255,.78)", nx - 2, ny - 2, 4, 4);
+      fill(accent, hx - 3, hy - 3, 6, 6);
+      const node = nodes[Math.floor(tick / 12) % 4];
+      const frac = (tick % 12) / 12;
+      fill("#ffffff", hx + (node[0] - hx) * frac - 1, hy + (node[1] - hy) * frac - 1, 3, 3);
+    } else {
+      // Classic bouncing block with a fading trail (Codex, Magnific, fallback).
+      const prevX = bounceRange(tick - 2, w - 10) + 1;
+      const prevY = bounceRange(Math.floor(((tick - 2) * 7) / 10), h - 7) + 1;
+      const bx = bounceRange(tick, w - 10) + 1;
+      const by = bounceRange(Math.floor((tick * 7) / 10), h - 7) + 1;
+      target.save();
+      target.globalAlpha *= 0.28;
+      fill(accent, prevX, prevY, 8, 5);
+      target.restore();
+      fill(accent, bx, by, 8, 5);
+    }
+    target.restore();
+    return;
+  }
+
   if (state === "working") {
-    pixel("#202637",0,0,38,2); pixel(accent,2,1,7,1);
-    for(let row=0;row<Math.max(3,Math.floor(height/(v*2.3)));row++){const hash=((row+Math.floor(tick/3))*31+order.indexOf(id)*67)>>>0;pixel("#56627a",1,3+row*2,1,1);pixel(row%3===0?accent:row%3===1?"#77c9ef":"#d7dff0",4+hash%4,3+row*2,7+hash%11,1);}
-  } else if(state === "waiting") { pixel("#66748d",3,3,22,1);pixel("#414c63",3,5,17,1);pixel("#414c63",3,7,12,1);pixel(accent,3,10,Math.floor(tick/4)%2?3:1,2);
-  } else if(state === "unknown") { for(let i=0;i<28;i++){target.fillStyle="rgba(160,180,220,"+(.18+(i%5)*.08)+")";target.fillRect(x+((i*17+Math.floor(tick/2)*11)%38)*u,y+((i*7+tick)%13)*v,u,v);}
-  } else if(id === "claude") { const cx=19,cy=6,r=3+Math.floor((Math.sin(tick/4)+1)*2);for(let a=0;a<8;a++){const angle=a*Math.PI/4+tick/26;for(let k=1;k<r+3;k++)pixel(accent,Math.round(cx+Math.cos(angle)*k),Math.round(cy+Math.sin(angle)*k),1,1);}
-  } else if(id === "antigravity") { const colors=["#4285f4","#ea4335","#fbbc05","#34a853"],c=colors[Math.floor(tick/6)%4];for(let r=0;r<6;r++){pixel(c,18-Math.floor(r/2),6-r,1+Math.floor(r/2)*2,1);pixel(c,18-Math.floor(r/2),6+r,1+Math.floor(r/2)*2,1);}
-  } else if(id === "figma") { const colors=["#f24e1e","#a259ff","#1abcfe"];for(let i=0;i<3;i++){pixel("#272b36",2+i*12,2,10,9);pixel(colors[i],3+i*12,3,8,2);pixel("#9aa7bd",3+i*12,6,6,1);}
-  } else if(id === "openrouter") { const nodes=[[4,3],[34,3],[4,10],[34,10]],cx=19,cy=6;target.strokeStyle=accent;target.globalAlpha=.65;for(const n of nodes){target.beginPath();target.moveTo(x+cx*u,y+cy*v);target.lineTo(x+n[0]*u,y+n[1]*v);target.stroke();pixel("#e6e8f0",n[0],n[1],1,1);}const n=nodes[Math.floor(tick/12)%4],t=tick%12/12;pixel("#fff",Math.round(cx+(n[0]-cx)*t),Math.round(cy+(n[1]-cy)*t),1,1);pixel(accent,cx,cy,2,2);
-  } else { const bx=tick%Math.max(1,Math.floor(width/u-8)),by=Math.round((Math.sin(tick/5)+1)*3);pixel(accent,bx,by,6,4);pixel("rgba(90,160,255,.35)",Math.max(0,bx-2),Math.max(0,by-1),6,4); }
+    // SharedOfficeScene.PaintCode: scrolling syntax-highlighted lines.
+    fill("#0a0c14", 0, 0, w, h);
+    fill("#1a1e2c", 0, 0, w, 4);
+    fill(accent, 3, 1, 10, 2);
+    const rows = Math.max(1, Math.floor((h - 7) / 4));
+    for (let row = 0; row < rows; row++) {
+      const hv = hash((row + Math.floor(tick / 3)) * 31 + slot * 7);
+      const indent = (hv % 4) * 3;
+      let length = 4 + (Math.floor(hv / 3) % Math.max(4, Math.floor(w / 2)));
+      if (row === rows - 1) length = Math.max(2, Math.floor((length * ((tick % 4) + 1)) / 4));
+      const colorMode = Math.floor(hv / 7) % 3;
+      const color = colorMode === 0 ? accent : colorMode === 1 ? screenText : "#ced6ec";
+      fill("#3c4660", 2, 6 + row * 4, 2, 2);
+      fill(color, 6 + indent, 6 + row * 4, Math.min(length, w - 8 - indent), 2);
+      const extra = Math.floor(hv / 11) % Math.max(3, Math.floor(w / 4));
+      if (row !== rows - 1 && extra > 2 && 8 + indent + length + extra < w - 2) {
+        fill("#5c7098", 8 + indent + length, 6 + row * 4, extra, 2);
+      }
+    }
+    target.restore();
+    return;
+  }
+
+  // Waiting state: prompt ">" with blinking cursor (SharedOfficeScene.PaintPrompt).
+  fill("#0a0c14", 0, 0, w, h);
+  fill("#465474", 3, 3, Math.floor(w / 2), 2);
+  fill("#36405c", 3, 7, Math.floor(w / 3), 2);
+  fill("#36405c", 3, 11, Math.floor(w / 4), 2);
+  const py = h - 10;
+  for (let step = 0; step < 3; step++) {
+    fill(screenText, 3 + step, py + step, 2, 1);
+    fill(screenText, 3 + step, py + 4 - step, 2, 1);
+  }
+  if (Math.floor(tick / 4) % 2 === 0) fill(accent, 10, py, 4, 5);
   target.restore();
 }
 const providerAccent = { codex: "#249eff", claude: "#ff6b16", magnific: "#d345f5", antigravity: "#8772ff", figma: "#55b9ff", openrouter: "#55b9ff", fallback: "#55b9ff" };
@@ -338,7 +676,7 @@ function statusPill(state) {
 }
 function cycleCategory(category, step) {
   const model = buildMonitorModel(order.map((id) => ({ id, label: labels[id], ...(id === "magnific" ? { category: "criativos", categoryLabel: "Criativos" } : {}) })), {
-    provider_order: providerOrder, visible_providers: visibleProviders, category_members: categoryMembers, page: page + 1,
+    provider_order: providerOrder, visible_providers: visibleProviders, category_members: categoryMembers, page: page + 1, sliding: true,
   }, 3);
   const next = model.cycleCategoryMember(`category:${category}`, step);
   if (!next) return;
@@ -415,7 +753,7 @@ function scheduleProviderPolling(seconds) {
     setInterval(() => {
       nextPollDeadline = Date.now() + interval;
       updateRefreshRing();
-      if (panelVisible || turingEnabled) { void refreshStatuses(); void refreshPendingSessions(); markProvidersRefreshed(); }
+      if (panelVisible || turingActive()) { void refreshStatuses(); void refreshPendingSessions(); markProvidersRefreshed(); }
     }, interval),
     setInterval(() => {
       if (!panelVisible) return;
@@ -423,7 +761,7 @@ function scheduleProviderPolling(seconds) {
       if (visibleProviders.includes("claude")) void refreshProviderQuota("claude", "claude_quota");
     }, interval),
     setInterval(() => {
-      if ((panelVisible && visibleProviders.includes("antigravity")) || turingEnabled) void refreshAntigravity();
+      if ((panelVisible && visibleProviders.includes("antigravity")) || turingActive()) void refreshAntigravity();
     }, interval),
     setInterval(() => {
       if (!panelVisible) return;
@@ -448,6 +786,7 @@ for (const id of order) {
   detail.textContent = "Consultando estado local…";
   const pillRow = document.createElement("div"); pillRow.className = "provider-pill-row";
   const pill = document.createElement("span"); pill.className = "provider-pill"; pill.textContent = "SEM SINAL";
+  const resetBadge = document.createElement("span"); resetBadge.className = "provider-reset-badge"; resetBadge.hidden = true;
   const cycle = document.createElement("div"); cycle.className = "category-cycle"; cycle.hidden = true;
   const cyclePrevious = document.createElement("button"); cyclePrevious.type = "button"; cyclePrevious.innerHTML = '<img src="icons/lucide/chevron-left.svg" alt="">'; cyclePrevious.setAttribute("aria-label", "Provider criativo anterior");
   const cycleLabel = document.createElement("span"); cycleLabel.className = "category-cycle-label";
@@ -455,7 +794,7 @@ for (const id of order) {
   cyclePrevious.addEventListener("click", () => cycleCategory("criativos", -1));
   cycleNext.addEventListener("click", () => cycleCategory("criativos", 1));
   cycle.append(cyclePrevious, cycleLabel, cycleNext);
-  pillRow.append(pill, cycle);
+  pillRow.append(pill, resetBadge, cycle);
   identity.append(name, pillRow);
   const menu = document.createElement("button"); menu.type = "button"; menu.className = "provider-menu"; menu.innerHTML = '<img src="icons/lucide/ellipsis.svg" alt="">';
   menu.setAttribute("aria-label", `Opções de ${labels[id]}`);
@@ -479,7 +818,7 @@ for (const id of order) {
   groupPicker.append(previousGroup, groupLabel, nextGroup);
   card.append(head, divider, limits, detail, groupPicker);
   $("#providers").append(card);
-  providerCards.set(id, { card, detail, icon, name, pill, cycle, cycleLabel, menu, limits, groupPicker, groupLabel });
+  providerCards.set(id, { card, detail, icon, name, pill, resetBadge, cycle, cycleLabel, menu, limits, groupPicker, groupLabel });
 }
 const stateLabels = { working: "Trabalhando", waiting: "Aguardando", idle: "Ocioso", unknown: "Sem sinal" };
 async function refreshStatuses(force = false) {
@@ -622,13 +961,25 @@ async function refreshFigmaHealth() {
 }
 
 function prioritizeQuotaWindows(windows) {
-  const rank = (label) => {
-    if (/5\s*h|5 horas|session/i.test(label ?? "")) return 0;
-    if (/seman|week/i.test(label ?? "")) return 1;
-    if (/mensal|month/i.test(label ?? "")) return 2;
-    return 3;
+  const rank = (window) => {
+    const kind = quotaWindowKind(window?.label, window);
+    if (kind === "five_hour") return 0;
+    if (kind === "weekly") return 1;
+    if (kind === "credits") return 2;
+    if (kind === "api_cost") return 3;
+    if (/mensal|month/i.test(window?.label ?? "")) return 4;
+    return 5;
   };
-  return [...windows].sort((a, b) => rank(a.label) - rank(b.label)).slice(0, 3);
+  return [...windows].sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+}
+
+function filterQuotaWindowsForProvider(id, windows) {
+  return filterVisibleWindows(windows, id, {
+    show_five_hour: showFiveHour,
+    show_weekly: showWeekly,
+    credit_display_mode: creditDisplayMode,
+    hidden_windows: hiddenWindows,
+  });
 }
 
 
@@ -636,13 +987,8 @@ function prioritizeQuotaWindows(windows) {
 
 const cardMenu = $("#card-menu");
 const TIME_WINDOW_TOOLS = new Set(["codex", "claude", "antigravity", "kimi", "opencode"]);
+const CREDIT_COST_TOOLS = new Set(["openrouter", "magnific"]);
 const DENSITIES = [["icon", "Só ícone"], ["state", "Ícone + estado"], ["full", "Dados completos"]];
-
-function quotaWindowKind(label) {
-  if (/5\s*h|5 horas|session|sess[aã]o/i.test(label ?? "")) return "five_hour";
-  if (/seman|week/i.test(label ?? "")) return "weekly";
-  return "other";
-}
 
 function closeCardMenu() {
   cardMenu.hidden = true;
@@ -663,9 +1009,11 @@ async function saveCardPreferences(id, density, hidden) {
   try {
     const prefs = await window.__TAURI__.core.invoke("set_card_preferences", { provider: id, density, hiddenWindows: hidden });
     cardDensity = prefs.card_density ?? {}; hiddenWindows = prefs.hidden_windows ?? {};
+    lastTuringFrameKey = null;
     render();
     const card = providerCards.get(id);
     if (card?.lastQuota) renderQuota(card, card.lastQuota);
+    if (turingActive()) void pushTuringFrame();
   } catch (error) { $("#settings-status").textContent = String(error); }
 }
 
@@ -709,14 +1057,21 @@ function openCardMenu(id, button) {
   const hidden = hiddenWindows[id] ?? [];
   items.push(menuGroup("Nível visual"));
   for (const [value, label] of DENSITIES) items.push(menuItem(label, () => saveCardPreferences(id, value, hidden), { checked: density === value }));
+  const windowChoices = [];
   if (TIME_WINDOW_TOOLS.has(id)) {
+    windowChoices.push(["five_hour", "5 horas", showFiveHour]);
+    windowChoices.push(["weekly", "Semanal", showWeekly]);
+    if (id === "claude") windowChoices.push(["api_cost", "Custo API", creditDisplayMode !== "credits"]);
+  } else if (CREDIT_COST_TOOLS.has(id)) {
+    windowChoices.push(["credits", "Créditos disponíveis", creditDisplayMode !== "api_cost"]);
+    windowChoices.push(["api_cost", "Custo API", creditDisplayMode !== "credits"]);
+  }
+  if (windowChoices.length) {
     items.push(menuGroup("Janelas visíveis"));
-    for (const [kind, label] of [["five_hour", "5 horas"], ["weekly", "Semanal"]]) {
-      const shown = !hidden.includes(kind);
-      // The last visible window stays: a card with no rows would read as "no data".
-      const lastOne = shown && ["five_hour", "weekly"].filter((other) => !hidden.includes(other)).length <= 1;
+    for (const [kind, label, globalOn] of windowChoices) {
+      const shown = globalOn && !hidden.includes(kind);
       items.push(menuItem(label, () => saveCardPreferences(id, density, shown ? [...hidden, kind] : hidden.filter((other) => other !== kind)),
-        { checked: shown, disabled: lastOne }));
+        { checked: shown, disabled: !globalOn, hint: !globalOn ? "Desativado nas Configurações → Aparência" : "" }));
     }
   }
   if (visibleProviders.length > 1) items.push(menuItem("Ocultar esta ferramenta", () => saveProviderPreferences(providerOrder, visibleProviders.filter((other) => other !== id))));
@@ -773,17 +1128,19 @@ function renderClassicBody(card, quota, windows) {
   const id = card.card.dataset.provider;
   const accent = providerAccent[id] ?? providerAccent.fallback;
   const stale = Boolean(quota?.stale);
-  const five = windows.find((window) => quotaWindowKind(window.label) === "five_hour");
-  const week = windows.find((window) => quotaWindowKind(window.label) === "weekly");
+  const five = windows.find((window) => quotaWindowKind(window.label, window) === "five_hour");
+  const week = windows.find((window) => quotaWindowKind(window.label, window) === "weekly");
   const both = Boolean(five && week);
   const left = (window) => 100 - (Number(window?.used_percent) || 0);
-  const kind = both ? (classicView[id] ?? (left(week) < left(five) ? "weekly" : "five_hour")) : five ? "five_hour" : week ? "weekly" : "other";
+  const kind = both ? (classicView[id] ?? (left(week) < left(five) ? "weekly" : "five_hour")) : five ? "five_hour" : week ? "weekly" : quotaWindowKind(windows[0]?.label, windows[0]);
   const main = kind === "weekly" ? week : kind === "five_hour" ? five : windows[0];
+  const mainKind = quotaWindowKind(main?.label, main);
+  const isMeteredApiCost = mainKind === "api_cost" && main?.group === "Anthropic API";
   const balance = main?.amount != null;
   const body = element("div", "classic-body");
 
   const top = element("div", "classic-top");
-  top.append(element("span", "classic-label", kind === "weekly" ? "USO SEMANAL" : kind === "five_hour" ? "USO 5 HORAS" : balance ? "SALDO" : "USO POR MODELO"));
+  top.append(element("span", "classic-label", kind === "weekly" ? "USO SEMANAL" : kind === "five_hour" ? "USO 5 HORAS" : mainKind === "api_cost" ? "CUSTO API" : balance ? "SALDO" : "USO POR MODELO"));
   if (both) {
     // Two dots: this card can switch between the 5-hour and weekly windows.
     const dots = element("button", "classic-dots");
@@ -806,11 +1163,15 @@ function renderClassicBody(card, quota, windows) {
   const used = Math.round(Math.max(0, Math.min(100, Number(main?.used_percent) || 0)));
   const expired = Number.isFinite(main?.resets_at) && main.resets_at <= Date.now() / 1000;
   const figure = element("div", "classic-figure");
-  const number = element("strong", "classic-number", main && !expired ? `${used}%` : "--");
+  const number = element("strong", "classic-number", !main || expired ? "--" : isMeteredApiCost ? (main.amount?.replace(/\s+gastos$/, "") ?? "--") : `${used}%`);
+  if (isMeteredApiCost) number.style.fontSize = "26px";
   number.style.color = !main || expired ? "#46506a" : stale ? "rgb(152,160,196)" : used >= 90 ? "rgb(255,72,110)" : "#f6f8fc";
   const side = element("span", "classic-side");
-  if (main && !expired) side.append(element("b", "", main.amount ?? `${100 - used}%`), element("small", "", main.amount ? "disponível" : "restante"));
-  else side.append(element("small", "", quota?.error ? "sem dados" : expired ? "aguardando" : "não informado"));
+  if (main && !expired) {
+    if (isMeteredApiCost) side.append(element("b", "", "30 dias"), element("small", "", "Anthropic API"));
+    else if (mainKind === "api_cost") side.append(element("b", "", main.amount ?? `${used}%`), element("small", "", "consumido"));
+    else side.append(element("b", "", main.amount ?? `${100 - used}%`), element("small", "", main.amount ? "disponível" : "restante"));
+  } else side.append(element("small", "", quota?.error ? "sem dados" : expired ? "aguardando" : "não informado"));
   figure.append(number, side);
   body.append(figure);
 
@@ -834,8 +1195,9 @@ function renderClassicBody(card, quota, windows) {
   body.append(status);
 
   // The other window as a thin bar, so both stay visible at once.
-  const other = both ? (kind === "weekly" ? five : week) : null;
+  const other = both ? (kind === "weekly" ? five : week) : windows.find((item) => item !== main) ?? null;
   if (other) {
+    const otherKind = quotaWindowKind(other.label, other);
     const row = element("div", "classic-other");
     const thin = element("div", "classic-thin");
     const fill = element("span");
@@ -845,7 +1207,9 @@ function renderClassicBody(card, quota, windows) {
     thin.append(fill);
     const otherPace = paceFlag(other, stale);
     if (otherPace) thin.append(otherPace.flag);
-    const label = element("b", "", `${kind === "weekly" ? "5H" : "SEM"} ${otherUsed}%${otherPace && Math.abs(otherPace.delta) > 3 ? ` ${otherPace.delta > 0 ? "+" : "-"}${Math.round(Math.abs(otherPace.delta))}` : ""}`);
+    const tag = otherKind === "five_hour" ? "5H" : otherKind === "weekly" ? "SEM" : otherKind === "api_cost" ? "API" : "SALDO";
+    const text = otherKind === "api_cost" && other.amount ? `${tag} ${other.amount}` : `${tag} ${otherUsed}%${otherPace && Math.abs(otherPace.delta) > 3 ? ` ${otherPace.delta > 0 ? "+" : "-"}${Math.round(Math.abs(otherPace.delta))}` : ""}`;
+    const label = element("b", "", text);
     if (otherPace) label.style.color = PACE_COLOR(otherPace.delta);
     row.append(thin, label);
     body.append(row);
@@ -854,9 +1218,9 @@ function renderClassicBody(card, quota, windows) {
   const box = element("div", "classic-reset");
   const clock = element("i", "classic-clock"); clock.style.borderColor = accent; clock.style.setProperty("--hand", accent);
   const copy = element("div", "classic-reset-copy");
-  copy.append(element("small", "", "RENOVA EM"));
+  copy.append(element("small", "", mainKind === "api_cost" || mainKind === "credits" ? "COBRANÇA" : "RENOVA EM"));
   const when = Number.isFinite(main?.resets_at) && !expired ? new Date(main.resets_at * 1000) : null;
-  copy.append(element("strong", "", quota?.error && !main ? "sem dados" : when ? formatResetDuration(main.resets_at) : expired ? "renovando" : "--"));
+  copy.append(element("strong", "", quota?.error && !main ? "sem dados" : when ? formatResetDuration(main.resets_at) : expired ? "renovando" : mainKind === "api_cost" ? "Por uso" : mainKind === "credits" ? "Pré-pago" : "--"));
   const date = element("div", "classic-reset-date");
   if (when) {
     date.append(element("span", "", when.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "").replace(/^\w/, (c) => c.toUpperCase())),
@@ -867,35 +1231,151 @@ function renderClassicBody(card, quota, windows) {
   card.limits.append(body);
 }
 
+const BRAND_ACCENT = {
+  codex: "#1e92ff",
+  claude: "#ff6c1c",
+  antigravity: "#4285f4",
+  magnific: "#be4cff",
+  figma: "#f25740",
+  openrouter: "#9655ff",
+};
+const BRAND_STATE_COLOR = {
+  working: "#3cffaa",
+  waiting: "#ffbe46",
+  idle: "#9655ff",
+  unknown: "#686e96",
+};
+let lastTrayPayloadKey = "", lastBrandMarkKey = "";
+
+function tightestRemainingPercent(id, quota) {
+  const raw = quota?.windows ?? [];
+  if (!raw.length) return null;
+  const now = Date.now() / 1000;
+  const windows = filterQuotaWindowsForProvider(id, raw);
+  let tightest = null;
+  for (const w of windows) {
+    if (id !== "antigravity" && quotaWindowKind(w.label, w) === "api_cost") continue;
+    if (Number.isFinite(w.resets_at) && w.resets_at <= now) continue;
+    const used = Number(w.used_percent);
+    if (!Number.isFinite(used)) continue;
+    const remaining = Math.max(0, Math.min(100, 100 - used));
+    tightest = tightest === null ? remaining : Math.min(tightest, remaining);
+  }
+  return tightest;
+}
+
+function buildTrayGauges() {
+  const visible = providerOrder.filter((id) => visibleProviders.includes(id));
+  const ids = visible.length ? visible : ["codex", "claude"];
+  const gauges = [];
+  const tipLines = [];
+  for (const id of ids) {
+    const density = cardDensity[id] ?? "full";
+    const state = providerStates.get(id) ?? "unknown";
+    const quota = providerCards.get(id)?.lastQuota;
+    const remaining = density === "full" ? tightestRemainingPercent(id, quota) : null;
+    gauges.push({
+      accent: BRAND_ACCENT[id] ?? providerAccent[id] ?? "#55b9ff",
+      remaining,
+      state,
+      density,
+    });
+    if (density !== "icon") {
+      const shortName = (labels[id] ?? id).replace(" Code", "").replace("ChatGPT ", "");
+      const stateWord = (stateLabels[state] ?? "Sem sinal").toLowerCase();
+      if (density === "state") tipLines.push(`${shortName}: ${stateWord}`);
+      else if (remaining !== null) tipLines.push(`${shortName}: ${Math.round(remaining)}% restante · ${stateWord}`);
+      else tipLines.push(`${shortName}: sem dados · ${stateWord}`);
+    }
+  }
+  return { gauges, tooltip: tipLines.length ? tipLines.join("\n") : "QuotaDesk" };
+}
+
+function updateBrandMark(gauges) {
+  const mark = $(".brand-mark");
+  if (!mark) return;
+  const key = gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}`).join("|");
+  if (key === lastBrandMarkKey) return;
+  lastBrandMarkKey = key;
+  const bars = gauges.map((g) => {
+    const bar = document.createElement("i");
+    bar.style.setProperty("--bar-accent", g.accent);
+    if (g.density === "state") {
+      bar.classList.add("is-state");
+      const marker = document.createElement("span");
+      marker.style.setProperty("--state-color", BRAND_STATE_COLOR[g.state] ?? BRAND_STATE_COLOR.unknown);
+      bar.append(marker);
+    } else if (g.density !== "icon" && g.remaining !== null) {
+      const fill = document.createElement("span");
+      const pct = Math.max(0, Math.min(100, g.remaining));
+      fill.style.setProperty("--bar-fill", pct > 0 ? `${Math.max(5, Math.round(pct))}%` : "0%");
+      fill.style.setProperty("--bar-color", pct <= 10 ? "#ff486e" : g.accent);
+      bar.append(fill);
+    }
+    return bar;
+  });
+  mark.replaceChildren(...bars);
+}
+
+function syncTrayIcon() {
+  const { gauges, tooltip } = buildTrayGauges();
+  updateBrandMark(gauges);
+  const key = `${gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}`).join(";")}|${tooltip}`;
+  if (key === lastTrayPayloadKey) return;
+  lastTrayPayloadKey = key;
+  void window.__TAURI__?.core?.invoke?.("set_tray_gauges", { gauges, tooltip }).catch(() => {});
+}
+
 function renderQuota(card, quota) {
   card.limits.replaceChildren();
   card.lastQuota = quota;
-  // Windows the user switched off in the card menu, unless that would leave the card empty.
-  const hiddenKinds = hiddenWindows[card.card.dataset.provider] ?? [];
-  let ownWindows = quota?.windows ?? [];
-  const kept = ownWindows.filter((window) => !hiddenKinds.includes(quotaWindowKind(window.label)));
-  if (kept.length) ownWindows = kept;
-  const sortedWindows = ownWindows.length ? prioritizeQuotaWindows(ownWindows) : quota?.windows;
+  const id = card.card.dataset.provider;
+  const resetInfo = formatResetCredits(quota?.resets);
+  if (card.resetBadge) {
+    if (resetInfo && resetInfo.available > 0) {
+      card.resetBadge.hidden = false;
+      card.resetBadge.classList.remove("is-empty");
+      card.resetBadge.textContent = resetInfo.badge;
+      card.resetBadge.title = resetInfo.tooltip;
+    } else if (resetInfo) {
+      card.resetBadge.hidden = false;
+      card.resetBadge.classList.add("is-empty");
+      card.resetBadge.textContent = resetInfo.badge;
+      card.resetBadge.title = resetInfo.tooltip;
+    } else {
+      card.resetBadge.hidden = true;
+      card.resetBadge.textContent = "";
+      card.resetBadge.title = "";
+    }
+  }
+  const rawWindows = quota?.windows ?? [];
+  const ownWindows = filterQuotaWindowsForProvider(id, rawWindows);
+  const sortedWindows = ownWindows.length ? prioritizeQuotaWindows(ownWindows) : [];
   if (document.body.classList.contains("is-retro") && ownWindows.length) {
     // The retro look brings back the original card: one big window per card instead of stacked rows.
     card.limits.hidden = false;
     renderClassicBody(card, quota, ownWindows);
     applyCardFreshness(card, quota);
+    syncTrayIcon();
     return;
   }
   const normalizedQuota = quota ? { ...quota, windows: sortedWindows } : quota;
-  const presentedRows = buildQuotaRows(normalizedQuota, card.card.dataset.provider);
-  if (sortedWindows?.length) {
+  const presentedRows = buildQuotaRows(normalizedQuota, id);
+  if (sortedWindows.length) {
     card.limits.hidden = false;
     for (const [index, source] of sortedWindows.entries()) {
       const window = presentedRows[index];
+      const wKind = quotaWindowKind(source.label, source);
+      const isMeteredApiCost = wKind === "api_cost" && source.group === "Anthropic API";
       const used = window.usedPercent;
-      const row = document.createElement("div"); row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${window.status === "expired" ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}`;
-      const heading = createQuotaHeading(source.label || "Uso", used === null ? "--" : used.toFixed(0)+"%");
+      const row = document.createElement("div"); row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${window.status === "expired" ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}${isMeteredApiCost ? " is-cost" : ""}`;
+      const heading = isMeteredApiCost
+        ? createQuotaHeading(source.label || "Custo API", source.amount?.replace(/\s+gastos$/, "") ?? "--", "")
+        : createQuotaHeading(source.label || "Uso", used === null ? "--" : used.toFixed(0) + "%", "usado");
       const track = document.createElement("div"); track.className = "quota-track";
-      if (used !== null) { track.setAttribute("role", "meter"); track.setAttribute("aria-valuenow", String(used)); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); }
+      if (!isMeteredApiCost && used !== null) { track.setAttribute("role", "meter"); track.setAttribute("aria-valuenow", String(used)); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); }
       else track.setAttribute("aria-hidden", "true");
-      const fill = document.createElement("span"); fill.style.width = used === null ? "0%" : used+"%"; track.append(fill);
+      const fill = document.createElement("span"); fill.style.width = isMeteredApiCost || used === null ? "0%" : used + "%"; track.append(fill);
       // Even-pace marker (WinForms): where usage would be if spent evenly across the window.
       const duration = windowDurationSeconds(source.label);
       if (duration && window.resetAt && window.status === "available") {
@@ -907,8 +1387,8 @@ function renderQuota(card, quota) {
         }
       }
       const footer = document.createElement("div"); footer.className = "quota-footer";
-      const baseRemaining = window.amount ?? (window.remainingPercent === null ? window.resetHint : `${window.remainingPercent.toFixed(0)}% restante`);
-      const baseReset = window.resetAt ? (window.status === "expired" ? "renovação pendente" : `renova em ${formatResetDuration(window.resetAt)}`) : "";
+      const baseRemaining = isMeteredApiCost ? "Anthropic Analytics API · 30 dias" : (window.amount ?? (window.remainingPercent === null ? window.resetHint : `${window.remainingPercent.toFixed(0)}% restante`));
+      const baseReset = window.resetAt ? (window.status === "expired" ? "renovação pendente" : `renova em ${formatResetDuration(window.resetAt)}`) : (wKind === "api_cost" ? "por uso" : wKind === "credits" ? "saldo" : "");
       const remaining = document.createElement("span"); remaining.textContent = baseRemaining;
       const reset = document.createElement("span"); reset.textContent = baseReset;
       footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
@@ -928,8 +1408,27 @@ function renderQuota(card, quota) {
         });
       }
     }
-    if (["magnific", "openrouter"].includes(card.card.dataset.provider)) appendCreditPacePlaceholder(card.limits, quota.demo_pace);
+    if (["magnific", "openrouter"].includes(id) && sortedWindows.length < 2) appendCreditPacePlaceholder(card.limits, quota.demo_pace);
+    if (resetInfo) {
+      const resetRow = document.createElement("div");
+      resetRow.className = `quota-resets${resetInfo.available > 0 ? "" : " is-empty"}`;
+      resetRow.title = resetInfo.tooltip;
+      const left = document.createElement("span");
+      left.textContent = resetInfo.available > 0 ? `↻ ${resetInfo.countLabel}` : resetInfo.countLabel;
+      const right = document.createElement("span");
+      right.textContent = resetInfo.expiryShort;
+      resetRow.append(left, right);
+      card.limits.append(resetRow);
+    }
     if (quota.stale) { const stale = document.createElement("small"); stale.className = "quota-stale"; stale.textContent = "Leitura desatualizada"; card.limits.append(stale); }
+  } else if (rawWindows.length) {
+    card.limits.hidden = false;
+    const row = document.createElement("div"); row.className = "quota-row is-unknown";
+    const heading = createQuotaHeading("Janelas", "ocultas", "");
+    const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
+    const footer = document.createElement("div"); footer.className = "quota-footer";
+    const info = document.createElement("span"); info.textContent = "Ajuste em Configurações ou no menu ⋯";
+    footer.append(info); row.append(heading, track, footer); card.limits.append(row);
   } else if (quota.error) {
     card.limits.hidden = false;
     for (const window of presentedRows) {
@@ -942,14 +1441,13 @@ function renderQuota(card, quota) {
       const reset = document.createElement("span"); reset.textContent = "";
       footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
     }
-    if (["magnific", "openrouter"].includes(card.card.dataset.provider)) appendCreditPacePlaceholder(card.limits);
+    if (["magnific", "openrouter"].includes(id)) appendCreditPacePlaceholder(card.limits);
   } else {
     card.limits.hidden = false;
-    const id = card.card.dataset.provider;
-    const windows = ["codex", "claude", "kimi", "opencode"].includes(id)
-      ? ["5 HORAS", "SEMANAL"]
-      : [id === "magnific" || id === "openrouter" ? "CRÉDITOS" : "LIMITES"];
-    for (const label of windows) {
+    const placeholders = ["codex", "claude", "kimi", "opencode"].includes(id)
+      ? [showFiveHour ? "5 HORAS" : null, showWeekly ? "SEMANAL" : null].filter(Boolean)
+      : [id === "magnific" || id === "openrouter" ? (creditDisplayMode === "api_cost" ? "CUSTO API" : "CRÉDITOS") : "LIMITES"];
+    for (const label of placeholders) {
       const row = document.createElement("div"); row.className = "quota-row is-unknown";
       const heading = createQuotaHeading(label, "--");
       const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
@@ -962,14 +1460,18 @@ function renderQuota(card, quota) {
     if (["magnific", "openrouter"].includes(id)) appendCreditPacePlaceholder(card.limits);
   }
   applyCardFreshness(card, quota);
+  syncTrayIcon();
 }
-function createQuotaHeading(label, value) {
+function createQuotaHeading(label, value, captionText = "usado") {
   const heading = document.createElement("div"); heading.className = "quota-heading";
   const title = document.createElement("strong"); title.textContent = label;
   const used = document.createElement("span"); used.className = "quota-used";
-  const caption = document.createElement("small"); caption.textContent = "usado";
+  if (captionText) {
+    const caption = document.createElement("small"); caption.textContent = captionText;
+    used.append(caption);
+  }
   const amount = document.createElement("strong"); amount.textContent = value;
-  used.append(caption, amount); heading.append(title, used);
+  used.append(amount); heading.append(title, used);
   return heading;
 }
 function formatResetDuration(resetAt) {
@@ -1123,15 +1625,19 @@ function stepAntigravityGroup(step) {
   if (card && lastAntigravitySnapshot) applyAntigravitySnapshot(card, lastAntigravitySnapshot);
 }
 
-function visibleTuringProviders() {
+function orderedPanelTuringCandidates() {
   return buildMonitorModel(order.map((id) => ({ id, label: labels[id] })), {
     provider_order: providerOrder,
     visible_providers: visibleProviders,
   }, 3).visibleProviders.map((provider) => provider.selectedMember.id);
 }
 
+function visibleTuringProviders() {
+  return resolveTuringProviders(orderedPanelTuringCandidates(), turingVisibleProviders);
+}
+
 function turingPagesCount() {
-  return Math.max(1, Math.ceil(visibleTuringProviders().length / 3));
+  return turingPageCount(visibleTuringProviders().length, turingProvidersPerPage);
 }
 
 function turingWeatherKind(snapshot) {
@@ -1213,150 +1719,557 @@ function overallTuringHealth(ids) {
   return "live";
 }
 
-function drawTuringClockWeather(ctx, rightX, topY, overallHealth = "live") {
-  const timeText = new Intl.DateTimeFormat("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date());
-  const tempText = formatTemperature(weatherSnapshot?.temperature_c, weatherUnit);
-  const kind = turingWeatherKind(weatherSnapshot);
+function roundedRectPath(target, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  target.beginPath();
+  target.moveTo(x + radius, y);
+  target.arcTo(x + w, y, x + w, y + h, radius);
+  target.arcTo(x + w, y + h, x, y + h, radius);
+  target.arcTo(x, y + h, x, y, radius);
+  target.arcTo(x, y, x + w, y, radius);
+  target.closePath();
+}
 
-  ctx.save();
-  ctx.font = "bold 11px Consolas, monospace";
-  const timeW = ctx.measureText(timeText).width;
-  const tempW = ctx.measureText(tempText).width;
-  const iconSize = 14;
-  const pillW = Math.ceil(10 + timeW + 8 + iconSize + 5 + tempW + 14);
-  const pillH = 20;
-  const pillX = rightX - pillW;
-  const pillY = topY;
+function turingShortName(id) {
+  return (labels[id] ?? id).replace("ChatGPT ", "").replace("Google ", "").replace(" Code", "").replace(" Agent", "");
+}
 
-  ctx.fillStyle = "rgba(8, 10, 16, 0.78)";
-  ctx.strokeStyle = "#30394b";
-  ctx.lineWidth = 1;
-  ctx.fillRect(pillX, pillY, pillW, pillH);
-  ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, pillH - 1);
+function turingConsumptionColor(used, stale, valid = true) {
+  if (!valid) return "#686e96";
+  const base = used >= 100 ? [240, 36, 56] : used >= 90 ? [255, 72, 110] : used >= 70 ? [255, 190, 70] : [46, 230, 196];
+  return stale ? rgb(mix(base, [104, 110, 150], 0.55)) : rgb(base);
+}
 
-  drawTuringFreshnessLed(ctx, pillX + 5, pillY + 7, overallHealth);
+function turingRowsForProvider(id) {
+  const card = providerCards.get(id);
+  const quota = card?.lastQuota;
+  const filtered = filterQuotaWindowsForProvider(id, quota?.windows ?? []);
+  const rows = [];
+  const five = filtered.find((w) => quotaWindowKind(w.label, w) === "five_hour");
+  const week = filtered.find((w) => quotaWindowKind(w.label, w) === "weekly");
+  const credits = filtered.find((w) => quotaWindowKind(w.label, w) === "credits");
+  const apiCost = filtered.find((w) => quotaWindowKind(w.label, w) === "api_cost");
+  if (five) rows.push({ tag: "5H", longTag: "5 HORAS", kind: "five_hour", window: five });
+  if (week) rows.push({ tag: "SEM", longTag: "SEMANAL", kind: "weekly", window: week });
+  if (credits) rows.push({ tag: "SALDO", longTag: "CRÉDITOS", kind: "credits", window: credits });
+  if (apiCost) rows.push({ tag: "API", longTag: "CUSTO API", kind: "api_cost", window: apiCost });
+  if (!rows.length && filtered[0]) {
+    const first = filtered[0];
+    const name = (first.group ?? first.label ?? "COTA").toUpperCase();
+    rows.push({ tag: name.slice(0, 5), longTag: name.slice(0, 9), kind: "other", window: first });
+  }
+  return { quota, rows: rows.slice(0, 2) };
+}
 
-  ctx.fillStyle = "#ff8a36";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(timeText, pillX + 14, pillY + pillH / 2 + 0.5);
+function drawTuringHeader(target, width, headerH, ids, compactHeader = false) {
+  const pad = 6;
+  // Brand tile (dual blue/orange bar inside crisp frame, like TrayIconRenderer.Logo)
+  const logoSize = compactHeader ? 20 : 24;
+  const lx = pad + 2, ly = Math.round((headerH - logoSize) / 2);
+  target.fillStyle = "#111725";
+  target.strokeStyle = "#e8eef8";
+  target.lineWidth = 1.6;
+  roundedRectPath(target, lx, ly, logoSize, logoSize, 4);
+  target.fill();
+  target.stroke();
+  const barW = Math.floor((logoSize - 8) / 2);
+  target.fillStyle = "#249eff";
+  target.fillRect(lx + 3, ly + 3, barW, logoSize - 6);
+  target.fillStyle = "#ff6b16";
+  target.fillRect(lx + logoSize - 3 - barW, ly + 3, barW, logoSize - 6);
 
-  const iconX = pillX + 14 + timeW + 6;
-  drawTuringWeatherIcon(ctx, kind, iconX, pillY + (pillH - iconSize) / 2, iconSize);
+  // Wordmark: QUOTA DESK
+  const textX = lx + logoSize + 7;
+  target.font = `bold ${compactHeader ? 13 : 15}px "Exo 2", "Segoe UI", sans-serif`;
+  target.textAlign = "left";
+  target.textBaseline = "middle";
+  target.fillStyle = "#f0f2f8";
+  target.fillText("QUOTA", textX, headerH / 2 + 1);
+  const quotaW = target.measureText("QUOTA").width;
+  target.fillStyle = "#ff6c1c";
+  target.fillText("DESK", textX + quotaW + 3, headerH / 2 + 1);
 
-  ctx.fillStyle = "#eaf0fa";
-  ctx.fillText(tempText, iconX + iconSize + 4, pillY + pillH / 2 + 0.5);
-  ctx.restore();
+  // Right side: freshness LED + clock + weather icon + temperature (restored layout + time/temp improvements)
+  const timeText = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  const tempText = weatherEnabled || uiDemoMode ? formatTemperature(weatherSnapshot?.temperature_c, weatherUnit) : "";
+  const overallHealth = overallTuringHealth(ids);
+
+  target.save();
+  target.font = `bold ${compactHeader ? 11 : 12}px "JetBrains Mono", Consolas, monospace`;
+  target.textAlign = "right";
+  target.textBaseline = "middle";
+  let cursorX = width - pad - 2;
+  if (tempText) {
+    target.fillStyle = "#eaf0fa";
+    target.fillText(tempText, cursorX, headerH / 2 + 1);
+    cursorX -= target.measureText(tempText).width + 4;
+    const iconSize = compactHeader ? 13 : 14;
+    drawTuringWeatherIcon(target, turingWeatherKind(weatherSnapshot), cursorX - iconSize, (headerH - iconSize) / 2, iconSize);
+    cursorX -= iconSize + 7;
+  }
+  target.fillStyle = "#ff8a36";
+  target.fillText(timeText, cursorX, headerH / 2 + 1);
+  cursorX -= target.measureText(timeText).width + 9;
+  drawTuringFreshnessLed(target, cursorX - 3, Math.round(headerH / 2 - 3), overallHealth);
+  target.restore();
+
+  target.fillStyle = "#262e44";
+  target.fillRect(pad, headerH - 1, width - pad * 2, 1.5);
+}
+
+function drawTuringLoftStrip(target, rect, visibleIds, radius = 6) {
+  const rooms = visibleIds.map((id) => manifest.providers.find((entry) => entry.id === id)).filter(Boolean);
+  if (!rooms.length) return;
+  const roomW = manifest.providers[1].room[1];
+  const worldW = roomW * rooms.length;
+  target.save();
+  roundedRectPath(target, rect.x, rect.y, rect.w, rect.h, radius);
+  target.clip();
+  target.fillStyle = "#080a12";
+  target.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+  // Preserve aspect ratio or crop smoothly when solo column is tall
+  const srcAspect = worldW / manifest.height;
+  const dstAspect = rect.w / rect.h;
+  let scale, offsetX = 0, offsetY = 0;
+  if (dstAspect < srcAspect * 0.85) {
+    scale = rect.h / manifest.height;
+    offsetX = (rect.w - worldW * scale) / 2;
+  } else {
+    scale = rect.w / worldW;
+    offsetY = Math.round((rect.h - manifest.height * scale) * 0.6);
+  }
+
+  target.save();
+  target.translate(rect.x + offsetX, rect.y + offsetY);
+  target.scale(scale, scale);
+  drawSceneSky(target, worldW, manifest.height, weatherTick);
+  target.imageSmoothingEnabled = false;
+  rooms.forEach((room, slot) => {
+    const destX = slot * roomW;
+    const sourceX = room.room[0];
+    target.drawImage(plate, sourceX * 2, 0, roomW * 2, manifest.height * 2, destX, 0, roomW, manifest.height);
+    const id = room.id;
+    const state = providerStates.get(id) ?? "unknown";
+    const freshness = providerFreshness.get(id) ?? "live";
+    if (room.screen) {
+      const [sx, sy, sw, sh] = room.screen;
+      paintMonitorScreen(target, destX + sx - sourceX, sy, sw, sh, id, state, monitorFrame + slot * 5, freshness);
+    }
+    const pose = personaPose(id, state, slot, turingFrame);
+    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
+    if (sprite) {
+      const w = sprite.width * room.spriteScale, h = sprite.height * room.spriteScale;
+      const sx = destX + room.seat - sourceX;
+      target.drawImage(sprite, sx - w / 2, manifest.floorY - h, w, h);
+    }
+    if (room.head) {
+      const hx = destX + room.head[0] - sourceX, hy = room.head[1];
+      if (pose === "sleep") drawSleepZzz(target, hx + 24, hy + 10, turingFrame + slot * 7, 2.6);
+      else if (pose === "wait") drawThinkingBubble(target, hx + 26, hy - 8, turingFrame + slot * 2, providerAccent[id] ?? "#55b9ff", 1);
+    }
+    drawTuringFreshnessLed(target, destX + 8, 8, freshness);
+  });
+  flashScene(target, worldW, manifest.height);
+  target.restore();
+  target.restore();
+
+  target.strokeStyle = "#262e44";
+  target.lineWidth = 1.5;
+  roundedRectPath(target, rect.x, rect.y, rect.w, rect.h, radius);
+  target.stroke();
+}
+
+function drawTuringLogo(target, id, x, y, size) {
+  target.save();
+  roundedRectPath(target, x, y, size, size, 5);
+  target.fillStyle = "#f8f8f8";
+  target.fill();
+  target.clip();
+  const img = logos.get(id);
+  if (img) target.drawImage(img, x + 2, y + 2, size - 4, size - 4);
+  target.restore();
+}
+
+function drawTuringFooter(target, width, height, footerH, pageIndex, totalVisible, shownCount) {
+  if (!footerH || totalVisible <= turingProvidersPerPage) return;
+  const pages = turingPageCount(totalVisible, turingProvidersPerPage);
+  const fy = height - footerH + 5;
+  target.save();
+  target.font = '700 10.5px "JetBrains Mono", Consolas, monospace';
+  target.fillStyle = "#c8d3e8";
+  target.textAlign = "left";
+  target.textBaseline = "middle";
+  const start = pageIndex * turingProvidersPerPage + 1;
+  const end = Math.min(totalVisible, start + Math.max(1, shownCount) - 1);
+  target.fillText(start === end ? `${start}/${totalVisible}` : `${start}-${end}/${totalVisible}`, 8, fy + 3);
+
+  const spacing = 12, dotR = 3.2;
+  const dx = (width - (pages - 1) * spacing) / 2;
+  for (let p = 0; p < pages; p++) {
+    target.fillStyle = p === pageIndex ? "#f4f8ff" : "#5e6a88";
+    target.beginPath();
+    target.arc(dx + p * spacing, fy + 3, dotR, 0, Math.PI * 2);
+    target.fill();
+  }
+
+  if (turingPageSeconds > 0 && turingShowPersonas && (animatePersonas || animateMonitors)) {
+    const barW = 54, barX = width - 8 - barW;
+    target.fillStyle = "#1e2436";
+    target.fillRect(barX, fy + 1, barW, 3);
+    const stepFrames = Math.max(8, turingPageSeconds * 8);
+    const progress = ((turingFrame % stepFrames) + 1) / stepFrames;
+    target.fillStyle = "#9fb0d4";
+    target.fillRect(barX, fy + 1, Math.round(barW * progress), 3);
+  }
+  target.restore();
+}
+
+function drawTuringQuotaRow(target, area, row, stale, typography, now) {
+  const w = row.window;
+  const wKind = quotaWindowKind(w.label, w);
+  const isMeteredApi = wKind === "api_cost" && w.group === "Anthropic API";
+  const expired = Number.isFinite(w.resets_at) && w.resets_at <= now;
+  const used = Math.round(Math.max(0, Math.min(100, Number(w.used_percent) || 0)));
+  const color = turingConsumptionColor(used, stale, !expired);
+
+  target.save();
+  const topBandH = Math.max(typography.labelFontPx + 2, typography.percentFontPx);
+  const barGap = 3;
+  const subGap = Math.max(3, Math.round(typography.subFontPx * 0.35));
+  const totalH = topBandH + barGap + typography.barH + subGap + typography.subFontPx;
+  const topPad = Math.max(2, Math.round((area.h - totalH) / 2));
+  const topY = area.y + topPad;
+
+  const labelText = area.w >= 130 ? row.longTag : row.tag;
+  target.font = `700 ${typography.labelFontPx}px "JetBrains Mono", Consolas, monospace`;
+  target.fillStyle = "#bfd0ea";
+  target.textAlign = "left";
+  target.textBaseline = "middle";
+  const pctStr = expired ? "--" : isMeteredApi ? (w.amount?.replace(/\s+gastos$/, "") ?? "--") : `${used}%`;
+  const pctFontPx = isMeteredApi ? Math.max(13, Math.round(typography.percentFontPx * 0.72)) : typography.percentFontPx;
+  target.font = `700 ${pctFontPx}px "Exo 2", sans-serif`;
+  const pctW = target.measureText(pctStr).width;
+
+  target.font = `700 ${typography.labelFontPx}px "JetBrains Mono", Consolas, monospace`;
+  target.fillText(labelText, area.x, topY + topBandH * 0.56, Math.max(30, area.w - pctW - 8));
+
+  target.font = `700 ${pctFontPx}px "Exo 2", sans-serif`;
+  target.fillStyle = stale ? "#b8c3dc" : used >= 90 ? "#ff5277" : "#f8fafc";
+  target.textAlign = "right";
+  target.textBaseline = "middle";
+  target.fillText(pctStr, area.x + area.w, topY + topBandH * 0.5);
+
+  const barY = topY + topBandH + barGap;
+  const barH = typography.barH;
+  target.fillStyle = "#192338";
+  roundedRectPath(target, area.x, barY, area.w, barH, barH / 2);
+  target.fill();
+  if (!isMeteredApi && !expired && used > 0) {
+    target.fillStyle = color;
+    roundedRectPath(target, area.x, barY, Math.max(barH, (area.w * used) / 100), barH, barH / 2);
+    target.fill();
+  }
+  const pace = !stale && !expired ? pacePercent(w) : null;
+  if (pace !== null) {
+    const mx = area.x + (area.w * pace) / 100;
+    target.fillStyle = "#05080e";
+    target.fillRect(mx - 2, barY - 2, 4, barH + 4);
+    target.fillStyle = PACE_COLOR(used - pace);
+    target.fillRect(mx - 1, barY - 1, 2, barH + 2);
+  }
+
+  const subY = Math.min(area.y + area.h - typography.subFontPx - 2, barY + barH + subGap);
+  target.font = `600 ${typography.subFontPx}px "JetBrains Mono", Consolas, monospace`;
+  target.textBaseline = "top";
+  const leftText = isMeteredApi
+    ? "Anthropic 30d"
+    : w.amount
+      ? w.amount
+      : expired
+        ? "aguardando"
+        : `${Math.max(0, 100 - used)}% rest.`;
+  const resetText = Number.isFinite(w.resets_at) && !expired
+    ? (area.w >= 175 ? `renova ${formatResetDuration(w.resets_at)}` : formatResetDuration(w.resets_at))
+    : pace !== null && area.w >= 190
+      ? PACE_LABEL(used - pace)
+      : "";
+
+  if (resetText) {
+    target.textAlign = "right";
+    target.fillStyle = Number.isFinite(w.resets_at) && !expired ? "#b8c7e2" : PACE_COLOR(used - pace);
+    const rightW = Math.min(area.w * 0.48, target.measureText(resetText).width);
+    target.fillText(resetText, area.x + area.w, subY, rightW);
+    target.textAlign = "left";
+    target.fillStyle = stale || expired ? "#ffbe46" : "#dce6f8";
+    target.fillText(leftText, area.x, subY, Math.max(32, area.w - rightW - 8));
+  } else {
+    target.textAlign = "left";
+    target.fillStyle = stale || expired ? "#ffbe46" : "#dce6f8";
+    target.fillText(leftText, area.x, subY, area.w);
+  }
+  target.restore();
+}
+
+function drawTuringCard(target, id, r, typography, now) {
+  const accent = providerAccent[id] ?? "#55b9ff";
+  const state = providerStates.get(id) ?? "unknown";
+  const freshness = providerFreshness.get(id) ?? "live";
+  const stale = freshness === "stale";
+  const { quota, rows } = turingRowsForProvider(id);
+  const density = cardDensity[id] ?? "full";
+
+  target.save();
+  roundedRectPath(target, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 7);
+  target.fillStyle = "#070d18";
+  target.fill();
+  target.strokeStyle = stale ? "#c99432" : accent;
+  target.lineWidth = 2;
+  target.stroke();
+
+  if (density === "icon") {
+    const s = Math.min(64, Math.min(r.w, r.h) - 20);
+    drawTuringLogo(target, id, r.x + (r.w - s) / 2, r.y + (r.h - s) / 2, s);
+    target.restore();
+    return;
+  }
+
+  const dotColor = stale ? "#ffbe46" : state === "working" ? "#3cffaa" : state === "waiting" ? "#ffbe46" : state === "idle" ? accent : "#7a86a8";
+  const resetInfo = formatResetCredits(quota?.resets, now);
+  const resetTag = resetInfo && resetInfo.available > 0
+    ? (r.w >= 270 ? `↻ ${resetInfo.available} RESET${resetInfo.available > 1 ? "S" : ""}` : `↻ ${resetInfo.available}`)
+    : "";
+  const stateStr = statusPill(state) + (stale ? " · ANTIGO" : "");
+  const logoSize = typography.logoSize;
+  const logoY = r.y + Math.max(6, Math.round((typography.cardHeaderH - logoSize) / 2));
+  drawTuringLogo(target, id, r.x + 8, logoY, logoSize);
+
+  const textX = r.x + 8 + logoSize + 7;
+  if (typography.inlineStatus) {
+    const headerMidY = r.y + typography.cardHeaderH / 2;
+    target.font = `700 ${typography.statusFontPx}px "JetBrains Mono", Consolas, monospace`;
+    target.textAlign = "right";
+    target.textBaseline = "middle";
+    let rightEdge = r.x + r.w - 10;
+    if (resetTag) {
+      target.fillStyle = "#3cffaa";
+      const rw = target.measureText(resetTag).width;
+      target.fillText(resetTag, rightEdge, headerMidY);
+      rightEdge -= rw + 10;
+    }
+    const statusW = target.measureText(stateStr).width;
+    target.fillStyle = stale ? "#ffd078" : "#dce6f8";
+    target.fillText(stateStr, rightEdge, headerMidY);
+    target.fillStyle = dotColor;
+    target.beginPath();
+    target.arc(rightEdge - statusW - 7, headerMidY, 3.5, 0, Math.PI * 2);
+    target.fill();
+
+    target.font = `700 ${typography.nameFontPx}px "Exo 2", sans-serif`;
+    target.fillStyle = "#f8fafc";
+    target.textAlign = "left";
+    target.fillText(turingShortName(id), textX, headerMidY, Math.max(40, rightEdge - statusW - 16 - textX));
+  } else {
+    target.font = `700 ${typography.nameFontPx}px "Exo 2", sans-serif`;
+    target.fillStyle = "#f8fafc";
+    target.textAlign = "left";
+    target.textBaseline = "top";
+    target.fillText(turingShortName(id), textX, r.y + 6, Math.max(40, r.x + r.w - 6 - textX));
+
+    const statusY = r.y + 6 + typography.nameFontPx + 3;
+    target.fillStyle = dotColor;
+    target.beginPath();
+    target.arc(textX + 3.5, statusY + typography.statusFontPx / 2, 3, 0, Math.PI * 2);
+    target.fill();
+    target.font = `700 ${typography.statusFontPx}px "JetBrains Mono", Consolas, monospace`;
+    let availRight = r.x + r.w - 6;
+    if (resetTag) {
+      target.textAlign = "right";
+      target.fillStyle = "#3cffaa";
+      const rw = target.measureText(resetTag).width;
+      target.fillText(resetTag, availRight, statusY);
+      availRight -= rw + 6;
+    }
+    target.textAlign = "left";
+    target.fillStyle = stale ? "#ffd078" : "#dce6f8";
+    target.fillText(stateStr, textX + 10, statusY, Math.max(30, availRight - (textX + 10)));
+  }
+
+  if (density === "state") {
+    target.restore();
+    return;
+  }
+
+  const dividerY = r.y + typography.cardHeaderH;
+  target.fillStyle = "#222f4a";
+  target.fillRect(r.x + 8, dividerY, r.w - 16, 1.5);
+
+  const body = computeCardBodyRect(r, typography.cardHeaderH);
+  if (!rows.length) {
+    target.font = `600 ${Math.max(11, typography.subFontPx + 1)}px "JetBrains Mono", Consolas, monospace`;
+    target.textAlign = "left";
+    target.textBaseline = "middle";
+    target.fillStyle = quota?.windows?.length ? "#cbd5e1" : "#ffd078";
+    const msg = quota?.windows?.length
+      ? "Janelas ocultas"
+      : id === "figma"
+        ? "Status no Figma"
+        : (quota?.error ?? "Sem leitura de cota");
+    target.fillText(msg, body.x, body.y + body.h / 2, body.w);
+    target.restore();
+    return;
+  }
+
+  const singleRow = rows.length === 1;
+  const rowTypography = singleRow ? computeCardTypography(r, turingTextScale, 1) : typography;
+  const wide = !singleRow && rowTypography.wideSideBySide;
+  const rowH = singleRow || wide ? body.h : body.h / 2;
+  const colW = wide ? (body.w - 14) / 2 : body.w;
+  rows.forEach((row, i) => {
+    const area = wide
+      ? { x: body.x + i * (colW + 14), y: body.y, w: colW, h: rowH }
+      : { x: body.x, y: body.y + i * rowH, w: body.w, h: rowH };
+    if (i > 0) {
+      target.save();
+      target.strokeStyle = "#24314c";
+      target.setLineDash([3, 3]);
+      target.beginPath();
+      if (wide) { target.moveTo(area.x - 7, area.y + 4); target.lineTo(area.x - 7, area.y + area.h - 4); }
+      else { target.moveTo(area.x, area.y - 1); target.lineTo(area.x + area.w, area.y - 1); }
+      target.stroke();
+      target.restore();
+    }
+    drawTuringQuotaRow(target, area, row, stale, rowTypography, now);
+  });
+  target.restore();
+}
+
+function renderTuringSurface(target, width, height, landscape, view, turingProviders) {
+  const pageIds = sliceTuringPage(turingProviders, view, turingProvidersPerPage);
+  const layout = computeTuringLayout({
+    landscape,
+    width,
+    height,
+    pageCount: pageIds.length,
+    totalProviders: turingProviders.length,
+    perPage: turingProvidersPerPage,
+    showPersonas: turingShowPersonas,
+    showHeader: turingShowHeader,
+    textScale: turingTextScale,
+    roomAspectWidth: manifest.providers[1].room[1],
+    sceneHeight: manifest.height,
+  });
+
+  target.setTransform(1, 0, 0, 1, 0, 0);
+  target.fillStyle = "#050a10";
+  target.fillRect(0, 0, width, height);
+  if (layout.headerH > 0) {
+    drawTuringHeader(target, width, layout.headerH, pageIds, landscape);
+  }
+  if (layout.sceneRect && pageIds.length) {
+    drawTuringLoftStrip(target, layout.sceneRect, pageIds, 6);
+  }
+
+  const now = Date.now() / 1000;
+  if (!pageIds.length) {
+    target.font = '600 13px "JetBrains Mono", Consolas, monospace';
+    target.fillStyle = "#94a3b8";
+    target.fillText("Sem provedores visíveis", layout.pad + 8, (layout.headerH || 12) + 28);
+  } else {
+    pageIds.forEach((id, i) => {
+      drawTuringCard(target, id, layout.cardRects[i], layout.typography[i], now);
+    });
+  }
+  drawTuringFooter(target, width, height, layout.footerH, view, turingProviders.length, pageIds.length);
 }
 
 function drawTuringFrame(view) {
   const turingProviders = visibleTuringProviders();
   if (turingLandscape) {
-    drawTuringLandscape(view, turingProviders);
-    return;
+    renderTuringSurface(landscapeCtx, 480, 320, true, view, turingProviders);
+    turingCtx.setTransform(1, 0, 0, 1, 0, 0);
+    turingCtx.clearRect(0, 0, 320, 480);
+    turingCtx.translate(320, 0);
+    turingCtx.rotate(Math.PI / 2);
+    turingCtx.drawImage(landscapeCanvas, 0, 0);
+    turingCtx.setTransform(1, 0, 0, 1, 0, 0);
+  } else {
+    renderTuringSurface(turingCtx, 320, 480, false, view, turingProviders);
   }
-  const rowHeight = 160, scale = 148 / manifest.height, roomWidth = 363 * scale;
-  drawSceneSky(turingCtx, 320, 480, monitorFrame);
-  turingCtx.imageSmoothingEnabled = false;
-  const pageIds = turingProviders.slice(view * 3, view * 3 + 3);
-  for (const [row, id] of pageIds.entries()) {
-    const room = manifest.providers.find((candidate) => candidate.id === id);
-    if (!room) continue;
-    const x = (320 - roomWidth) / 2, y = row * rowHeight + 6;
-    turingCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
-      x, y, roomWidth, 148);
-    const state = providerStates.get(id) ?? "unknown";
-    const freshness = providerFreshness.get(id) ?? "live";
-    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(turingCtx, x + (sx - room.room[0]) * scale, y + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6), freshness); }
-    const pose = state === "working" ? (Math.floor(turingFrame / 7 + row * 5) % 2 ? "type-a" : "type-b")
-      : state === "idle" ? "coffee" : "look";
-    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
-    if (sprite) {
-      const width = sprite.width * room.spriteScale * scale, height = sprite.height * room.spriteScale * scale;
-      const seatX = x + (room.seat - room.room[0]) * scale;
-      turingCtx.drawImage(sprite, seatX - width / 2, y + manifest.floorY * scale - height, width, height);
-    }
-    drawTuringFreshnessLed(turingCtx, x + 6, y + 6, freshness);
-  }
-  drawTuringClockWeather(turingCtx, 314, 6, overallTuringHealth(pageIds));
-}
-
-function drawTuringLandscape(view, turingProviders) {
-  landscapeCtx.fillStyle = "#080a0e";
-  landscapeCtx.fillRect(0, 0, 480, 320);
-  landscapeCtx.imageSmoothingEnabled = false;
-  const pageIds = turingProviders.slice(view * 3, view * 3 + 3);
-  for (const [column, id] of pageIds.entries()) {
-    const room = manifest.providers.find((candidate) => candidate.id === id);
-    if (!room) continue;
-    const x = column * 160, scale = 148 / room.room[1], roomHeight = manifest.height * scale;
-    landscapeCtx.save(); landscapeCtx.translate(x, 0); drawSceneSky(landscapeCtx, 160, 320, monitorFrame); landscapeCtx.restore();
-    landscapeCtx.fillStyle = "#dce5f5";
-    landscapeCtx.font = "12px system-ui";
-    landscapeCtx.textAlign = "center";
-    landscapeCtx.fillText(labels[id], x + 80, 20, 148);
-    const artY = 43 + (220 - roomHeight) / 2;
-    landscapeCtx.drawImage(plate, room.room[0] * 2, 0, room.room[1] * 2, manifest.height * 2,
-      x + 6, artY, 148, roomHeight);
-    const state = providerStates.get(id) ?? "unknown";
-    const freshness = providerFreshness.get(id) ?? "live";
-    if (room.screen) { const [sx, sy, sw, sh] = room.screen; paintMonitorScreen(landscapeCtx, x + 6 + (sx - room.room[0]) * scale, artY + sy * scale, sw * scale, sh * scale, id, state, Math.floor(monitorFrame / 6), freshness); }
-    const pose = state === "working" ? (Math.floor(turingFrame / 7 + column * 5) % 2 ? "type-a" : "type-b")
-      : state === "idle" ? "coffee" : "look";
-    const sprite = sprites.get(`${id}:${pose}`) || sprites.get(`${id}:type-a`);
-    if (sprite) {
-      const spriteScale = scale * room.spriteScale;
-      const width = sprite.width * spriteScale, height = sprite.height * spriteScale;
-      const seatX = x + 6 + (room.seat - room.room[0]) * scale;
-      const floorY = artY + manifest.floorY * scale;
-      landscapeCtx.drawImage(sprite, seatX - width / 2, floorY - height, width, height);
-    }
-    drawTuringFreshnessLed(landscapeCtx, x + 10, artY + 6, freshness);
-    if (column < 2) {
-      landscapeCtx.fillStyle = "#30394b";
-      landscapeCtx.fillRect(x + 159, 0, 1, 320);
-    }
-  }
-  drawTuringClockWeather(landscapeCtx, 474, 6, overallTuringHealth(pageIds));
-  turingCtx.setTransform(1, 0, 0, 1, 0, 0);
-  turingCtx.clearRect(0, 0, 320, 480);
-  turingCtx.translate(320, 0);
-  turingCtx.rotate(Math.PI / 2);
-  turingCtx.drawImage(landscapeCanvas, 0, 0);
-  turingCtx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 async function pushTuringFrame(view = turingPage) {
-  if (!turingEnabled || turingFrameInFlight || Date.now() < turingRetryAfter) return;
+  if (!turingActive()) return;
+  if (turingFrameInFlight) { turingPushQueued = true; return; }
+  const shouldSendUsb = turingEnabled && Date.now() >= turingRetryAfter;
+  if (!shouldSendUsb && !turingSimulatorOpen) return;
   const turingProviders = visibleTuringProviders();
-  const ids = turingProviders.slice(view * 3, view * 3 + 3);
+  const safePage = Math.max(0, Math.min(view, turingPagesCount() - 1));
+  const ids = sliceTuringPage(turingProviders, safePage, turingProvidersPerPage);
   const states = ids.map((id) => providerStates.get(id) ?? "unknown");
   const freshnessStates = ids.map((id) => providerFreshness.get(id) ?? "live");
-  const animationStep = animatePersonas || animateMonitors ? Math.floor(turingFrame / 64) : 0;
+  const animationStep = turingShowPersonas && (animatePersonas || animateMonitors) ? Math.floor(turingFrame / 7) : 0;
   const now = new Date();
-  const minuteKey = `${now.getHours()}:${now.getMinutes()}`;
-  const weatherKey = weatherSnapshot
-    ? [weatherSnapshot.weather_code, formatTemperature(weatherSnapshot.temperature_c, weatherUnit)]
+  const minuteKey = turingShowHeader ? `${now.getHours()}:${now.getMinutes()}` : "nohdr";
+  const weatherKey = turingShowHeader && (weatherEnabled || uiDemoMode)
+    ? [weatherSnapshot?.weather_code ?? null, formatTemperature(weatherSnapshot?.temperature_c, weatherUnit)]
     : null;
-  const frameKey = JSON.stringify([view, turingLandscape, ids, states, freshnessStates, animationStep, minuteKey, weatherKey]);
+  const quotaKey = ids.map((id) => {
+    const { quota, rows } = turingRowsForProvider(id);
+    return [cardDensity[id] ?? "full", quota?.resets?.available ?? null, rows.map((r) => [r.tag, Math.round(Number(r.window.used_percent) || 0), r.window.amount ?? null, r.window.resets_at ?? null])];
+  });
+  const frameKey = JSON.stringify([
+    safePage,
+    turingLandscape,
+    turingShowPersonas,
+    turingProvidersPerPage,
+    turingShowHeader,
+    turingTextScale,
+    turingPageSeconds,
+    ids,
+    states,
+    freshnessStates,
+    animationStep,
+    minuteKey,
+    weatherKey,
+    showFiveHour,
+    showWeekly,
+    creditDisplayMode,
+    quotaKey,
+  ]);
   if (frameKey === lastTuringFrameKey) return;
   turingFrameInFlight = true;
   try {
-    drawTuringFrame(view);
-    const image = turingCanvas.toDataURL("image/png").split(",", 2)[1];
-    await window.__TAURI__.core.invoke("turing_send_frame", { framePngBase64: image });
+    drawTuringFrame(safePage);
+    if (turingSimulatorOpen) {
+      const simDataUrl = turingLandscape ? landscapeCanvas.toDataURL("image/png") : turingCanvas.toDataURL("image/png");
+      await window.__TAURI__.core.invoke("turing_simulator_frame", {
+        dataUrl: simDataUrl,
+        width: turingLandscape ? 480 : 320,
+        height: turingLandscape ? 320 : 480,
+        page: safePage + 1,
+        totalPages: turingPagesCount(),
+      }).catch(() => {});
+    }
+    if (shouldSendUsb) {
+      try {
+        const image = turingCanvas.toDataURL("image/png").split(",", 2)[1];
+        await window.__TAURI__.core.invoke("turing_send_frame", { framePngBase64: image });
+        $("#turing-toggle").title = "Tela Turing conectada · monitor auxiliar";
+      } catch (error) {
+        lastTuringFrameKey = null;
+        turingRetryAfter = Date.now() + 5000;
+        $("#turing-toggle").title = String(error);
+        return;
+      }
+    }
     lastTuringFrameKey = frameKey;
-    $("#turing-toggle").title = "Tela Turing conectada · somente escritórios voxel";
-  } catch (error) {
-    lastTuringFrameKey = null;
-    turingRetryAfter = Date.now() + 5000;
-    $("#turing-toggle").title = String(error);
   } finally {
     turingFrameInFlight = false;
+    if (turingPushQueued) {
+      turingPushQueued = false;
+      void pushTuringFrame();
+    }
   }
 }
 
@@ -1395,6 +2308,16 @@ $("#turing-rescan").addEventListener("click", async () => {
     statusLabel.textContent = `Falha ao procurar: ${error}`;
   } finally { button.disabled = false; }
 });
+$("#turing-sim-open")?.addEventListener("click", async () => {
+  try {
+    turingSimulatorOpen = true;
+    lastTuringFrameKey = null;
+    await window.__TAURI__.core.invoke("open_turing_simulator");
+    await pushTuringFrame();
+  } catch (error) {
+    $("#settings-status").textContent = `Não foi possível abrir o simulador: ${error}`;
+  }
+});
 
 $("#turing-toggle").addEventListener("click", async () => {
   try {
@@ -1414,7 +2337,8 @@ const connectionEditor = $("#connection-editor");
 const connectionStatus = $("#connections-status");
 const connectionProvider = $("#connection-provider");
 const connectionOption = $("#connection-option");
-function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "Por tokens", credits: "Créditos" })[mode] ?? mode; }
+function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "API / Tokens", credits: "Créditos" })[mode] ?? mode; }
+let confirmingRemoveId = null, nameEditedManually = false;
 async function loadConnections() {
   [connectionCatalog, connections] = await Promise.all([
     window.__TAURI__.core.invoke("connection_catalog"),
@@ -1427,27 +2351,72 @@ function renderConnections() {
   if (!connections.length) {
     const empty = document.createElement("div");
     empty.className = "connection-empty";
-    empty.textContent = "Nenhuma conexão cadastrada neste perfil local.";
+    empty.textContent = "Nenhuma conexão cadastrada neste perfil local. Clique em “+ Adicionar conexão” para começar.";
     connectionList.append(empty);
     return;
   }
   for (const connection of connections) {
     const provider = connectionCatalog.find((item) => item.id === connection.providerId);
     const option = provider?.options.find((item) => item.id === connection.optionId);
-    const row = document.createElement("div"); row.className = "connection-row";
-    const enabled = document.createElement("input"); enabled.type = "checkbox"; enabled.checked = connection.enabled;
+    const verified = verificationResults.get(connection.id);
+    const row = document.createElement("div");
+    row.className = `connection-row${connection.enabled ? "" : " is-disabled"}`;
+
+    const top = document.createElement("div");
+    top.className = "connection-row-top";
+
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = connection.enabled;
     enabled.setAttribute("aria-label", `Ativar ${connection.displayName}`);
     enabled.addEventListener("change", async () => {
-      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); }
+      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); void refreshAllProviders(true); }
       catch (error) { enabled.checked = connection.enabled; connectionStatus.textContent = String(error); }
     });
-    const info = document.createElement("div"); info.className = "connection-info";
-    const title = document.createElement("strong"); title.textContent = connection.displayName;
+
+    const logo = createWelcomeLogo(connection.providerId);
+
+    const info = document.createElement("div");
+    info.className = "connection-info";
+    const titleLine = document.createElement("div");
+    titleLine.className = "connection-title-line";
+    const title = document.createElement("strong");
+    title.textContent = connection.displayName;
+    const badge = document.createElement("span");
+    badge.className = "connection-billing-badge";
+    badge.textContent = billingLabel(connection.billingMode);
+    titleLine.append(title, badge);
+
     const detail = document.createElement("small");
-    const verified = verificationResults.get(connection.id);
-    detail.textContent = verified?.message ?? `${provider?.label ?? connection.providerId} · ${option?.label ?? connection.optionId} · ${billingLabel(connection.billingMode)}${connection.accountLabel ? ` · ${connection.accountLabel}` : ""}${connection.hasSecret ? " · credencial protegida" : ""}`;
-    info.append(title, detail);
-    const actions = document.createElement("div"); actions.className = "connection-actions";
+    const fallbackDetail = [
+      provider?.label ?? connection.providerId,
+      option?.label ?? connection.optionId,
+      connection.accountLabel || null,
+      connection.hasSecret ? "credencial protegida" : null
+    ].filter(Boolean).join(" · ");
+    detail.textContent = verified?.message ?? fallbackDetail;
+    detail.title = detail.textContent;
+    info.append(titleLine, detail);
+
+    const statusPillEl = document.createElement("span");
+    if (!connection.enabled) {
+      statusPillEl.className = "connection-status-pill is-off";
+      statusPillEl.textContent = "Desativada";
+    } else if (verified) {
+      statusPillEl.className = `connection-status-pill ${verified.connected ? "is-ok" : "is-warn"}`;
+      statusPillEl.textContent = verified.connected ? "Conectado" : "Atenção";
+    } else if (connection.optionId === "credits" && !connection.hasSecret) {
+      statusPillEl.className = "connection-status-pill is-warn";
+      statusPillEl.textContent = "Autorizar";
+    } else {
+      statusPillEl.className = "connection-status-pill";
+      statusPillEl.textContent = connection.hasSecret ? "Configurada" : "Ativa";
+    }
+
+    top.append(enabled, logo, info, statusPillEl);
+
+    const actions = document.createElement("div");
+    actions.className = "connection-actions";
     if (connection.optionId === "subscription" && ["codex", "claude", "antigravity", "cursor", "kimi", "opencode"].includes(connection.providerId)) {
       const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
       verify.addEventListener("click", async () => {
@@ -1459,6 +2428,7 @@ function renderConnections() {
           connectionStatus.textContent = result.message;
           renderConnections();
         } catch (error) { connectionStatus.textContent = String(error); }
+        finally { verify.disabled = false; }
       });
       actions.append(verify);
     }
@@ -1471,13 +2441,16 @@ function renderConnections() {
           verificationResults.set(connection.id, result);
           connectionStatus.textContent = result.message;
           renderConnections();
+          void refreshOneProvider("claude");
         } catch (error) { connectionStatus.textContent = String(error); }
+        finally { verify.disabled = false; }
       });
       actions.append(verify);
     }
     if (["magnific", "openrouter"].includes(connection.providerId) && connection.optionId === "credits") {
       const connect = document.createElement("button"); connect.type = "button";
-      connect.textContent = connection.hasSecret ? "Reconectar" : "Conectar";
+      connect.className = "is-connect";
+      connect.textContent = connection.hasSecret ? "Trocar conta" : "Conectar OAuth";
       connect.addEventListener("click", async () => {
         connect.disabled = true;
         connectionStatus.textContent = `Aguardando autorização OAuth do ${provider?.label ?? connection.providerId} no navegador…`;
@@ -1517,13 +2490,29 @@ function renderConnections() {
     reinstall.addEventListener("click", () => void reinstallConnection(connection, reinstall));
     const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
     edit.addEventListener("click", () => showConnectionEditor(connection));
-    const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remover";
-    remove.addEventListener("click", async () => {
-      if (!window.confirm(`Remover “${connection.displayName}” e a credencial local desta conexão?`)) return;
-      try { await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id }); verificationResults.delete(connection.id); await loadConnections(); connectionStatus.textContent = "Conexão e credencial local removidas."; }
-      catch (error) { connectionStatus.textContent = String(error); }
-    });
-    actions.append(reinstall, edit, remove); row.append(enabled, info, actions); connectionList.append(row);
+    if (confirmingRemoveId === connection.id) {
+      const confirmBtn = document.createElement("button"); confirmBtn.type = "button";
+      confirmBtn.className = "is-confirming"; confirmBtn.textContent = "Confirmar remoção";
+      confirmBtn.addEventListener("click", async () => {
+        confirmingRemoveId = null;
+        try {
+          await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id });
+          verificationResults.delete(connection.id);
+          await loadConnections();
+          connectionStatus.textContent = "Conexão e credencial local removidas.";
+          void refreshAllProviders(true);
+        } catch (error) { connectionStatus.textContent = String(error); }
+      });
+      const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Cancelar";
+      cancelBtn.addEventListener("click", () => { confirmingRemoveId = null; renderConnections(); });
+      actions.append(reinstall, edit, confirmBtn, cancelBtn);
+    } else {
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "is-danger"; remove.textContent = "Remover";
+      remove.addEventListener("click", () => { confirmingRemoveId = connection.id; renderConnections(); });
+      actions.append(reinstall, edit, remove);
+    }
+    row.append(top, actions);
+    connectionList.append(row);
   }
 }
 
@@ -1601,12 +2590,22 @@ function updateOptionFields() {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
   const option = provider?.options.find((item) => item.id === connectionOption.value);
   const isAnthropicApi = provider?.id === "claude" && option?.id === "api";
+  const isOAuthCredits = option?.billingMode === "credits";
   $("#workspace-field").hidden = !isAnthropicApi;
   $("#secret-field").hidden = !option?.requiresCredential;
+  $("#connection-option-desc").textContent = option?.data ?? "";
+  if (!editingConnection && !nameEditedManually) {
+    $("#connection-name").value = option?.label ?? provider?.label ?? "";
+  }
+  $("#save-connection").textContent = !editingConnection && isOAuthCredits
+    ? "Salvar e conectar OAuth"
+    : "Salvar conexão";
   $("#secret-hint").textContent = option?.requiresCredential
     ? editingConnection?.hasSecret ? "Deixe vazio para manter a chave protegida neste perfil local."
-      : "A chave será protegida para este perfil Windows; o teste Analytics só consulta a API quando você solicitar."
-    : "Somente os campos necessários ao método selecionado serão usados.";
+      : "A chave será protegida pelo Windows DPAPI; usada somente na Anthropic Analytics API."
+    : isOAuthCredits
+      ? "Ao salvar uma nova conexão, o login OAuth oficial será aberto no navegador."
+      : "Somente os campos necessários ao método selecionado serão usados.";
 }
 function updateOptionChoices(providerId, selectedId) {
   const provider = connectionCatalog.find((item) => item.id === providerId);
@@ -1620,6 +2619,8 @@ function updateOptionChoices(providerId, selectedId) {
 }
 function showConnectionEditor(existing = null) {
   editingConnection = existing;
+  nameEditedManually = Boolean(existing);
+  confirmingRemoveId = null;
   $("#connection-editor-title").textContent = existing ? "Editar conexão local" : "Nova conexão local";
   connectionProvider.replaceChildren();
   for (const provider of connectionCatalog) {
@@ -1630,7 +2631,7 @@ function showConnectionEditor(existing = null) {
   connectionProvider.value = existing?.providerId ?? connectionCatalog[0]?.id ?? "";
   updateOptionChoices(connectionProvider.value, existing?.optionId);
   connectionOption.disabled = Boolean(existing);
-  $("#connection-name").value = existing?.displayName ?? connectionCatalog.find((item) => item.id === connectionProvider.value)?.label ?? "";
+  if (existing) $("#connection-name").value = existing.displayName;
   $("#connection-account").value = existing?.accountLabel ?? "";
   $("#connection-workspace").value = existing?.workspaceId ?? "";
   $("#connection-secret").value = "";
@@ -1641,22 +2642,38 @@ function showConnectionEditor(existing = null) {
 }
 function hideConnectionEditor() {
   editingConnection = null;
+  nameEditedManually = false;
   $("#connection-secret").value = "";
   connectionEditor.hidden = true;
   connectionList.hidden = false;
   $("#add-connection").hidden = false;
 }
+$("#connection-name").addEventListener("input", () => { nameEditedManually = true; });
+$("#editor-provider-guide").addEventListener("click", async () => {
+  const topic = `connect-${connectionProvider.value || "add-provider"}`;
+  try { await window.__TAURI__.core.invoke("open_guide", { topic }); }
+  catch (error) { connectionStatus.textContent = String(error); }
+});
 connectionProvider.addEventListener("change", () => updateOptionChoices(connectionProvider.value));
 connectionOption.addEventListener("change", updateOptionFields);
 $("#add-connection").addEventListener("click", () => showConnectionEditor());
 $("#cancel-connection").addEventListener("click", hideConnectionEditor);
 $("#close-connections").addEventListener("click", () => connectionDialog.close());
-connectionDialog.addEventListener("close", hideConnectionEditor);
+connectionDialog.addEventListener("close", () => { confirmingRemoveId = null; hideConnectionEditor(); });
 $("#manage-connections").addEventListener("click", async () => {
   if (settingsDialog.open) settingsDialog.close();
   connectionDialog.showModal();
   try { await loadConnections(); connectionStatus.textContent = ""; }
   catch (error) { connectionStatus.textContent = String(error); }
+});
+$("#add-connection-quick")?.addEventListener("click", async () => {
+  if (settingsDialog.open) settingsDialog.close();
+  connectionDialog.showModal();
+  try {
+    await loadConnections();
+    connectionStatus.textContent = "";
+    showConnectionEditor();
+  } catch (error) { connectionStatus.textContent = String(error); }
 });
 
 const WELCOME_DISMISSED_KEY = "quotadesk.welcome.dismissed";
@@ -1858,6 +2875,8 @@ $("#save-connection").addEventListener("click", async () => {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
   const option = provider?.options.find((item) => item.id === connectionOption.value);
   if (!provider || !option) return;
+  const saveButton = $("#save-connection");
+  const wasEditing = Boolean(editingConnection);
   const id = editingConnection?.id ?? crypto.randomUUID().replaceAll("-", "");
   const connection = {
     id, providerId: provider.id, optionId: option.id,
@@ -1870,10 +2889,12 @@ $("#save-connection").addEventListener("click", async () => {
   };
   const secretInput = $("#connection-secret");
   let secret = secretInput.value || null;
+  saveButton.disabled = true;
   try {
     await window.__TAURI__.core.invoke("save_provider_connection", { connection, secret });
   } catch (error) {
     connectionStatus.textContent = `${String(error)} A credencial foi limpa do formulário; informe-a novamente para tentar salvar.`;
+    saveButton.disabled = false;
     return;
   } finally {
     secretInput.value = "";
@@ -1882,10 +2903,30 @@ $("#save-connection").addEventListener("click", async () => {
   verificationResults.delete(id);
   hideConnectionEditor();
   try {
-    await loadConnections();
-    connectionStatus.textContent = "Conexão salva neste perfil local. Limites disponíveis conforme o leitor migrado e o método escolhido.";
+    if (!wasEditing && option.billingMode === "credits") {
+      connectionStatus.textContent = `Conexão salva. Abrindo autorização OAuth do ${provider.label} no navegador…`;
+      const result = await window.__TAURI__.core.invoke("connect_provider", { id });
+      verificationResults.set(id, {
+        connected: Boolean(result.windows?.length),
+        message: result.windows?.length
+          ? "OAuth aceito; saldo lido pelo MCP oficial e credencial protegida no perfil local"
+          : result.error ?? "OAuth concluído, mas o provider não retornou saldo reconhecido"
+      });
+      await refreshMcpQuota(provider.id);
+      await loadConnections();
+      connectionStatus.textContent = result.windows?.length
+        ? `Conta ${provider.label} conectada; credencial protegida no perfil local.`
+        : (result.error ?? "Conexão salva; tente verificar ou reconectar.");
+    } else {
+      await loadConnections();
+      connectionStatus.textContent = "Conexão salva neste perfil local. Limites disponíveis conforme o leitor migrado e o método escolhido.";
+      void refreshOneProvider(provider.id);
+    }
   } catch (error) {
-    connectionStatus.textContent = `Conexão salva, mas a lista não foi atualizada: ${String(error)}`;
+    await loadConnections().catch(() => {});
+    connectionStatus.textContent = `Conexão salva, mas houve falha ao concluir: ${String(error)}`;
+  } finally {
+    saveButton.disabled = false;
   }
 });
 
@@ -1896,14 +2937,32 @@ else { await refreshStatuses(); await refreshPendingSessions(); }
 startLoftAnimation();
 if (!uiDemoMode) setInterval(() => { if (panelVisible && visibleProviders.includes("figma")) void refreshFigmaHealth(); }, 15 * 60 * 1000);
 scheduleProviderPolling(refreshIntervalSeconds);
-setInterval(() => { if (turingEnabled) { turingFrame++; void pushTuringFrame(); } }, 125);
-setInterval(async () => {
-  if (!turingEnabled) return;
-  await refreshTuringStatus();
-  const pageCount = turingPagesCount();
-  turingPage = (turingPage + 1) % pageCount;
-  await pushTuringFrame();
-}, 8000);
+function scheduleTuringPaging(seconds = turingPageSeconds) {
+  if (turingPageTimer) {
+    window.clearInterval(turingPageTimer);
+    turingPageTimer = null;
+  }
+  const intervalMs = seconds > 0 ? seconds * 1000 : 15000;
+  turingPageTimer = window.setInterval(async () => {
+    if (!turingActive()) return;
+    if (turingEnabled) await refreshTuringStatus();
+    if (seconds > 0) {
+      const pageCount = turingPagesCount();
+      if (pageCount > 1) turingPage = (turingPage + 1) % pageCount;
+      else turingPage = 0;
+    } else {
+      turingPage = 0;
+    }
+    await pushTuringFrame();
+  }, intervalMs);
+}
+setInterval(() => {
+  if (turingActive() && turingShowPersonas && (animatePersonas || animateMonitors)) {
+    turingFrame++;
+    void pushTuringFrame();
+  }
+}, 125);
+scheduleTuringPaging(turingPageSeconds);
 try { const p=await window.__TAURI__.core.invoke("local_profile"); $("#profile").textContent=`Perfil ${p.profile} · banco local isolado`; } catch { $("#profile").textContent="Perfil local isolado"; }
 
 let pinned = false;
@@ -1958,11 +3017,25 @@ try {
   weatherCity = prefs.weather_city ?? null;
   weatherUnit = prefs.weather_unit === "f" ? "f" : "c";
   cardDensity = prefs.card_density ?? {}; hiddenWindows = prefs.hidden_windows ?? {};
+  showFiveHour = prefs.show_five_hour !== false;
+  showWeekly = prefs.show_weekly !== false;
+  creditDisplayMode = ["credits", "api_cost", "both"].includes(prefs.credit_display_mode) ? prefs.credit_display_mode : "both";
   $("#weather-unit").value = weatherUnit;
   showWeatherPlace();
   syncAppearanceControls();
+  for (const item of providerCards.values()) {
+    if (item.lastQuota) renderQuota(item, item.lastQuota);
+  }
+  lastTuringFrameKey = "";
   turingEnabled = !uiDemoMode && Boolean(prefs.turing_enabled);
   turingLandscape = Boolean(prefs.turing_landscape);
+  turingShowPersonas = prefs.turing_show_personas !== false;
+  turingProvidersPerPage = normalizeTuringPerPage(prefs.turing_providers_per_page);
+  turingShowHeader = prefs.turing_show_header !== false;
+  turingTextScale = normalizeTuringTextScale(prefs.turing_text_scale);
+  turingPageSeconds = normalizeTuringPageSeconds(prefs.turing_page_seconds);
+  turingVisibleProviders = Array.isArray(prefs.turing_visible_providers) ? prefs.turing_visible_providers : [];
+  scheduleTuringPaging(turingPageSeconds);
   notifyPending = prefs.notify_pending !== false;
   soundOnAttention = prefs.sound_on_attention === true;
   notifyRenewals = prefs.notify_renewals !== false;
@@ -1981,6 +3054,7 @@ try {
   updateAttentionSoundButton();
   updateRenewalNotificationsButton();
   updateTuringLandscapeButton();
+  syncTuringCustomizationControls();
   showHeader = prefs.show_header !== false;
   uiScale = Number(prefs.ui_scale) || 1;
   borderGlow = prefs.border_glow ?? "normal";
@@ -2036,8 +3110,9 @@ function applyProviderPreferences() {
   const pageCount = turingPagesCount();
   turingPage = Math.min(turingPage, pageCount - 1);
   lastTuringFrameKey = null;
+  renderTuringProviderChips();
   render();
-  if (turingEnabled) void pushTuringFrame();
+  if (turingActive()) void pushTuringFrame();
 }
 
 const settingsDialog = $("#settings-dialog");
@@ -2047,13 +3122,51 @@ function syncAppearanceControls() {
   document.body.classList.toggle("is-cards-only", sceneMode === "cards");
   $("#scene-mode").value = sceneMode;
   $("#background-mode").value = backgroundMode;
-  for (const [id, enabled] of [["animate-personas-toggle", animatePersonas], ["animate-monitors-toggle", animateMonitors]]) {
+  for (const [id, enabled] of [
+    ["animate-personas-toggle", animatePersonas],
+    ["animate-monitors-toggle", animateMonitors],
+  ]) {
     const button = $("#" + id); button.textContent = enabled ? "Ligada" : "Desligada"; button.setAttribute("aria-pressed", String(enabled));
   }
+  for (const [id, enabled] of [
+    ["show-five-hour-toggle", showFiveHour],
+    ["show-weekly-toggle", showWeekly],
+  ]) {
+    const button = $("#" + id);
+    if (button) { button.textContent = enabled ? "Ligado" : "Desligado"; button.setAttribute("aria-pressed", String(enabled)); }
+  }
+  const creditModeSelect = $("#credit-display-mode");
+  if (creditModeSelect) creditModeSelect.value = creditDisplayMode;
   const weatherToggle = $("#weather-enabled-toggle"); weatherToggle.textContent = uiDemoMode ? "Simulado" : weatherEnabled ? "Ligado" : "Desligado"; weatherToggle.setAttribute("aria-pressed", String(weatherEnabled));
   $("#weather-enabled-toggle").disabled = uiDemoMode || weatherBusy;
   $("#weather-city-save").disabled = uiDemoMode || weatherBusy;
   if (uiDemoMode) $("#weather-status").textContent = weatherSnapshot ? describeWeather(weatherSnapshot) + " · demonstração, sem consulta à rede." : "Clima simulado; não consulta a rede.";
+}
+
+async function saveQuotaDisplayPreferences(change) {
+  const status = $("#settings-status");
+  const next = {
+    showFiveHour: change.showFiveHour ?? showFiveHour,
+    showWeekly: change.showWeekly ?? showWeekly,
+    creditDisplayMode: change.creditDisplayMode ?? creditDisplayMode,
+  };
+  try {
+    const prefs = await window.__TAURI__.core.invoke("set_quota_display_preferences", next);
+    showFiveHour = prefs.show_five_hour !== false;
+    showWeekly = prefs.show_weekly !== false;
+    creditDisplayMode = ["credits", "api_cost", "both"].includes(prefs.credit_display_mode) ? prefs.credit_display_mode : "both";
+    syncAppearanceControls();
+    for (const item of providerCards.values()) {
+      if (item.lastQuota) renderQuota(item, item.lastQuota);
+    }
+    lastTuringFrameKey = "";
+    render();
+    if (turingActive()) void pushTuringFrame();
+    status.textContent = "Exibição de cotas e custos salva.";
+  } catch (error) {
+    syncAppearanceControls();
+    status.textContent = `Não foi possível salvar exibição de cotas: ${error}`;
+  }
 }
 
 async function saveAppearancePreferences() {
@@ -2073,6 +3186,9 @@ $("#scene-mode").addEventListener("change", () => { sceneMode = $("#scene-mode")
 $("#background-mode").addEventListener("change", () => { backgroundMode = $("#background-mode").value; void saveAppearancePreferences(); });
 $("#animate-personas-toggle").addEventListener("click", () => { animatePersonas = !animatePersonas; void saveAppearancePreferences(); });
 $("#animate-monitors-toggle").addEventListener("click", () => { animateMonitors = !animateMonitors; void saveAppearancePreferences(); });
+$("#show-five-hour-toggle")?.addEventListener("click", () => void saveQuotaDisplayPreferences({ showFiveHour: !showFiveHour }));
+$("#show-weekly-toggle")?.addEventListener("click", () => void saveQuotaDisplayPreferences({ showWeekly: !showWeekly }));
+$("#credit-display-mode")?.addEventListener("change", (event) => void saveQuotaDisplayPreferences({ creditDisplayMode: event.target.value }));
 
 function describeWeather(snapshot) {
   const code = snapshot.weather_code;
@@ -2090,7 +3206,7 @@ async function refreshSceneWeather() {
     if (generation !== weatherGeneration || !weatherEnabled) return;
     weatherSnapshot = snapshot;
     if (weatherSnapshot) $("#weather-status").textContent = `Agora: ${describeWeather(weatherSnapshot)}`;
-    lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+    lastTuringFrameKey = null; render(); if (turingActive()) void pushTuringFrame();
   } catch (error) {
     if (generation === weatherGeneration && weatherEnabled) $("#weather-status").textContent = String(error);
   }
@@ -2103,7 +3219,7 @@ function applyWeatherState(enabled) {
   clearInterval(weatherTimer); weatherTimer = null;
   weatherSnapshot = null;
   syncAppearanceControls();
-  lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+  lastTuringFrameKey = null; render(); if (turingActive()) void pushTuringFrame();
   if (weatherEnabled) {
     $("#weather-status").textContent = "Atualizando o clima…";
     weatherTimer = setInterval(() => void refreshSceneWeather(), 30 * 60 * 1000);
@@ -2184,7 +3300,7 @@ $("#weather-unit").addEventListener("change", (event) => void runWeatherChange(a
     weatherUnit = await window.__TAURI__.core.invoke("set_weather_unit", { unit: event.target.value });
   } catch (error) { event.target.value = weatherUnit; throw error; }
   if (weatherSnapshot) $("#weather-status").textContent = `Agora: ${describeWeather(weatherSnapshot)}`;
-  lastTuringFrameKey = null; render(); if (turingEnabled) void pushTuringFrame();
+  lastTuringFrameKey = null; render(); if (turingActive()) void pushTuringFrame();
 }));
 
 $("#weather-enabled-toggle").addEventListener("click", () => void runWeatherChange(async () => {
@@ -2192,14 +3308,44 @@ $("#weather-enabled-toggle").addEventListener("click", () => void runWeatherChan
   applyWeatherState(saved);
 }));
 
+function createDragGripSvg() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 12 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const cy of [3, 8, 13]) {
+    for (const cx of [3.5, 8.5]) {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", String(cx));
+      dot.setAttribute("cy", String(cy));
+      dot.setAttribute("r", "1.2");
+      dot.setAttribute("fill", "currentColor");
+      svg.append(dot);
+    }
+  }
+  return svg;
+}
+
 function renderProviderSettings() {
   providerSettingsList.replaceChildren();
   const status = $("#settings-status");
+  const rows = [];
   providerOrder.forEach((id, index) => {
     const row = document.createElement("div");
     row.className = "provider-setting-row";
+    row.dataset.providerId = id;
+
     const identity = document.createElement("div");
     identity.className = "provider-setting-identity";
+    const handle = document.createElement("span");
+    handle.className = "provider-drag-handle";
+    handle.setAttribute("role", "button");
+    handle.tabIndex = 0;
+    handle.title = `Arraste ou use ↑ / ↓ para reordenar ${labels[id] ?? id}`;
+    handle.setAttribute("aria-label", `Reordenar ${labels[id] ?? id}`);
+    handle.append(createDragGripSvg());
+
     const logo = createWelcomeLogo(id);
     const text = document.createElement("div");
     text.className = "setting-label";
@@ -2215,7 +3361,7 @@ function renderProviderSettings() {
         : "Sem conexão";
     if (verified && !verified.connected) hint.classList.add("is-warning");
     text.append(title, hint);
-    identity.append(logo, text);
+    identity.append(handle, logo, text);
 
     const actions = document.createElement("div");
     actions.className = "provider-order-actions";
@@ -2225,18 +3371,81 @@ function renderProviderSettings() {
       connect.addEventListener("click", () => void activateProviderConnection(catalogEntry, catalogEntry.options[0], connect, status, renderProviderSettings));
       actions.append(connect);
     }
-    for (const [step, glyph, name] of [[-1, "↑", "Mover para cima"], [1, "↓", "Mover para baixo"]]) {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "order-button"; button.textContent = glyph; button.title = name;
-      button.setAttribute("aria-label", `${name}: ${labels[id]}`);
-      button.disabled = step < 0 ? index === 0 : index === providerOrder.length - 1;
-      button.addEventListener("click", async () => {
+
+    handle.addEventListener("keydown", async (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const step = event.key === "ArrowUp" ? -1 : 1;
+      const targetIndex = index + step;
+      if (targetIndex < 0 || targetIndex >= providerOrder.length) return;
+      const next = [...providerOrder];
+      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+      await saveProviderPreferences(next, visibleProviders);
+      providerSettingsList.querySelectorAll(".provider-drag-handle")[targetIndex]?.focus();
+    });
+
+    handle.addEventListener("pointerdown", (startEvent) => {
+      if (startEvent.button !== 0 || providerOrder.length < 2) return;
+      startEvent.preventDefault();
+      handle.setPointerCapture(startEvent.pointerId);
+      const startY = startEvent.clientY;
+      let targetIndex = index;
+      let dropSide = "after";
+      row.classList.add("is-dragging");
+
+      const clearIndicators = () => {
+        for (const candidate of rows) candidate.classList.remove("is-drop-before", "is-drop-after");
+      };
+      const onMove = (moveEvent) => {
+        row.style.transform = `translateY(${moveEvent.clientY - startY}px)`;
+        clearIndicators();
+        targetIndex = index;
+        for (let i = 0; i < rows.length; i += 1) {
+          if (i === index) continue;
+          const rect = rows[i].getBoundingClientRect();
+          if (moveEvent.clientY >= rect.top && moveEvent.clientY <= rect.bottom) {
+            const before = moveEvent.clientY < rect.top + rect.height / 2;
+            rows[i].classList.add(before ? "is-drop-before" : "is-drop-after");
+            targetIndex = before ? i : i + 1;
+            dropSide = before ? "before" : "after";
+            break;
+          }
+        }
+        const firstRect = rows[0]?.getBoundingClientRect();
+        const lastRect = rows[rows.length - 1]?.getBoundingClientRect();
+        if (firstRect && moveEvent.clientY < firstRect.top) {
+          rows[0].classList.add("is-drop-before");
+          targetIndex = 0;
+          dropSide = "before";
+        } else if (lastRect && moveEvent.clientY > lastRect.bottom) {
+          rows[rows.length - 1].classList.add("is-drop-after");
+          targetIndex = rows.length;
+          dropSide = "after";
+        }
+      };
+      const finish = (commit) => {
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onUp);
+        handle.removeEventListener("pointercancel", onCancel);
+        row.classList.remove("is-dragging");
+        row.style.transform = "";
+        clearIndicators();
+        if (!commit) return;
+        const insertionIndex = targetIndex > index ? targetIndex - 1 : targetIndex;
+        if (insertionIndex === index) return;
         const next = [...providerOrder];
-        [next[index], next[index + step]] = [next[index + step], next[index]];
-        await saveProviderPreferences(next, visibleProviders);
-      });
-      actions.append(button);
-    }
+        const [moved] = next.splice(index, 1);
+        next.splice(insertionIndex, 0, moved);
+        void saveProviderPreferences(next, visibleProviders);
+      };
+      const onUp = () => finish(true);
+      const onCancel = () => finish(false);
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onUp);
+      handle.addEventListener("pointercancel", onCancel);
+      void dropSide;
+    });
+
     const visible = visibleProviders.includes(id);
     const toggle = document.createElement("button");
     toggle.type = "button"; toggle.className = "switch";
@@ -2249,6 +3458,7 @@ function renderProviderSettings() {
     });
     actions.append(toggle);
     row.append(identity, actions);
+    rows.push(row);
     providerSettingsList.append(row);
   });
 }
@@ -2383,16 +3593,98 @@ function updateTuringLandscapeButton() {
   button.textContent = turingLandscape ? "Ligado" : "Desligado";
   button.setAttribute("aria-pressed", String(turingLandscape));
 }
+function renderTuringProviderChips() {
+  const container = $("#turing-provider-chips");
+  if (!container) return;
+  container.replaceChildren();
+  const candidates = orderedPanelTuringCandidates();
+  const active = new Set(resolveTuringProviders(candidates, turingVisibleProviders));
+  for (const id of candidates) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    const isOn = active.has(id);
+    chip.className = `turing-chip${isOn ? " is-active" : ""}`;
+    chip.setAttribute("aria-pressed", String(isOn));
+    chip.textContent = turingShortName(id);
+    chip.addEventListener("click", () => {
+      const nextActive = new Set(active);
+      if (nextActive.has(id)) {
+        if (nextActive.size <= 1) {
+          $("#settings-status").textContent = "Mantenha ao menos um provedor visível no Turing.";
+          return;
+        }
+        nextActive.delete(id);
+      } else {
+        nextActive.add(id);
+      }
+      const selected = candidates.filter((candidate) => nextActive.has(candidate));
+      const stored = selected.length === candidates.length ? [] : selected;
+      void saveTuringPreferences({ visibleProviders: stored });
+    });
+    container.append(chip);
+  }
+}
+function syncTuringCustomizationControls() {
+  const personas = $("#turing-personas-toggle");
+  if (personas) {
+    personas.textContent = turingShowPersonas ? "Ligado" : "Desligado";
+    personas.setAttribute("aria-pressed", String(turingShowPersonas));
+  }
+  const header = $("#turing-header-toggle");
+  if (header) {
+    header.textContent = turingShowHeader ? "Ligado" : "Desligado";
+    header.setAttribute("aria-pressed", String(turingShowHeader));
+  }
+  const perPage = $("#turing-per-page");
+  if (perPage) perPage.value = String(turingProvidersPerPage);
+  const textScale = $("#turing-text-scale");
+  if (textScale) textScale.value = turingTextScale;
+  const pageSeconds = $("#turing-page-seconds");
+  if (pageSeconds) pageSeconds.value = String(turingPageSeconds);
+  renderTuringProviderChips();
+}
+async function saveTuringPreferences(patch = {}) {
+  const payload = {
+    showPersonas: patch.showPersonas ?? turingShowPersonas,
+    providersPerPage: patch.providersPerPage ?? turingProvidersPerPage,
+    showHeader: patch.showHeader ?? turingShowHeader,
+    textScale: patch.textScale ?? turingTextScale,
+    pageSeconds: patch.pageSeconds ?? turingPageSeconds,
+    visibleProviders: patch.visibleProviders ?? turingVisibleProviders,
+  };
+  try {
+    const saved = await window.__TAURI__.core.invoke("set_turing_preferences", { turing: payload });
+    turingShowPersonas = saved.turing_show_personas !== false;
+    turingProvidersPerPage = normalizeTuringPerPage(saved.turing_providers_per_page);
+    turingShowHeader = saved.turing_show_header !== false;
+    turingTextScale = normalizeTuringTextScale(saved.turing_text_scale);
+    turingPageSeconds = normalizeTuringPageSeconds(saved.turing_page_seconds);
+    turingVisibleProviders = Array.isArray(saved.turing_visible_providers) ? saved.turing_visible_providers : [];
+    turingPage = 0;
+    lastTuringFrameKey = null;
+    syncTuringCustomizationControls();
+    scheduleTuringPaging(turingPageSeconds);
+    if (turingActive()) await pushTuringFrame();
+  } catch (error) {
+    syncTuringCustomizationControls();
+    $("#settings-status").textContent = `Não foi possível salvar a tela Turing: ${error}`;
+  }
+}
 $("#turing-landscape-toggle").addEventListener("click", async () => {
   try {
     turingLandscape = await window.__TAURI__.core.invoke("set_turing_landscape", { landscape: !turingLandscape });
     updateTuringLandscapeButton();
     lastTuringFrameKey = null;
-    if (turingEnabled) await pushTuringFrame();
+    if (turingActive()) await pushTuringFrame();
   } catch (error) {
     $("#settings-status").textContent = `Não foi possível salvar a posição da tela: ${error}`;
   }
 });
+$("#turing-personas-toggle")?.addEventListener("click", () => void saveTuringPreferences({ showPersonas: !turingShowPersonas }));
+$("#turing-header-toggle")?.addEventListener("click", () => void saveTuringPreferences({ showHeader: !turingShowHeader }));
+$("#turing-per-page")?.addEventListener("change", (event) => void saveTuringPreferences({ providersPerPage: Number(event.target.value) }));
+$("#turing-text-scale")?.addEventListener("change", (event) => void saveTuringPreferences({ textScale: event.target.value }));
+$("#turing-page-seconds")?.addEventListener("change", (event) => void saveTuringPreferences({ pageSeconds: Number(event.target.value) }));
 $("#add-provider-guide").addEventListener("click", async () => {
   try { await window.__TAURI__.core.invoke("open_guide", { topic: "add-provider" }); }
   catch (error) { connectionStatus.textContent = String(error); }
@@ -2624,11 +3916,11 @@ async function refreshAllProviders(force = false) {
   ];
   if (visibleProviders.includes("codex")) requests.push(refreshProviderQuota("codex", "codex_quota", force));
   if (visibleProviders.includes("claude")) requests.push(refreshProviderQuota("claude", "claude_quota", force));
-  if (visibleProviders.includes("antigravity") || turingEnabled) requests.push(refreshAntigravity(force));
+  if (visibleProviders.includes("antigravity") || turingActive()) requests.push(refreshAntigravity(force));
   if (visibleProviders.includes("figma")) requests.push(refreshFigmaHealth());
   if (visibleProviders.includes("magnific")) requests.push(refreshMcpQuota("magnific"));
   if (visibleProviders.includes("openrouter")) requests.push(refreshMcpQuota("openrouter"));
-  if (turingEnabled) requests.push(pushTuringFrame());
+  if (turingActive()) requests.push(pushTuringFrame());
   await Promise.allSettled(requests);
   markProvidersRefreshed();
 }
@@ -2671,3 +3963,17 @@ $("#startup-toggle").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
+
+let lastModalOpen = null;
+function syncModalOpenState() {
+  const open = [...document.querySelectorAll("dialog")].some((dialog) => dialog.open);
+  if (open === lastModalOpen) return;
+  lastModalOpen = open;
+  void window.__TAURI__.core.invoke("set_panel_modal_open", { open }).catch(() => {});
+}
+const modalObserver = new MutationObserver(syncModalOpenState);
+for (const dialog of document.querySelectorAll("dialog")) {
+  modalObserver.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+  dialog.addEventListener("close", syncModalOpenState);
+}
+syncModalOpenState();

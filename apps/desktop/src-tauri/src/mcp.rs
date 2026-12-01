@@ -341,10 +341,20 @@ where
     let mut used = 0;
     let read_result = timeout(request_timeout, async {
         while used < request.0.len() {
-            let read = stream
-                .read(&mut request.0[used..])
-                .await
-                .map_err(|_| "Falha ao ler retorno OAuth".to_owned())?;
+            let read = match stream.read(&mut request.0[used..]).await {
+                Ok(read) => read,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::BrokenPipe
+                    ) =>
+                {
+                    return Ok::<_, String>(None);
+                }
+                Err(_) => return Err("Falha ao ler retorno OAuth".to_owned()),
+            };
             if read == 0 {
                 break;
             }
@@ -492,6 +502,18 @@ async fn read_connection(
     {
         return Err("Conecte a conta por ação explícita".into());
     }
+    match manager.get_access_token().await {
+        Ok(_) => {}
+        Err(AuthError::AuthorizationRequired | AuthError::TokenRefreshRejected(_)) => {
+            return Err("Autorização MCP ausente ou expirada; conecte a conta novamente".into());
+        }
+        Err(AuthError::TokenRefreshFailed(_)) => {
+            return Err("Não foi possível renovar o token OAuth do provider".into());
+        }
+        Err(_) => {
+            return Err("Não foi possível autenticar a credencial OAuth protegida".into());
+        }
+    }
     let client = build_mcp_client_async(endpoint, manager).await?;
     read_mcp_tool(client, &connection.provider_id).await
 }
@@ -515,11 +537,10 @@ async fn build_mcp_client_async(
         .map_err(|_| "Autorização MCP ausente ou recusada".to_owned())
 }
 
-async fn read_mcp_tool(
-    client: RunningService<RoleClient, ClientConfig>,
-    provider_id: &str,
-) -> Result<QuotaSnapshot, String> {
-    let tool = tool_for(provider_id)?;
+async fn call_mcp_tool_json(
+    client: &RunningService<RoleClient, ClientConfig>,
+    tool: &'static str,
+) -> Result<Result<Value, String>, String> {
     let result = timeout(
         MCP_TIMEOUT,
         client.peer().call_tool(CallToolRequestParams::new(tool)),
@@ -527,9 +548,6 @@ async fn read_mcp_tool(
     .await
     .map_err(|_| "Consulta de créditos MCP excedeu 35 segundos".to_owned())?
     .map_err(|_| "O provider não respondeu à consulta de créditos".to_owned())?;
-    if result.is_error.unwrap_or(false) {
-        return Err("O provider recusou a consulta de saldo desta conta".into());
-    }
     let mut payload =
         serde_json::to_vec(&result).map_err(|_| "Resposta MCP inválida".to_owned())?;
     if payload.len() > MAX_RESULT_BYTES {
@@ -539,10 +557,47 @@ async fn read_mcp_tool(
     let value = serde_json::from_slice::<Value>(&payload)
         .map_err(|_| "Resposta MCP inválida".to_owned())?;
     payload.zeroize();
-    match provider_id {
-        "openrouter" => parse_openrouter(&value),
-        "magnific" => parse_magnific(&value),
-        _ => Err("Provider MCP não suportado".into()),
+    if result.is_error.unwrap_or(false) {
+        return Ok(Err(describe_mcp_tool_error(&value)));
+    }
+    Ok(Ok(value))
+}
+
+fn describe_mcp_tool_error(root: &Value) -> String {
+    let text = root
+        .get("content")
+        .and_then(|items| items.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("text").and_then(|text| text.as_str()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("management keys") || lower.contains("organization admins") {
+        "O provider recusou os créditos da organização para esta chave".into()
+    } else {
+        "O provider recusou a consulta de saldo desta conta".into()
+    }
+}
+
+async fn read_mcp_tool(
+    client: RunningService<RoleClient, ClientConfig>,
+    provider_id: &str,
+) -> Result<QuotaSnapshot, String> {
+    let tool = tool_for(provider_id)?;
+    match call_mcp_tool_json(&client, tool).await? {
+        Ok(value) => match provider_id {
+            "openrouter" => parse_openrouter(&value),
+            "magnific" => parse_magnific(&value),
+            _ => Err("Provider MCP não suportado".into()),
+        },
+        Err(error) if provider_id == "openrouter" => {
+            match call_mcp_tool_json(&client, "get-current-key").await? {
+                Ok(key_value) => parse_openrouter_current_key(&key_value),
+                Err(_) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -559,7 +614,7 @@ fn parse_openrouter(root: &Value) -> Result<QuotaSnapshot, String> {
     } else {
         ((used / total) * 100.0).clamp(0.0, 100.0)
     };
-    Ok(snapshot(
+    let mut snap = snapshot(
         "Saldo",
         percent,
         format!(
@@ -567,7 +622,157 @@ fn parse_openrouter(root: &Value) -> Result<QuotaSnapshot, String> {
             decimal_comma(remaining, 2),
             decimal_comma(total, 2)
         ),
-    ))
+    );
+    snap.windows.push(crate::codex::QuotaWindow {
+        label: "Custo API".into(),
+        group: None,
+        amount: Some(format!("US$ {} gastos", decimal_comma(used, 2))),
+        used_percent: percent,
+        resets_at: None,
+    });
+    Ok(snap)
+}
+
+fn parse_openrouter_current_key(root: &Value) -> Result<QuotaSnapshot, String> {
+    let data = extract_openrouter_data(root)
+        .ok_or_else(|| "Resposta OpenRouter sem dados da chave".to_owned())?;
+    let key_limit = direct_number(&data, &["limit"]).filter(|value| *value >= 0.0);
+    let key_remaining =
+        direct_number(&data, &["limit_remaining", "limitRemaining"]).filter(|value| *value >= 0.0);
+    let key_usage = direct_number(&data, &["usage"]).filter(|value| *value >= 0.0);
+    let effective_budget = data
+        .get("effective_budget")
+        .or_else(|| data.get("effectiveBudget"))
+        .filter(|value| value.is_object());
+    let budget_limit = effective_budget
+        .and_then(|budget| direct_number(budget, &["limit_usd", "limitUsd"]))
+        .filter(|value| *value >= 0.0);
+    let budget_remaining = effective_budget
+        .and_then(|budget| direct_number(budget, &["remaining_usd", "remainingUsd"]))
+        .filter(|value| *value >= 0.0);
+    let budget_spend = effective_budget
+        .and_then(|budget| direct_number(budget, &["spend_usd", "spendUsd"]))
+        .filter(|value| *value >= 0.0);
+    let resets_at = effective_budget
+        .and_then(|budget| budget.get("resets_at").or_else(|| budget.get("resetsAt")))
+        .and_then(|value| value.as_str())
+        .and_then(parse_rfc3339_secs);
+
+    let (limit, remaining, used) = match (key_limit, budget_limit) {
+        (Some(limit), _) => {
+            let used = key_usage.unwrap_or(0.0);
+            let remaining = key_remaining.unwrap_or_else(|| (limit - used).max(0.0));
+            (Some(limit), Some(remaining), used)
+        }
+        (None, Some(limit)) => {
+            let used = budget_spend.or(key_usage).unwrap_or(0.0);
+            let remaining = budget_remaining.unwrap_or_else(|| (limit - used).max(0.0));
+            (Some(limit), Some(remaining), used)
+        }
+        (None, None) => {
+            let used = key_usage
+                .ok_or_else(|| "Resposta OpenRouter sem uso ou limite da chave".to_owned())?;
+            (None, None, used)
+        }
+    };
+
+    let (percent, amount, window_reset) = match (limit, remaining) {
+        (Some(total), Some(rem)) => {
+            let spent = (total - rem).max(0.0);
+            let pct = if total <= 0.0 {
+                100.0
+            } else {
+                ((spent / total) * 100.0).clamp(0.0, 100.0)
+            };
+            (
+                pct,
+                format!(
+                    "US$ {} de US$ {}",
+                    decimal_comma(rem, 2),
+                    decimal_comma(total, 2)
+                ),
+                resets_at,
+            )
+        }
+        _ => (0.0, "Sem limite definido".into(), None),
+    };
+
+    let mut snap = snapshot("Saldo", percent, amount);
+    snap.windows[0].resets_at = window_reset;
+    snap.windows.push(crate::codex::QuotaWindow {
+        label: "Custo API".into(),
+        group: None,
+        amount: Some(format!("US$ {} gastos", decimal_comma(used, 2))),
+        used_percent: percent,
+        resets_at: None,
+    });
+    Ok(snap)
+}
+
+fn extract_openrouter_data(root: &Value) -> Option<Value> {
+    if let Some(structured) = root
+        .get("structuredContent")
+        .filter(|value| value.is_object())
+    {
+        return Some(
+            structured
+                .get("data")
+                .filter(|value| value.is_object())
+                .cloned()
+                .unwrap_or_else(|| structured.clone()),
+        );
+    }
+    if let Some(items) = root.get("content").and_then(|value| value.as_array()) {
+        for item in items {
+            let Some(text) = item.get("text").and_then(|value| value.as_str()) else {
+                continue;
+            };
+            if let Ok(parsed) = serde_json::from_str::<Value>(json_from_mcp_text(text))
+                && parsed.is_object()
+            {
+                return Some(
+                    parsed
+                        .get("data")
+                        .filter(|value| value.is_object())
+                        .cloned()
+                        .unwrap_or(parsed),
+                );
+            }
+        }
+    }
+    if root.is_object() {
+        return Some(
+            root.get("data")
+                .filter(|value| value.is_object())
+                .cloned()
+                .unwrap_or_else(|| root.clone()),
+        );
+    }
+    None
+}
+
+fn direct_number(root: &Value, names: &[&str]) -> Option<f64> {
+    let map = root.as_object()?;
+    for (name, value) in map {
+        if names
+            .iter()
+            .any(|candidate| name.eq_ignore_ascii_case(candidate))
+        {
+            let number = value
+                .as_f64()
+                .or_else(|| value.as_str()?.parse::<f64>().ok());
+            if number.is_some() {
+                return number;
+            }
+        }
+    }
+    None
+}
+
+fn parse_rfc3339_secs(text: &str) -> Option<i64> {
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .ok()
+        .map(|dt| dt.unix_timestamp())
 }
 
 fn parse_magnific(root: &Value) -> Result<QuotaSnapshot, String> {
@@ -594,7 +799,18 @@ fn parse_magnific(root: &Value) -> Result<QuotaSnapshot, String> {
             decimal_comma(total, 0)
         )
     };
-    Ok(snapshot("Créditos", percent, amount))
+    let mut snap = snapshot("Créditos", percent, amount);
+    if !unlimited {
+        let used = (total - available).max(0.0);
+        snap.windows.push(crate::codex::QuotaWindow {
+            label: "Consumo API".into(),
+            group: None,
+            amount: Some(format!("{} créditos usados", decimal_comma(used, 0))),
+            used_percent: percent,
+            resets_at: None,
+        });
+    }
+    Ok(snap)
 }
 
 fn snapshot(label: &str, used_percent: f64, amount: String) -> QuotaSnapshot {
@@ -610,6 +826,7 @@ fn snapshot(label: &str, used_percent: f64, amount: String) -> QuotaSnapshot {
             used_percent,
             resets_at: None,
         }],
+        resets: None,
         checked_at: Some(now),
         last_attempt_at: Some(now),
         source_updated_at: Some(now),
@@ -984,6 +1201,83 @@ mod tests {
                 server.await.unwrap().unwrap_err(),
                 "Autorização recusada no navegador"
             );
+        });
+    }
+
+    #[test]
+    fn parses_openrouter_current_key_limits_and_budgets() {
+        let content_text = serde_json::to_string(&json!({
+            "data": {
+                "limit": 10.0,
+                "limit_remaining": 7.5,
+                "usage": 2.5,
+                "effective_budget": {
+                    "limit_usd": 10.0,
+                    "remaining_usd": 7.5,
+                    "spend_usd": 2.5,
+                    "resets_at": "2026-12-31T23:59:59Z"
+                },
+                "free_model_daily_requests": { "limit": 1000, "remaining": 1000, "used": 0 }
+            }
+        }))
+        .unwrap();
+        let snap = parse_openrouter_current_key(&json!({
+            "content": [{ "type": "text", "text": content_text }]
+        }))
+        .unwrap();
+        assert_eq!(snap.windows.len(), 2);
+        assert_eq!(snap.windows[0].label, "Saldo");
+        assert_eq!(snap.windows[0].used_percent, 25.0);
+        assert!(snap.windows[0].amount.as_deref().unwrap().contains("7,50"));
+        assert!(snap.windows[0].resets_at.is_some());
+        assert_eq!(snap.windows[1].label, "Custo API");
+        assert!(snap.windows[1].amount.as_deref().unwrap().contains("2,50"));
+
+        let unlimited = parse_openrouter_current_key(&json!({
+            "structuredContent": {
+                "data": {
+                    "limit": null,
+                    "limit_remaining": null,
+                    "usage": 3.45,
+                    "free_model_daily_requests": { "limit": 1000, "remaining": 900, "used": 100 }
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(unlimited.windows[0].used_percent, 0.0);
+        assert_eq!(
+            unlimited.windows[0].amount.as_deref(),
+            Some("Sem limite definido")
+        );
+        assert!(
+            unlimited.windows[1]
+                .amount
+                .as_deref()
+                .unwrap()
+                .contains("3,45")
+        );
+    }
+
+    #[test]
+    fn accept_callback_continues_after_reset_preconnect_socket() {
+        runtime().block_on(async {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(accept_callback_with_timeout(
+                listener,
+                address,
+                Duration::from_secs(1),
+            ));
+            let preconnect = TcpStream::connect(address).await.unwrap();
+            drop(preconnect);
+            let response = send_callback(
+                address,
+                "GET /oauth/callback?code=ok&state=valid HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 200 OK"));
+            let callback = server.await.unwrap().unwrap();
+            assert!(callback.contains("code=ok"));
         });
     }
 }

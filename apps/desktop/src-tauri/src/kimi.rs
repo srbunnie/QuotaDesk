@@ -54,6 +54,7 @@ impl KimiQuotaCache {
             Ok(windows) => {
                 *snapshot = QuotaSnapshot {
                     windows,
+                    resets: None,
                     checked_at: Some(now),
                     last_attempt_at: Some(now),
                     source_updated_at: Some(now),

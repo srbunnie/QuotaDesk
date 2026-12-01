@@ -190,6 +190,7 @@ fn parse_plan_history(document: &Value, now: SystemTime) -> QuotaSnapshot {
     });
     QuotaSnapshot {
         windows,
+        resets: None,
         checked_at: Some(sample_seconds),
         last_attempt_at: Some(now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64),
         source_updated_at: Some(sample_seconds),
@@ -305,6 +306,7 @@ pub fn read_status_line(path: &std::path::Path, now: SystemTime) -> Option<Quota
             "Os limites do Claude Code já renovaram; aguardando a próxima resposta".to_owned()
         }),
         windows,
+        resets: None,
         checked_at: Some(captured),
         last_attempt_at: Some(now_seconds),
         source_updated_at: Some(captured),

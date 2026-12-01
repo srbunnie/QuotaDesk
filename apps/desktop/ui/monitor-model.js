@@ -59,9 +59,13 @@ export function buildMonitorModel(providers, preferences = {}, pageSize = 3) {
     selectedMembers.set(card.id, selected);
   }
 
-  const pageCount = Math.max(1, Math.ceil(cards.length / safePageSize));
+  const sliding = Boolean(preferences.sliding);
+  const pageCount = sliding
+    ? Math.max(1, cards.length - safePageSize + 1)
+    : Math.max(1, Math.ceil(cards.length / safePageSize));
   const page = Math.max(1, Math.min(pageCount, Number.isFinite(preferences.page) ? Math.trunc(preferences.page) : 1));
-  const selected = cards.slice((page - 1) * safePageSize, page * safePageSize);
+  const startIndex = sliding ? page - 1 : (page - 1) * safePageSize;
+  const selected = cards.slice(startIndex, startIndex + safePageSize);
   return {
     providers: cards,
     visibleProviders: cards,

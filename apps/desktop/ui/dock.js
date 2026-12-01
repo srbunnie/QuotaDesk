@@ -1,4 +1,4 @@
-import { orderedVisibleProviders, quotaForecast, refreshIntervalMilliseconds } from "./dock-model.js";
+import { filterVisibleWindows, formatResetCredits, orderedVisibleProviders, quotaForecast, quotaWindowKind, refreshIntervalMilliseconds } from "./dock-model.js";
 
 const invoke = (name, args = {}) => window.__TAURI__.core.invoke(name, args);
 const dock = document.querySelector("#dock");
@@ -12,7 +12,7 @@ const labels = { codex: "ChatGPT Codex", claude: "Claude Code", antigravity: "An
 // Same accents as the main panel cards, so a tool keeps its colour everywhere.
 const colors = { codex: "#249eff", claude: "#ff6b16", antigravity: "#8772ff", magnific: "#d345f5", figma: "#55b9ff", openrouter: "#55b9ff" };
 const stateText = { working: "Em uso", idle: "Disponível", waiting: "Aguardando", unknown: "Sem dados" };
-let settings = null, leaveTimer = 0, refreshing = false, refreshTimer = 0, scheduledRefreshMs = 0;
+let settings = null, refreshing = false, refreshTimer = 0, scheduledRefreshMs = 0;
 let tools = [];
 
 function scheduleRefresh(seconds) {
@@ -31,17 +31,12 @@ function quotaLabel(window) {
 }
 
 function relevantWindows(id, snapshot) {
-  let source = id === "antigravity" ? snapshot?.quota : snapshot;
-  let windows = [...(source?.windows ?? [])];
-  if (id === "antigravity" && settings?.antigravity_group) {
-    const selected = windows.filter((item) => item.group === settings.antigravity_group || item.label.startsWith(`${settings.antigravity_group} ·`));
-    if (selected.length) windows = selected;
-  }
-  const isSession = (item) => /5\s*h|5 horas|session/i.test(item.label ?? "");
-  const isWeekly = (item) => /week|seman|weekly/i.test(item.label ?? "");
-  const windowsByPriority = windows.filter(isSession).slice(0, 1).concat(windows.filter(isWeekly).slice(0, 1));
-  if (windowsByPriority.length) return windowsByPriority;
-  return windows.slice(0, 1);
+  const source = id === "antigravity" ? snapshot?.quota : snapshot;
+  const windows = filterVisibleWindows(source?.windows ?? [], id, settings);
+  const priority = { five_hour: 0, weekly: 1, credits: 2, api_cost: 3, other: 4 };
+  return [...windows]
+    .sort((left, right) => (priority[quotaWindowKind(left.label, left)] ?? 4) - (priority[quotaWindowKind(right.label, right)] ?? 4))
+    .slice(0, 2);
 }
 
 async function readProvider(id) {
@@ -66,7 +61,8 @@ function makeItem(tool) {
   row.style.setProperty("--accent", colors[id] ?? "#8693a8");
   row.setAttribute("role", "button");
   row.tabIndex = 0;
-  row.title = [labels[id], status?.detail ?? quota?.error ?? "", ...windows.map((item) => `${quotaLabel(item)}: ${Math.round(item.used_percent)}% usado${item.amount ? ` · ${item.amount}` : ""}`)].filter(Boolean).join("\n");
+  const resetInfo = formatResetCredits(quota?.resets);
+  row.title = [labels[id], status?.detail ?? quota?.error ?? "", ...windows.map((item) => `${quotaLabel(item)}: ${Math.round(item.used_percent)}% usado${item.amount ? ` · ${item.amount}` : ""}`), resetInfo ? `${resetInfo.countLabel}${resetInfo.expiryShort ? ` · ${resetInfo.expiryShort}` : ""}` : ""].filter(Boolean).join("\n");
   const mark = document.createElement("span"); mark.className = "dock-mark";
   const copy = document.createElement("div"); copy.className = "dock-copy";
   const title = document.createElement("div"); title.className = "dock-title";
@@ -86,31 +82,64 @@ function makeItem(tool) {
     const fill = document.createElement("div"); fill.className = "dock-fill"; fill.style.setProperty("--used", `${used}%`);
     track.append(fill); line.append(label, track); copy.append(line);
   }
+  if (resetInfo) {
+    const resetsEl = document.createElement("div");
+    resetsEl.className = `dock-resets${resetInfo.available > 0 ? "" : " is-empty"}`;
+    resetsEl.textContent = `${resetInfo.available > 0 ? `↻ ${resetInfo.countLabel}` : resetInfo.countLabel}${resetInfo.expiryShort ? ` · ${resetInfo.expiryShort}` : ""}`;
+    copy.append(resetsEl);
+  }
   const detail = document.createElement("div"); detail.className = "dock-detail";
   detail.textContent = windows.length ? (quota?.stale ? "Última leitura desatualizada" : "Cota local") : (status?.detail ?? quota?.error ?? snapshot?.detail ?? "Sem cota disponível");
   copy.append(detail); row.append(mark, copy);
-  const open = () => { void invoke("edge_dock_open_panel").catch(() => {}); };
+  const open = () => { if (classicDrag.moved) return; void invoke("edge_dock_open_panel").catch(() => {}); };
   row.addEventListener("click", open);
   row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
   return row;
 }
+
+const classicDrag = { down: false, active: false, moved: false, startX: 0, startY: 0, pending: false };
+dock.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || event.target.closest("#dock-pin")) return;
+  classicDrag.down = true; classicDrag.active = false; classicDrag.moved = false;
+  classicDrag.startX = event.screenX; classicDrag.startY = event.screenY;
+  dock.setPointerCapture(event.pointerId);
+});
+dock.addEventListener("pointermove", (event) => {
+  if (!classicDrag.down) return;
+  if (!classicDrag.active && Math.hypot(event.screenX - classicDrag.startX, event.screenY - classicDrag.startY) > 6) {
+    classicDrag.active = true; classicDrag.moved = true;
+    document.body.classList.add("is-dragging");
+    void invoke("edge_dock_drag_start").catch(() => {});
+  }
+  if (classicDrag.active && !classicDrag.pending) {
+    classicDrag.pending = true;
+    window.requestAnimationFrame(() => { classicDrag.pending = false; void invoke("edge_dock_drag_move").catch(() => {}); });
+  }
+});
+dock.addEventListener("pointerup", async (event) => {
+  if (!classicDrag.down) return;
+  classicDrag.down = false;
+  dock.releasePointerCapture?.(event.pointerId);
+  if (!classicDrag.active) return;
+  classicDrag.active = false;
+  document.body.classList.remove("is-dragging");
+  try { settings = await invoke("edge_dock_drag_end"); } catch { /* keep previous placement */ }
+  window.setTimeout(() => { classicDrag.moved = false; }, 50);
+  void refresh();
+});
 
 async function setExpanded(expanded) {
   try { await invoke("edge_dock_set_expanded", { expanded }); } catch { /* the dock may be closing */ }
 }
 
 dock.addEventListener("pointerenter", () => {
-  window.clearTimeout(leaveTimer);
   document.body.classList.add("is-expanded");
   void setExpanded(true);
 });
 dock.addEventListener("pointerleave", () => {
-  window.clearTimeout(leaveTimer);
-  leaveTimer = window.setTimeout(() => {
-    if (settings?.dock_pinned) return;
-    document.body.classList.remove("is-expanded");
-    void setExpanded(false);
-  }, 300);
+  if (settings?.dock_pinned) return;
+  document.body.classList.remove("is-expanded");
+  void setExpanded(false);
 });
 pin.addEventListener("click", async (event) => {
   event.stopPropagation();
@@ -121,12 +150,9 @@ pin.addEventListener("click", async (event) => {
   } catch { /* settings can be changed from the main window concurrently */ }
 });
 
-// ---------------------------------------------------------------- minimal ("notch") style
+// ---------------------------------------------------------------- minimal ("notch") style, matching WinForms NotchForm.cs
 
-// Logical pixels, after Codenotch's measurements (MIT): a 70 px body moulded into the edge by 38.7 px
-// S flares, 20 px inner corners, 44 px rings. A horizontal notch is deeper so the label fits under the ring.
-// Keep in step with `notch_size` in lib.rs, which sizes the window before the page draws.
-const FLARE = 38.7, CORNER = 20, PAD = 18, SLIM = 10, CARD_W = 246, TAIL_GAP = 10.5, TAIL_LEN = 28.2, TAIL_W = 32.7, GUTTER = 6;
+const EAR = 14, CORNER = 24, PAD = 12, SLIM = 10, THICK = 72, CELL = 78, CARD_W = 300, TAIL = 10, TAIL_HALF = 9, GUTTER = 6;
 // Colours of the WinForms monitor (Theme.cs / DockForm.QuotaColor): each tool in its own accent, the
 // week the same accent lifted 40% towards white, and the usage colours once a quota needs attention.
 const ACCENTS = { codex: "rgb(30,146,255)", claude: "rgb(255,108,28)", antigravity: "rgb(66,133,244)", magnific: "rgb(190,76,255)", figma: "rgb(242,87,64)", openrouter: "rgb(150,85,255)" };
@@ -135,14 +161,14 @@ const STALE = "rgb(152,160,196)";
 const notchShape = document.querySelector("#notch-shape");
 const shapeFill = notchShape.querySelector(".fill");
 const shapeStroke = notchShape.querySelector(".stroke");
-const notchState = { wide: false, hover: -1, layoutKey: "", railKey: "", menuOpen: false };
+const notchState = { wide: false, hover: -1, depletionFirst: false, layoutKey: "", railKey: "", menuOpen: false };
 const drag = { down: false, active: false, startX: 0, startY: 0, pending: false };
 
 const edge = () => settings?.dock_edge ?? "right";
 const isVertical = () => ["left", "right"].includes(edge());
 const pinned = () => Boolean(settings?.dock_pinned);
-/** Along-the-edge size of one cell, the gap between cells and the body depth, per orientation. */
-const metrics = () => isVertical() ? { cell: 70, gap: 14, thick: 70 } : { cell: 56, gap: 10, thick: 94 };
+/** Uniform NotchForm.cs cell geometry (72x78 per cell on vertical edges, 78x72 on horizontal edges). */
+const metrics = () => ({ cell: CELL, gap: 0, thick: THICK });
 
 /** WinForms QuotaColor: grey when stale, amber from 70%, red from 90%, otherwise the tool's accent (lighter for the week). */
 function usageTone(id, window, index, stale) {
@@ -173,24 +199,24 @@ function glyph(id) {
 function arc(radius, used, color, width, extra = {}) {
   const circumference = 2 * Math.PI * radius;
   return svgElement("circle", {
-    cx: 28, cy: 28, r: radius, fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round",
+    cx: 21, cy: 21, r: radius, fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round",
     "stroke-dasharray": `${(circumference * used / 100).toFixed(2)} ${circumference.toFixed(2)}`,
-    transform: "rotate(-90 28 28)", ...extra,
+    transform: "rotate(-90 21 21)", ...extra,
   });
 }
 
-/** Headline window as a 5 px arc over a 5 px track; the week as a thin inner ring. 56-unit viewBox. */
+/** Headline window as a 3.8 px arc over a 42 px ring; the week as an inner 3 px ring. */
 function ring(tool) {
   const box = document.createElement("div"); box.className = `notch-ring${tool.stale ? " is-stale" : ""}`;
-  const svg = svgElement("svg", { viewBox: "0 0 56 56", "aria-hidden": "true" });
-  svg.append(svgElement("circle", { cx: 28, cy: 28, r: 25, fill: "none", stroke: "var(--track)", "stroke-width": 5 }));
+  const svg = svgElement("svg", { viewBox: "0 0 42 42", "aria-hidden": "true" });
+  svg.append(svgElement("circle", { cx: 21, cy: 21, r: 18.5, fill: "none", stroke: "var(--track)", "stroke-width": 3.8 }));
   const [headline, week] = tool.windows;
   const percent = (window) => Math.max(0, Math.min(100, Number(window?.used_percent) || 0));
-  if (headline && percent(headline) > 0) svg.append(arc(25, percent(headline), usageTone(tool.id, headline, 0, tool.stale), 5));
-  else if (!headline && tool.service) svg.append(svgElement("circle", { cx: 28, cy: 28, r: 25, fill: "none", stroke: tool.service.color, "stroke-opacity": .7, "stroke-width": 5 }));
+  if (headline && percent(headline) > 0) svg.append(arc(18.5, percent(headline), usageTone(tool.id, headline, 0, tool.stale), 3.8));
+  else if (!headline && tool.service) svg.append(svgElement("circle", { cx: 21, cy: 21, r: 18.5, fill: "none", stroke: tool.service.color, "stroke-opacity": .7, "stroke-width": 3.8 }));
   if (week) {
-    svg.append(svgElement("circle", { cx: 28, cy: 28, r: 16, fill: "none", stroke: "var(--track)", "stroke-width": 2.4 }));
-    if (percent(week) > 0) svg.append(arc(16, percent(week), usageTone(tool.id, week, 1, tool.stale), 2.4));
+    svg.append(svgElement("circle", { cx: 21, cy: 21, r: 12.5, fill: "none", stroke: "var(--track-inner)", "stroke-width": 3 }));
+    if (percent(week) > 0) svg.append(arc(12.5, percent(week), usageTone(tool.id, week, 1, tool.stale), 3));
   }
   box.append(svg, glyph(tool.id));
   return box;
@@ -210,8 +236,10 @@ function percentText(tool) {
 }
 
 function slimBars(tool) {
-  const cell = document.createElement("div"); cell.className = "notch-bars";
-  for (let i = 0; i < Math.max(1, tool.windows.length); i++) {
+  const count = Math.max(1, tool.windows.length);
+  const cell = document.createElement("div");
+  cell.className = `notch-bars${count === 1 ? " is-single" : ""}`;
+  for (let i = 0; i < count; i++) {
     const window = tool.windows[i];
     const bar = document.createElement("span"); bar.className = "notch-bar";
     const fill = document.createElement("i");
@@ -225,25 +253,32 @@ function slimBars(tool) {
 function renderRail() {
   const { cell, gap } = metrics();
   rail.style.gap = `${gap}px`;
-  // Rebuild only when the picture changes, so hovering never replays the opening animation.
-  const key = JSON.stringify([notchState.wide, edge(), tools.map((tool) => [tool.id, tool.stale, tool.service?.text, tool.windows.map((w) => Math.round(Number(w.used_percent) || 0))])]);
+  // Key excludes notchState.wide so slim bars and open ring cells stay mounted without DOM/SVG rebuild on hover.
+  const key = JSON.stringify([edge(), tools.map((tool) => [tool.id, tool.stale, tool.service?.text, tool.windows.map((w) => Math.round(Number(w.used_percent) || 0))])]);
   if (key !== notchState.railKey) {
     notchState.railKey = key;
-    rail.replaceChildren(...tools.map((tool, index) => {
-      if (!notchState.wide) {
-        const bars = slimBars(tool);
-        bars.style[isVertical() ? "height" : "width"] = `${cell}px`;
-        return bars;
-      }
+    const slimGroup = document.createElement("div");
+    slimGroup.className = "notch-rail-slim";
+    slimGroup.style.gap = `${gap}px`;
+    const cellsGroup = document.createElement("div");
+    cellsGroup.className = "notch-rail-cells";
+    cellsGroup.style.gap = `${gap}px`;
+    const axis = isVertical() ? "height" : "width";
+    for (const tool of tools) {
+      const bars = slimBars(tool);
+      bars.style[axis] = `${cell}px`;
+      slimGroup.append(bars);
+
       const element = document.createElement("div");
       element.className = "notch-cell";
-      element.style.setProperty("--i", String(index));
-      element.style[isVertical() ? "height" : "width"] = `${cell}px`;
+      element.style[axis] = `${cell}px`;
+      element.style.setProperty("--accent", ACCENTS[tool.id] ?? "rgb(85,185,255)");
       element.setAttribute("role", "listitem");
       element.setAttribute("aria-label", `${labels[tool.id]}: ${tool.windows.length ? `${Math.round(tool.windows[0].used_percent)}% usado` : "sem cota"}`);
       element.append(ring(tool), percentText(tool));
-      return element;
-    }));
+      cellsGroup.append(element);
+    }
+    rail.replaceChildren(slimGroup, cellsGroup);
   }
   rail.querySelectorAll(".notch-cell").forEach((element, index) => element.classList.toggle("is-hover", index === notchState.hover));
 }
@@ -265,10 +300,16 @@ function renderBubble() {
   tool.windows.forEach((window, index) => {
     const used = Math.max(0, Math.min(100, Math.round(Number(window.used_percent) || 0)));
     const info = quotaForecast(window, now, tool.stale);
+    const kind = quotaWindowKind(window.label, window);
+    const isCredit = kind === "credits" || kind === "api_cost" || window.amount != null;
+    const swap = notchState.depletionFirst && !isCredit && Boolean(info.forecast?.text);
+    const topRight = swap ? info.forecast.text : info.renewal;
+    const bottomText = swap ? info.renewal : info.forecast?.text;
+    const bottomTone = swap ? "muted" : info.forecast?.tone;
     const block = document.createElement("div"); block.className = "bubble-window";
     const top = document.createElement("div"); top.className = "bubble-row";
     const label = document.createElement("strong"); label.textContent = quotaLabel(window);
-    const renewal = document.createElement("span"); renewal.textContent = info.renewal;
+    const renewal = document.createElement("span"); renewal.textContent = topRight;
     top.append(label, renewal);
     const track = document.createElement("div"); track.className = "bubble-track";
     const fill = document.createElement("i");
@@ -279,30 +320,42 @@ function renderBubble() {
     middle.append(usage);
     if (info.pace) { const pace = document.createElement("span"); pace.className = `pace-${info.pace.tone}`; pace.textContent = info.pace.text; middle.append(pace); }
     block.append(top, track, middle);
-    if (info.forecast) {
-      const forecast = document.createElement("div"); forecast.className = `bubble-forecast tone-${info.forecast.tone}`;
-      forecast.textContent = info.forecast.text; block.append(forecast);
+    if (bottomText) {
+      const forecast = document.createElement("div"); forecast.className = `bubble-forecast tone-${bottomTone ?? "muted"}`;
+      forecast.textContent = bottomText; block.append(forecast);
     }
     blocks.push(block);
   });
+  const bubbleResetInfo = formatResetCredits(tool.quota?.resets, now);
+  if (bubbleResetInfo) {
+    const resetRow = document.createElement("div");
+    resetRow.className = `bubble-resets${bubbleResetInfo.available > 0 ? "" : " is-empty"}`;
+    const left = document.createElement("span");
+    left.textContent = bubbleResetInfo.available > 0 ? `↻ ${bubbleResetInfo.countLabel}` : bubbleResetInfo.countLabel;
+    const right = document.createElement("span");
+    right.textContent = bubbleResetInfo.expiryShort;
+    resetRow.append(left, right);
+    resetRow.title = bubbleResetInfo.tooltip;
+    blocks.push(resetRow);
+  }
   bubble.replaceChildren(...blocks);
   bubble.hidden = false;
   return bubble.offsetHeight;
 }
 
-/** Window-relative layout: body, flares and card, mirroring Codenotch's right-edge frame onto every edge. */
+/** Window-relative layout matching WinForms NotchForm.ComputeGeometry. */
 function geometry(cardHeight) {
   const vertical = isVertical();
   const { cell, gap, thick: openThick } = metrics();
   const thick = notchState.wide ? openThick : SLIM;
-  const flare = notchState.wide ? FLARE : 0;
+  const flare = notchState.wide ? EAR : 0;
   const count = Math.max(1, tools.length);
   const length = PAD * 2 + cell * count + gap * (count - 1);
   const hasCard = cardHeight > 0;
   const cardAlong = vertical ? cardHeight : CARD_W;
   const cardCross = vertical ? CARD_W : cardHeight;
   const along = Math.max(length + flare * 2, hasCard ? cardAlong + GUTTER * 2 : 0);
-  const cross = thick + (hasCard ? TAIL_GAP + TAIL_LEN + cardCross : 0);
+  const cross = thick + (hasCard ? TAIL + cardCross : 0);
   const start = (along - length) / 2;
   const body = {
     right: { x: cross - thick, y: start, w: thick, h: length },
@@ -317,29 +370,30 @@ function place(element, rect) {
   Object.assign(element.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
 }
 
-/** Codenotch's contour: from the screen edge a quarter-circle flare, then the body with rounded inner corners. */
+/** NotchForm.RailPath: rounded inner corners (r<=24) and small concave ears (14 px) at the screen edge. */
 function drawShape(layout) {
-  const { thick: W, length: H, flare: F, vertical, start, cross } = layout;
+  const { thick: W, length: H, flare: E, vertical, start, cross } = layout;
   const R = Math.min(notchState.wide ? CORNER : SLIM / 2, W / 2, H / 2);
-  const open = `M${W} 0 A${F} ${F} 0 0 1 ${W - F} ${F} H${R} Q0 ${F} 0 ${F + R} V${F + H - R} Q0 ${F + H} ${R} ${F + H} H${W - F} A${F} ${F} 0 0 1 ${W} ${H + 2 * F}`;
+  const ear = Math.min(E, W);
+  const body = `M${W} ${E} H${R} A${R} ${R} 0 0 0 0 ${E + R} V${E + H - R} A${R} ${R} 0 0 0 ${R} ${E + H} H${W} Z`;
+  const ears = ear > 0
+    ? ` M${W} ${E - ear} V${E} H${W - ear} A${ear} ${ear} 0 0 0 ${W} ${E - ear} Z`
+      + ` M${W} ${E + H + ear} V${E + H} H${W - ear} A${ear} ${ear} 0 0 1 ${W} ${E + H + ear} Z`
+    : "";
   const transform = { right: "matrix(1 0 0 1 0 0)", left: `matrix(-1 0 0 1 ${W} 0)`, top: `matrix(0 -1 1 0 0 ${W})`, bottom: "matrix(0 1 1 0 0 0)" }[edge()];
-  const width = vertical ? W : H + 2 * F, height = vertical ? H + 2 * F : W;
+  const width = vertical ? W : H + 2 * E, height = vertical ? H + 2 * E : W;
   notchShape.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  const x = { right: cross - W, left: 0, bottom: start - F, top: start - F }[edge()];
-  const y = { right: start - F, left: start - F, bottom: cross - W, top: 0 }[edge()];
+  const x = { right: cross - W, left: 0, bottom: start - E, top: start - E }[edge()];
+  const y = { right: start - E, left: start - E, bottom: cross - W, top: 0 }[edge()];
   place(notchShape, { x, y, w: width, h: height });
-  for (const path of [shapeFill, shapeStroke]) path.setAttribute("transform", transform);
-  shapeFill.setAttribute("d", `${open} Z`);
-  shapeStroke.setAttribute("d", open);
+  shapeFill.setAttribute("transform", transform);
+  shapeStroke.setAttribute("transform", transform);
+  const outline = ear > 0
+    ? `M${W} ${E - ear} A${ear} ${ear} 0 0 1 ${W - ear} ${E} H${R} A${R} ${R} 0 0 0 0 ${E + R} V${E + H - R} A${R} ${R} 0 0 0 ${R} ${E + H} H${W - ear} A${ear} ${ear} 0 0 1 ${W} ${E + H + ear}`
+    : `M${W} 0 H${R} A${R} ${R} 0 0 0 0 ${R} V${H - R} A${R} ${R} 0 0 0 ${R} ${H} H${W}`;
+  shapeFill.setAttribute("d", body + ears);
+  shapeStroke.setAttribute("d", outline);
 }
-
-/** Codenotch's curved wedge: shoulders tangent to the card, tip stopping 10.5 px short of the body. */
-const TAIL_PATHS = {
-  right: "M0 0C0 8.18 16.36 12.43 28.2 16.36C16.36 20.29 0 24.54 0 32.72Z",
-  left: "M28.2 0C28.2 8.18 11.84 12.43 0 16.36C11.84 20.29 28.2 24.54 28.2 32.72Z",
-  bottom: "M0 0C8.18 0 12.43 16.36 16.36 28.2C20.29 16.36 24.54 0 32.72 0Z",
-  top: "M0 28.2C8.18 28.2 12.43 11.84 16.36 0C20.29 11.84 24.54 28.2 32.72 28.2Z",
-};
 
 function applyGeometry(layout, cardHeight) {
   const { thick, cross, start, body, cell, gap, vertical, along } = layout;
@@ -348,37 +402,58 @@ function applyGeometry(layout, cardHeight) {
   place(rail, vertical ? { x: body.x, y: body.y + PAD, w: body.w, h: body.h - PAD * 2 }
     : { x: body.x + PAD, y: body.y, w: body.w - PAD * 2, h: body.h });
   if (!(cardHeight > 0)) return;
-  // The tail points at the hovered ring's centre (on a side edge the ring leads its cell).
-  const center = start + PAD + (cell + gap) * notchState.hover + (vertical ? 22 : cell / 2);
-  let x, y;
+  const center = start + PAD + (cell + gap) * notchState.hover + cell / 2;
+  let x, y, tailRect, clip;
   if (vertical) {
     y = Math.min(Math.max(center - cardHeight / 2, GUTTER), along - cardHeight - GUTTER);
-    x = edge() === "right" ? cross - thick - TAIL_GAP - TAIL_LEN - CARD_W : thick + TAIL_GAP + TAIL_LEN;
+    const tip = Math.min(Math.max(center, y + 24), y + cardHeight - 24);
+    if (edge() === "right") {
+      x = cross - thick - TAIL - CARD_W;
+      tailRect = { x: x + CARD_W - 1, y: tip - TAIL_HALF, w: TAIL + 1, h: TAIL_HALF * 2 };
+      clip = `polygon(0 0, 100% 50%, 0 100%)`;
+    } else {
+      x = thick + TAIL;
+      tailRect = { x: thick, y: tip - TAIL_HALF, w: TAIL + 1, h: TAIL_HALF * 2 };
+      clip = `polygon(100% 0, 0 50%, 100% 100%)`;
+    }
   } else {
     x = Math.min(Math.max(center - CARD_W / 2, GUTTER), along - CARD_W - GUTTER);
-    y = edge() === "bottom" ? cross - thick - TAIL_GAP - TAIL_LEN - cardHeight : thick + TAIL_GAP + TAIL_LEN;
+    const tip = Math.min(Math.max(center, x + 24), x + CARD_W - 24);
+    if (edge() === "bottom") {
+      y = cross - thick - TAIL - cardHeight;
+      tailRect = { x: tip - TAIL_HALF, y: y + cardHeight - 1, w: TAIL_HALF * 2, h: TAIL + 1 };
+      clip = `polygon(0 0, 50% 100%, 100% 0)`;
+    } else {
+      y = thick + TAIL;
+      tailRect = { x: tip - TAIL_HALF, y: thick, w: TAIL_HALF * 2, h: TAIL + 1 };
+      clip = `polygon(0 100%, 50% 0, 100% 100%)`;
+    }
   }
   Object.assign(bubble.style, { left: `${x}px`, top: `${y}px` });
   tail.hidden = false;
-  tail.style.clipPath = `path("${TAIL_PATHS[edge()]}")`;
-  const tailRect = {
-    right: { x: cross - thick - TAIL_GAP - TAIL_LEN, y: center - TAIL_W / 2, w: TAIL_LEN, h: TAIL_W },
-    left: { x: thick + TAIL_GAP, y: center - TAIL_W / 2, w: TAIL_LEN, h: TAIL_W },
-    bottom: { x: center - TAIL_W / 2, y: cross - thick - TAIL_GAP - TAIL_LEN, w: TAIL_W, h: TAIL_LEN },
-    top: { x: center - TAIL_W / 2, y: thick + TAIL_GAP, w: TAIL_W, h: TAIL_LEN },
-  }[edge()];
+  tail.style.clipPath = clip;
   place(tail, tailRect);
 }
 
 let layoutRequest = Promise.resolve();
 async function renderNotch() {
-  document.body.classList.toggle("is-open", notchState.wide);
+  const opening = notchState.wide;
+  document.body.classList.toggle("is-open", opening);
   document.body.classList.toggle("vertical", isVertical());
   renderRail();
   const cardHeight = renderBubble();
   const layout = geometry(cardHeight);
   const key = `${edge()}:${Math.round(layout.cross)}x${Math.round(layout.along)}`;
-  // Resize first, then lay out, so nothing is drawn outside the window for a frame.
+  if (!opening) {
+    // Closing: shrink visuals immediately, then resize window without blocking hover responsiveness.
+    applyGeometry(layout, cardHeight);
+    if (key !== notchState.layoutKey) {
+      notchState.layoutKey = key;
+      layoutRequest = layoutRequest.then(() => invoke("edge_dock_set_layout", { cross: layout.cross, along: layout.along })).catch(() => {});
+    }
+    return;
+  }
+  // Opening/growing: resize first when bounds changed so nothing is clipped outside the window.
   if (key !== notchState.layoutKey) {
     notchState.layoutKey = key;
     layoutRequest = layoutRequest.then(() => invoke("edge_dock_set_layout", { cross: layout.cross, along: layout.along })).catch(() => {});
@@ -387,15 +462,8 @@ async function renderNotch() {
   applyGeometry(layout, cardHeight);
 }
 
-let openingTimer = 0;
 function setNotch(wide, hover) {
   if (wide === notchState.wide && hover === notchState.hover) return;
-  if (wide && !notchState.wide) {
-    // Cells fade in one after another only as the notch unfolds, never on a hover change.
-    document.body.classList.add("is-opening");
-    window.clearTimeout(openingTimer);
-    openingTimer = window.setTimeout(() => document.body.classList.remove("is-opening"), 600);
-  }
   notchState.wide = wide; notchState.hover = hover;
   void renderNotch();
 }
@@ -411,27 +479,31 @@ const onNotch = (target) => target.closest?.(".notch-rail, #notch-shape");
 
 function evaluatePointer(event) {
   if (drag.active) return;
-  window.clearTimeout(leaveTimer);
-  if (onNotch(event.target)) { setNotch(true, notchState.wide ? cellIndexAt(event.clientX, event.clientY) : -1); return; }
+  if (onNotch(event.target)) {
+    setNotch(true, cellIndexAt(event.clientX, event.clientY));
+    return;
+  }
   if (event.target.closest?.(".notch-bubble, .notch-tail")) return;
-  // Transparent margin around the card: close the card, and fold away unless pinned.
+  // Transparent margin outside rail/bubble: fold away immediately unless pinned.
   setNotch(pinned(), -1);
 }
 
+notch.addEventListener("pointerenter", evaluatePointer);
 notch.addEventListener("pointermove", evaluatePointer);
 notch.addEventListener("pointerleave", () => {
   if (drag.active || notchState.menuOpen) return;
-  window.clearTimeout(leaveTimer);
-  leaveTimer = window.setTimeout(() => setNotch(pinned(), -1), 250);
+  setNotch(pinned(), -1);
 });
 
 notch.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || !onNotch(event.target)) return;
+  if (event.button !== 0) return;
+  if (!onNotch(event.target) && !event.target.closest?.(".notch-bubble")) return;
   drag.down = true; drag.active = false; drag.startX = event.screenX; drag.startY = event.screenY;
+  drag.onBubble = Boolean(event.target.closest?.(".notch-bubble"));
   notch.setPointerCapture(event.pointerId);
 });
 notch.addEventListener("pointermove", (event) => {
-  if (!drag.down) return;
+  if (!drag.down || drag.onBubble) return;
   if (!drag.active && Math.hypot(event.screenX - drag.startX, event.screenY - drag.startY) > 6) {
     drag.active = true;
     document.body.classList.add("is-dragging");
@@ -447,7 +519,15 @@ notch.addEventListener("pointerup", async (event) => {
   if (!drag.down) return;
   drag.down = false;
   notch.releasePointerCapture?.(event.pointerId);
-  if (!drag.active) { void invoke("edge_dock_open_panel").catch(() => {}); return; }
+  if (!drag.active) {
+    if (drag.onBubble && event.target.closest?.(".notch-bubble")) {
+      notchState.depletionFirst = !notchState.depletionFirst;
+      void renderNotch();
+    } else {
+      void invoke("edge_dock_open_panel").catch(() => {});
+    }
+    return;
+  }
   drag.active = false;
   document.body.classList.remove("is-dragging");
   try { settings = await invoke("edge_dock_drag_end"); } catch { /* keep the previous placement */ }

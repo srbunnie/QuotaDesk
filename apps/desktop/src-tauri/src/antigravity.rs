@@ -149,6 +149,8 @@ struct DiscoveryRow {
     #[serde(default)]
     host_bridge: bool,
     #[serde(default)]
+    hub_discovery: bool,
+    #[serde(default)]
     ports: Vec<u16>,
 }
 
@@ -212,6 +214,7 @@ pub async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
                 found = Some(AntigravitySnapshot {
                     quota: QuotaSnapshot {
                         windows,
+                        resets: None,
                         checked_at: Some(now),
                         last_attempt_at: Some(now),
                         source_updated_at: Some(now),
@@ -253,10 +256,12 @@ $rows = @(Get-CimInstance Win32_Process -Filter "name like 'language_server%' or
     if (-not $isAntigravity) { return }
     $token = [regex]::Match($_.CommandLine, '--csrf_token(?:=|\s+)"?([^\s"]+)')
     if (-not $token.Success) {
-        # Antigravity 2.34+ passes the token over stdin; its discovery file (read in Rust) names the port and token.
-        if ($_.CommandLine -match '--read_host_bridge_token_from_stdin') {
-            $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $_.ProcessId -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalPort })
-            [pscustomobject]@{ ProcessId = $_.ProcessId; ExecutablePath = $path; HostBridge = $true; Ports = $ports }
+        # Antigravity 2.34+ passes the token over stdin or starts `agy.exe --hub`, both writing ~/.gemini/antigravity/daemon/*.json.
+        $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $_.ProcessId -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalPort })
+        $hasStdin = [bool]($_.CommandLine -match '--read_host_bridge_token_from_stdin')
+        $hasHub = [bool]($_.CommandLine -match '--hub(?:=|\s|$)')
+        if ($hasStdin -or $hasHub -or $ports.Count -gt 0) {
+            [pscustomobject]@{ ProcessId = $_.ProcessId; ExecutablePath = $path; HostBridge = $hasStdin; HubDiscovery = $true; Ports = $ports }
         }
         return
     }
@@ -305,10 +310,10 @@ ConvertTo-Json -InputObject $rows -Compress
                 return None;
             }
             if row.csrf_token.is_empty() {
-                if !row.host_bridge {
+                if !row.host_bridge && !row.hub_discovery {
                     return None;
                 }
-                // The hub writes its own discovery file; without it the token stays private and we stop.
+                // The hub writes its own discovery file; without it the token stays private when host-bridge is active.
                 return match read_hub_discovery(row.process_id, &row.ports) {
                     Some((csrf, port)) => Some(LocalServer {
                         pid: row.process_id,
@@ -316,7 +321,9 @@ ConvertTo-Json -InputObject $rows -Compress
                         ports: vec![port],
                     }),
                     None => {
-                        protected += 1;
+                        if row.host_bridge {
+                            protected += 1;
+                        }
                         None
                     }
                 };
@@ -364,6 +371,10 @@ fn hub_directory() -> Option<std::path::PathBuf> {
     )
 }
 
+fn is_discovery_filename(name: &str) -> bool {
+    (name.starts_with("hub_") || name.starts_with("ls_")) && name.ends_with(".json")
+}
+
 /// Token and plain-HTTP port of the running server `pid`. Old files of exited sessions pile up in the
 /// folder, so a file counts only when its pid is this live server and its port is one the server listens on.
 fn read_hub_discovery(pid: u32, listening: &[u16]) -> Option<(String, u16)> {
@@ -371,7 +382,7 @@ fn read_hub_discovery(pid: u32, listening: &[u16]) -> Option<(String, u16)> {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with("hub_") || !name.ends_with(".json") {
+        if !is_discovery_filename(&name) {
             continue;
         }
         let Ok(metadata) = entry.metadata() else {
@@ -824,12 +835,20 @@ mod tests {
     #[test]
     fn host_bridge_rows_need_no_token_or_ports() {
         let rows: Vec<DiscoveryRow> = serde_json::from_value(json!([
-            { "ProcessId": 7, "ExecutablePath": "x", "HostBridge": true }
+            { "ProcessId": 7, "ExecutablePath": "x", "HostBridge": true },
+            { "ProcessId": 8, "ExecutablePath": "y", "HostBridge": false, "HubDiscovery": true, "Ports": [53972] }
         ]))
-        .expect("host bridge row");
+        .expect("host bridge and hub discovery rows");
         assert!(rows[0].host_bridge);
+        assert!(!rows[0].hub_discovery);
         assert!(rows[0].csrf_token.is_empty());
         assert!(rows[0].ports.is_empty());
+        assert!(!rows[1].host_bridge);
+        assert!(rows[1].hub_discovery);
+        assert_eq!(rows[1].ports, vec![53972]);
+        assert!(is_discovery_filename("hub_53972.json"));
+        assert!(is_discovery_filename("ls_70753f9b73558f25.json"));
+        assert!(!is_discovery_filename("ls_70753f9b73558f25.log"));
     }
 
     #[test]

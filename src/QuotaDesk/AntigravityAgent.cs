@@ -22,6 +22,7 @@ internal sealed class AntigravityAgent : IAgentSource
     private DateTimeOffset _lastQuota;
     private int _port, _pid;
     private string? _csrf; // Ephemeral loopback session token, never persisted or logged.
+    private bool _tokenProtected;
     // Candidate PIDs of the last discovery that found nothing, and when: avoids re-running PowerShell every few seconds.
     private string _failedCandidates = "";
     private DateTimeOffset _failedAt;
@@ -67,7 +68,16 @@ internal sealed class AntigravityAgent : IAgentSource
         try
         {
             if (_port == 0 || !Alive()) await DiscoverAsync();
-            if (_port == 0) throw new IOException(L.T("Antigravity fechado. Abra o aplicativo para atualizar a cota.", "Antigravity closed. Open the app to update the limit."));
+            if (_port == 0)
+            {
+                if (_tokenProtected)
+                {
+                    throw new IOException(L.T(
+                        "Antigravity aberto com token protegido (2.36+), sem arquivo de descoberta local em ~/.gemini/antigravity/daemon. Reinicie o Antigravity ou consulte a cota nas Configurações dele ou com /usage no agy.",
+                        "Antigravity is open with a protected token (2.36+) and no local discovery file under ~/.gemini/antigravity/daemon. Restart Antigravity or check quota in its Settings or via /usage in agy."));
+                }
+                throw new IOException(L.T("Antigravity fechado. Abra o aplicativo para atualizar a cota.", "Antigravity closed. Open the app to update the limit."));
+            }
             if (force || DateTimeOffset.UtcNow - _lastQuota >= TimeSpan.FromSeconds(30))
             {
                 // Groups with separate 5-hour and weekly windows (the Settings screen). Older versions only report
@@ -103,7 +113,10 @@ internal sealed class AntigravityAgent : IAgentSource
             _port = 0; _csrf = null;
             lock (_sync)
             {
-                _state = ActivityState.Unknown; _detail = L.T("Antigravity fechado ou sem sinal local.", "Antigravity closed or no local signal.");
+                _state = ActivityState.Unknown;
+                _detail = _tokenProtected
+                    ? L.T("Antigravity aberto; esta versão não compartilha a cota.", "Antigravity open; this version does not expose the limit.")
+                    : L.T("Antigravity fechado ou sem sinal local.", "Antigravity closed or no local signal.");
                 _quota = _quota with { Stale = _quota.Windows.Count > 0, Error = ex is IOException ? ex.Message : L.T("Não foi possível consultar o servidor local do Antigravity.", "Could not reach the Antigravity local server.") };
             }
         }
@@ -158,9 +171,65 @@ internal sealed class AntigravityAgent : IAgentSource
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    private const int MaxHubFileBytes = 16 * 1024;
+
+    internal static bool IsDiscoveryFilename(string name) =>
+        (name.StartsWith("hub_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("ls_", StringComparison.OrdinalIgnoreCase)) &&
+        name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+    private static string? HubDirectory()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(home) ? null : Path.Combine(home, ".gemini", "antigravity", "daemon");
+    }
+
+    internal static (string Csrf, int Port)? ParseHubFile(ReadOnlySpan<byte> bytes, int pid, int[] listening)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes.ToArray());
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("pid", out var pidProp) || !pidProp.TryGetInt32(out var filePid) || filePid != pid) return null;
+            if (!root.TryGetProperty("httpPort", out var portProp) || !portProp.TryGetInt32(out var httpPort) || httpPort is <= 0 or > 65535) return null;
+            if (listening.Length > 0 && !listening.Contains(httpPort)) return null;
+            if (!root.TryGetProperty("csrfToken", out var tokenProp) || tokenProp.ValueKind != JsonValueKind.String) return null;
+            var csrf = tokenProp.GetString() ?? "";
+            if (csrf.Length == 0 || csrf.Length > 256) return null;
+            return (csrf, httpPort);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Reads ~/.gemini/antigravity/daemon/{hub,ls}_*.json written by Antigravity 2.34+/2.36+ only when PID and listening port match.</summary>
+    private static (string Csrf, int Port)? ReadHubDiscovery(int pid, int[] listening)
+    {
+        var dir = HubDirectory();
+        if (dir is null || !Directory.Exists(dir)) return null;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (!IsDiscoveryFilename(Path.GetFileName(file))) continue;
+                var info = new FileInfo(file);
+                if (!info.Exists || info.Length > MaxHubFileBytes) continue;
+                byte[] bytes;
+                try { bytes = File.ReadAllBytes(file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                try
+                {
+                    if (ParseHubFile(bytes, pid, listening) is { } found) return found;
+                }
+                finally { Array.Clear(bytes); }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
     private async Task DiscoverAsync()
     {
-        _port = 0; _csrf = null;
+        _port = 0; _csrf = null; _tokenProtected = false;
         // Antigravity closed is the common case: a cheap process-list check avoids starting PowerShell every few seconds.
         // The binary is language_server.exe in older builds and language_server_windows_x64.exe in "Antigravity IDE".
         // Windsurf/Codeium ship a language_server too: skip processes whose path is clearly not Antigravity's.
@@ -177,14 +246,12 @@ internal sealed class AntigravityAgent : IAgentSource
             }
         }
         if (candidates.Count == 0) return;
-        // The same processes that yielded nothing a moment ago will not answer differently: retry every 2 minutes.
+        // The same processes that yielded nothing a moment ago will not answer differently: retry soon after launch.
         var key = string.Join(",", candidates.Order());
-        // Right after Antigravity starts its server is not listening yet: look again soon, not in two minutes.
         if (key == _failedCandidates && DateTimeOffset.UtcNow - _failedAt < TimeSpan.FromSeconds(15)) return;
         _failedCandidates = key;
         _failedAt = DateTimeOffset.UtcNow;
-        // WMI supplies the existing process's transient local session token. It is not a Google credential.
-        // The listening ports come from the OS by process id: current builds no longer log a plain-HTTP port.
+        // WMI supplies either the command-line --csrf_token or the live PID/ports to match against ~/.gemini/antigravity/daemon/*.json.
         var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
         var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive"); start.ArgumentList.Add("-Command");
@@ -200,25 +267,44 @@ internal sealed class AntigravityAgent : IAgentSource
         if (string.IsNullOrWhiteSpace(output)) return;
         using var json = JsonDocument.Parse(output);
         var entries = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement.EnumerateArray().ToArray() : [json.RootElement];
+        var sawProtectedWithoutHub = false;
         foreach (var entry in entries)
         {
             // Only Antigravity's own server, installed per user (Programs\...antigravity... or ~/.gemini/bin/agy.exe).
             if (!entry.TryGetProperty("ExecutablePath", out var exe) || exe.ValueKind != JsonValueKind.String ||
                 exe.GetString() is not { } path || !IsAntigravityServerPath(path)) continue;
+            if (!entry.TryGetProperty("ProcessId", out var pidProp) || !pidProp.TryGetInt32(out var pid)) continue;
             var command = entry.TryGetProperty("CommandLine", out var cl) && cl.ValueKind == JsonValueKind.String ? cl.GetString() ?? "" : "";
+            var list = entry.TryGetProperty("Ports", out var ports)
+                ? (ports.ValueKind == JsonValueKind.Array
+                    ? ports.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out _)).Select(p => p.GetInt32()).ToArray()
+                    : ports.ValueKind == JsonValueKind.Number ? [ports.GetInt32()] : Array.Empty<int>())
+                : Array.Empty<int>();
             var token = Regex.Match(command, "--csrf_token(?:=|\\s+)\"?([^\\s\"]+)");
-            if (!token.Success || !entry.TryGetProperty("Ports", out var ports)) continue;
-            var list = ports.ValueKind == JsonValueKind.Array
-                ? ports.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out _)).Select(p => p.GetInt32()).ToArray()
-                : ports.ValueKind == JsonValueKind.Number ? [ports.GetInt32()] : [];
-            foreach (var port in list)
+            if (token.Success)
             {
-                if (port is < 1 or > 65535 || !await ProbeAsync(port, token.Groups[1].Value)) continue;
-                _pid = entry.GetProperty("ProcessId").GetInt32(); _port = port; _csrf = token.Groups[1].Value;
+                foreach (var port in list)
+                {
+                    if (port is < 1 or > 65535 || !await ProbeAsync(port, token.Groups[1].Value)) continue;
+                    _pid = pid; _port = port; _csrf = token.Groups[1].Value; _tokenProtected = false;
+                    _failedCandidates = "";
+                    return;
+                }
+                continue;
+            }
+            // Antigravity 2.34+/2.36+: --read_host_bridge_token_from_stdin or `agy.exe --hub` writes the port and token to ~/.gemini/antigravity/daemon/*.json.
+            var hasStdin = command.Contains("--read_host_bridge_token_from_stdin", StringComparison.OrdinalIgnoreCase);
+            var hasHub = Regex.IsMatch(command, @"(?:^|\s)--hub(?:=|\s|$)", RegexOptions.IgnoreCase);
+            if (!hasStdin && !hasHub && list.Length == 0) continue;
+            if (ReadHubDiscovery(pid, list) is { } hub && await ProbeAsync(hub.Port, hub.Csrf))
+            {
+                _pid = pid; _port = hub.Port; _csrf = hub.Csrf; _tokenProtected = false;
                 _failedCandidates = "";
                 return;
             }
+            if (hasStdin) sawProtectedWithoutHub = true;
         }
+        _tokenProtected = sawProtectedWithoutHub;
     }
 
     /// <summary>The server listens on several ports (HTTPS gRPC, extension server, plain HTTP): keep the one that answers.</summary>

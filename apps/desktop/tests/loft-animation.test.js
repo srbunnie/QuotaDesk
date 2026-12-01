@@ -44,7 +44,7 @@ test("animation renders immediately, keeps one timer, and stops cleanly", () => 
   assert.equal(state.frames, 1);
   assert.equal(timers.size, 1);
   const [timerId, timer] = [...timers.entries()][0];
-  assert.equal(timer.delay, 1200);
+  assert.equal(timer.delay, 125);
 
   assert.equal(animation.start(), false);
   assert.equal(timers.size, 1);

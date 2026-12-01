@@ -17,6 +17,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct QuotaSnapshot {
     pub windows: Vec<QuotaWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets: Option<ResetCredits>,
     pub checked_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_attempt_at: Option<i64>,
@@ -24,6 +26,12 @@ pub struct QuotaSnapshot {
     pub source_updated_at: Option<i64>,
     pub stale: bool,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ResetCredits {
+    pub available: u32,
+    pub expirations: Vec<i64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -71,12 +79,13 @@ impl CodexQuotaCache {
             return;
         }
 
-        let result = read_quota().await;
+        let result = read_quota_snapshot_parts().await;
         let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
-            Ok(windows) if !windows.is_empty() => {
+            Ok((windows, resets)) if !windows.is_empty() => {
                 snapshot.windows = windows;
+                snapshot.resets = resets;
                 snapshot.checked_at = Some(now);
                 snapshot.last_attempt_at = Some(now);
                 snapshot.source_updated_at = Some(now);
@@ -98,6 +107,12 @@ impl CodexQuotaCache {
 }
 
 pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
+    read_quota_snapshot_parts()
+        .await
+        .map(|(windows, _)| windows)
+}
+
+async fn read_quota_snapshot_parts() -> Result<(Vec<QuotaWindow>, Option<ResetCredits>), String> {
     let executable = resolve_executable().ok_or_else(|| "Codex CLI não encontrado".to_owned())?;
     let mut child = Command::new(executable)
         .args(["app-server", "--stdio"])
@@ -114,7 +129,7 @@ pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
     match result {
         Err(_) => Err("Consulta dos limites do Codex excedeu 25 segundos".into()),
         Ok(Err(_)) => Err("Não foi possível ler os limites do Codex".into()),
-        Ok(Ok(response)) => parse_quota(&response),
+        Ok(Ok(response)) => parse_quota_and_resets(&response, unix_now()),
     }
 }
 
@@ -189,11 +204,18 @@ async fn read_result(
     }
 }
 
+#[cfg(test)]
 fn parse_quota(response: &Value) -> Result<Vec<QuotaWindow>, String> {
+    parse_quota_and_resets(response, unix_now()).map(|(windows, _)| windows)
+}
+
+fn parse_quota_and_resets(
+    response: &Value,
+    now: i64,
+) -> Result<(Vec<QuotaWindow>, Option<ResetCredits>), String> {
     let result = response
         .get("result")
         .ok_or_else(|| "Resposta do Codex sem limites".to_owned())?;
-    let now = unix_now();
     let mut windows = Vec::new();
     if let Some(buckets) = result.get("rateLimitsByLimitId").and_then(Value::as_object) {
         if let Some(general) = buckets.get("codex") {
@@ -210,8 +232,48 @@ fn parse_quota(response: &Value) -> Result<Vec<QuotaWindow>, String> {
     if windows.is_empty() {
         Err("Nenhuma janela de cota disponível no Codex".into())
     } else {
-        Ok(windows)
+        Ok((windows, parse_resets(result, now)))
     }
+}
+
+fn parse_resets(result: &Value, now: i64) -> Option<ResetCredits> {
+    let resets = result.get("rateLimitResetCredits")?.as_object()?;
+    let mut expirations = Vec::new();
+    let mut listed = 0u32;
+    if let Some(credits) = resets.get("credits").and_then(Value::as_array) {
+        for credit in credits {
+            let Some(map) = credit.as_object() else {
+                continue;
+            };
+            if let Some(status) = map.get("status").and_then(Value::as_str)
+                && !status.eq_ignore_ascii_case("available")
+            {
+                continue;
+            }
+            listed += 1;
+            if let Some(when) = map
+                .iter()
+                .filter(|(name, _)| {
+                    let lower = name.to_ascii_lowercase();
+                    lower.contains("expir") || lower.contains("valid")
+                })
+                .find_map(|(_, value)| parse_epoch(value))
+                && when > now
+            {
+                expirations.push(when);
+            }
+        }
+    }
+    expirations.sort_unstable();
+    let available = resets
+        .get("availableCount")
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(listed);
+    Some(ResetCredits {
+        available,
+        expirations,
+    })
 }
 
 fn add_bucket(bucket: &Value, id: &str, windows: &mut Vec<QuotaWindow>, now: i64) {
@@ -396,5 +458,35 @@ mod tests {
         assert_eq!(windows.len(), 1);
         assert_eq!(windows[0].used_percent, 0.0);
         assert_eq!(windows[0].resets_at, None);
+    }
+
+    #[test]
+    fn parses_available_rate_limit_reset_credits_and_sorts_future_expiries() {
+        let now = 1_796_000_000;
+        let response = serde_json::json!({
+            "result": {
+                "rateLimits": {
+                    "primary": { "usedPercent": 20, "windowDurationMins": 300, "resetsAt": now + 3600 }
+                },
+                "rateLimitResetCredits": {
+                    "availableCount": 2,
+                    "credits": [
+                        { "status": "available", "expiresAt": now + 900_000 },
+                        { "status": "used", "expiresAt": now + 100_000 },
+                        { "status": "available", "expiresAt": now + 400_000 },
+                        { "status": "available", "expiresAt": now - 10 }
+                    ]
+                }
+            }
+        });
+        let (windows, resets) = parse_quota_and_resets(&response, now).unwrap();
+        assert_eq!(windows.len(), 1);
+        assert_eq!(
+            resets,
+            Some(ResetCredits {
+                available: 2,
+                expirations: vec![now + 400_000, now + 900_000],
+            })
+        );
     }
 }
