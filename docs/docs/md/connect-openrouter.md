@@ -2,28 +2,28 @@
 
 Faça login uma vez no navegador e o card mostra seu saldo, o gasto por dia e quando ele acaba.
 
-**Mostra:** saldo em US$, gasto por dia e previsão de quando o saldo acaba.
+**Mostra:** saldo em US$ (ou limite/consumo da chave), gasto por dia e previsão.
 
 ## Passo a passo
 
-1. Clique em **Conectar OpenRouter**: no menu da bandeja, na central ou no menu do card.
+1. Abra **Configurações › Conexões › + Adicionar** (ou clique em **Conectar…** no menu `⋯` do card / menu da bandeja).
 2. Entre na OpenRouter no navegador e autorize.
 3. Volte ao QuotaDesk.
 
 ## De onde vêm os dados
 
-O MCP oficial da OpenRouter (`mcp.openrouter.ai`). O login fica em `openrouter-mcp-token.dat`, protegido com DPAPI: só o seu usuário do Windows nesta máquina consegue abri-lo.
+O MCP oficial da OpenRouter (`mcp.openrouter.ai/mcp`). O token OAuth fica salvo no banco local `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` criptografado com **Windows DPAPI**: só o seu usuário nesta máquina consegue lê-lo.
 
 ## Trocar de conta
 
-Menu do card › **Trocar conta…**. Ele esquece o login atual e abre o login no navegador.
+Menu do card (`⋯`) › **Trocar conta…** ou **Configurações › Conexões › Gerenciar**. Ele esquece o login atual e abre o login no navegador.
 
 ## Se não aparecer
 
 | Mensagem | O que fazer |
 |---|---|
-| *Conecte ou reautorize OpenRouter no menu da bandeja.* | O login expirou ou foi revogado. Conecte de novo. |
-| *Não foi possível consultar o saldo do OpenRouter* | Falha de rede ou do serviço. O QuotaDesk tenta de novo após 1 hora e mantém a última leitura. |
+| *Conecte ou reautorize OpenRouter…* | O login expirou ou foi revogado. Conecte de novo. |
+| *Não foi possível consultar o saldo do OpenRouter* | Falha de rede ou do serviço. O QuotaDesk tenta novamente e mantém a última leitura. |
 
 ## O login vale 7 dias
 
@@ -35,4 +35,4 @@ Se a chave for criada num workspace de organização em que você não é admin,
 
 ## Desconectar
 
-Feche o QuotaDesk e apague `openrouter-mcp-token.dat` em `%LOCALAPPDATA%\AIUsageMonitor`. Para revogar o acesso também do lado do serviço, remova a autorização no site da OpenRouter.
+Abra **Configurações › Conexões › Gerenciar** e clique em **Remover** na conexão da OpenRouter. Para revogar o acesso também do lado do serviço, remova a autorização no site da OpenRouter.

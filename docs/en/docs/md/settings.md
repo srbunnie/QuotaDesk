@@ -1,67 +1,77 @@
 # Settings
 
-What each option in the five settings tabs does: General, Appearance, Alerts, Data and Tools.
+What each option in QuotaDesk's six settings tabs does: **General**, **Connections**, **Monitors**, **Appearance**, **Alerts** and **Data**.
 
-Open them with the settings button at the top of the panel.
+Open them via the gear button at the top of the panel.
 
-![Settings window on the General tab, with Language, Start with Windows and Always on top](https://srbunnie.github.io/QuotaDesk/assets/screens/settings-en.png)
+![QuotaDesk v0.5.0 Settings window showing the six tabs: General, Connections, Monitors, Appearance, Alerts and Data (Portuguese UI)](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
 
 ## General
 
 | Option | What it does |
 |---|---|
-| **Idioma / Language** | **Automatic** (follows Windows), **Português** or **English**. QuotaDesk restarts to apply it. Also in the tray menu. |
-| **Always on top** | Keeps the panel above other windows. |
-| **Lock position** | Stops the panel from being dragged. |
-| **Start with Windows** | Opens QuotaDesk when you sign in to Windows. |
-| **Show top menu** | Shows the button bar at the top of the panel. On by default. |
-| **Minimize to tray** | Hides the panel; it stays in the tray icon. |
-| **Quit QuotaDesk** | Closes the app. |
-| **Resolution** | Desktop or 480×320 mini monitor. `F11` toggles. |
-| **Second screen (mini monitor)** | Turns on the 3.5" USB screen or the small monitor next to yours. See [Mini monitor](use.md#mini-monitor). |
-| **USB screen status** | Shows *connected on COM3*, *found* or *no screen found*, and the real rate: sends per second and KB/s. |
-| **Look for the screen again** | Searches again. Close the screen maker's software first: only one program at a time uses the port. |
-| **USB screen on its side** | For a screen lying on its side: QuotaDesk draws the 480×320 layout and turns the picture 90°. Off by default. |
+| **Always on top** (`Sempre no topo`) | Keeps the panel above other windows. |
+| **Lock position** (`Fixar a posição`) | Prevents dragging the panel accidentally. |
+| **Start with system** (`Iniciar com o sistema`) | Launches QuotaDesk when you sign in to Windows (available in packaged builds). |
+| **Show top menu** (`Exibir menu superior`) | Keeps the top button bar visible; when off, it folds into a thin strip and reveals on hover. |
+| **Minimize to tray** (`Minimizar para a bandeja`) | Hides the panel while keeping monitoring active in the tray icon. |
 
-## Appearance
+## Connections (`Conexões`)
 
-| Option | What it does |
-|---|---|
-| **Panel look** | **Office** (animated), **Retro** or **Cards only**. |
-| **Edge bar** | **Rings**, **Minimal** or **Off**. The summary that's always in sight, stuck to the edge of the monitor. |
-| **Pin the bar (keep it open)** | When off, the bar collapses and opens on hover. You can also turn it on by right-clicking the bar. |
-| **Scale** | 70%, 80% (default), 100% or 120%. |
-| **Border glow** | No glow, soft or normal. |
-| **Text font** | JetBrains Mono (default), Roboto, Exo 2 or the classic one (Cascadia). Applies right away. |
-| **Title and number font** | Exo 2 (default), Geist Pixel, Jersey 25 or the classic one, the cards' original pixel font. Applies right away. |
+- **Tool list:** toggle any AI tool on/off and **drag the handle** to reorder rooms and cards.
+- **Add provider / connection:** click **`+ Adicionar`** to connect an account (OAuth or DPAPI-protected API key) or **Gerenciar** to verify, edit, enable/disable or remove advanced connections. See also [Add a provider](add-provider.md).
+- **Weather (`Clima`):**
+  - **Real weather in the window:** when on, windows show live clouds, drizzle, rain, storms, snow, fog and sun/moon phases; when off, sky follows your local clock.
+  - **Location & unit (°C / °F):** search any city by name or enter coordinates (`-23.55, -46.63`). Free data from **Open-Meteo** with **MET Norway** fallback (CC BY 4.0), zero telemetry.
 
-## Alerts
+## Monitors (`Monitores`)
 
 | Option | What it does |
 |---|---|
-| **Sound on attention** | Plays a sound when an agent needs you. |
-| **Notify pending requests** | Notifies you about questions and permissions waiting for you. Click the *Waiting for you* notification to see the list. |
-| **Real agent speech** | The character's bubble shows the task title and the last action ("Ran the command"). Built only from event and tool names, never from prompt content. |
-| **Notify when the limit resets** | Notifies you when a limit resets. |
+| **Resolution** (`Resolução`) | **Desktop** or **Compact**. `F11` also switches. |
+| **Second screen (mini monitor)** | Enables the 3.5" USB screen (Turing Smart Screen and compatible models). See [Mini monitor](use.md#mini-monitor). |
+| **USB screen status** | Displays *Connected on COMx*, *Found on COMx · off* or *No USB screen found*. |
+| **USB screen on its side** | Renders the 480×320 horizontal layout and rotates 90° for the physical display. |
+| **Scan again** (`Procurar`) | Rescans serial ports. Close the manufacturer's software first. |
+| **Simulate screen on desktop** (`Abrir prévia`) | Opens the built-in **Turing 3.5" Simulator** window with `1×`, `1.5×`, `2×` zoom and page controls. |
+| **Providers per screen** | **1 per screen (distance)**, **2 per screen** or **3 per screen (default)**. |
+| **Show characters on Turing** | Turning this off dedicates the full screen to larger bars and percentages. |
+| **Information size** | **Normal**, **Large** or **Extra large** typography for distance reading. |
+| **Show header on Turing** | Shows logo, clock, weather icon/temperature and overall freshness LED at the top. |
+| **Page switch interval** | Auto-pages every 5, 8, 12 or 20 seconds, or stays fixed on page 1. |
+| **Providers shown on Turing** | Pick any subset of providers to display on the secondary screen. |
+| **Edge bar** (`Barra lateral`) | Turns on the edge bar attached to the chosen monitor (**Left**, **Right**, **Top** or **Bottom**). |
 
-## Data
+## Appearance (`Aparência`)
 
 | Option | What it does |
 |---|---|
-| **Auto refresh** | Manual, or every 1, 5, 15 or 30 min. |
-| **Refresh now** | Reads every tool again. Shortcut: `F5`. |
-| **Last refresh** | Time of the last reading. |
+| **Panel look** (`Visual do painel`) | **Office** (animated voxel loft), **Retro** (classic three-desk plate + retro cards) or **Cards only**. |
+| **Background** (`Plano de fundo`) | **Local time sky** or permanent **Night**. |
+| **Persona / monitor animation** | Toggle character and in-room screen animations independently. |
+| **Quotas & costs** | Toggle global **5-hour**, **weekly** and **Credits + API Cost** display (OpenRouter, Magnific & Anthropic API). |
+| **Edge bar style** | **Minimal** (instant on/off notch pill with dual rings and bubble) or **Expanded**. |
+| **Pin the edge bar** | When off, collapses into a thin strip and opens instantly on hover. |
+| **Scale** | 80%, 90%, **100% (default)**, 110% or 120%. |
+| **Border glow** | **None**, **Soft** or **Normal**. |
+| **Text / title fonts** | **Roboto** or **JetBrains Mono** for body text; **Exo 2**, **Roboto** or **JetBrains Mono** for headings and numbers. |
 
-## Tools
+## Alerts (`Avisos`)
 
-One checkbox per tool. Uncheck the ones you don't use to hide them.
+| Option | What it does |
+|---|---|
+| **Sound on attention** | Plays a subtle chime when an AI needs input or permission. |
+| **Notify pending requests** | Sends a Windows notification when Claude Code is waiting for you. |
+| **Notify quota resets** | Sends a notification when an exhausted quota window resets. |
 
-At the bottom of the tab, **Add a provider › Open guide** opens the [Add a provider](add-provider.md) page.
+## Data (`Dados`)
+
+| Option | What it does |
+|---|---|
+| **Auto refresh** | **15 seconds**, **30 seconds** or **60 seconds**. |
+| **Refresh now** | Polls every enabled tool immediately (`F5`). |
+| **Last refresh** | Timestamp of the latest reading and installed build info. |
 
 ## Where preferences live
 
-In `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (or the environment folder, see [Environments](develop.md#environments)). Updating or reinstalling QuotaDesk doesn't touch this file. Never attach it to issues.
-
-> **Open Claude Code on startup** no longer exists. To refresh Claude's exact limit, use the Claude card menu › **Open Claude Code in the terminal**.
->
-> **Version 0.5.0 (Tauri 2):** settings live in six tabs (General, Connections, Monitors, Appearance, Alerts and Data), including the **Turing Simulator**, 3.5" distance-readability customization and the `+ Add` provider/connection button. See [Desktop generation](desktop.md).
+Preferences, DPAPI-encrypted connections and window state live in **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`** (`quotadesk.sqlite3` and `window-state.json`). Upgrading or reinstalling QuotaDesk preserves your local data. Never attach these files to issues or PRs.

@@ -1,60 +1,50 @@
 # Privacidade e segurança
 
-Tudo roda na sua máquina: o QuotaDesk não envia prompts, não chama modelos e não lê credenciais de outras ferramentas.
+Tudo roda localmente na sua máquina: o QuotaDesk não envia prompts, não chama modelos de IA e não coleta telemetria.
 
 ## O que o QuotaDesk lê
 
-- **Codex:** os limites da conta pelo `codex app-server` e os tipos de evento dos logs de sessão. O conteúdo das mensagens não é lido.
-- **Claude Code:** o cache do statusLine, o histórico do app Claude e os hooks. Dos hooks usa só o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta; nada é gravado.
-- **Antigravity:** o servidor local, só pelo `127.0.0.1`. O token dessa sessão local fica só em memória. No Antigravity 2.34 ou mais novo, o novo app desktop lê esse token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon` (veja [Conectar o Antigravity](connect-antigravity.md)).
-- **Magnific e OpenRouter:** só ferramentas de leitura de saldo dos MCPs oficiais.
-- **Figma:** a página pública de status.
-
-As **falas reais dos agentes** (o balão com a tarefa e a última ação) são montadas só com nomes de eventos e ferramentas, nunca com o conteúdo dos prompts. Desligue em **Configurações › Avisos › Falas reais dos agentes**.
+- **Codex:** limites da conta pelo `codex app-server` (`account/rateLimits/read`) e apenas tipos de eventos/metadados locais dos logs de sessão em `%USERPROFILE%\.codex\sessions`. O conteúdo das mensagens nunca é lido.
+- **Claude Code:** o cache gravado pelo `statusLine` em `claude-limits.json`, o histórico local do app Claude (somente timestamps/cadência quando aplicável) e os hooks locais. Dos hooks usa só identificador de sessão, nome da ferramenta, tipo de notificação e nome da pasta; nada é enviado ou salvo fora da memória.
+- **Antigravity:** servidor local em `127.0.0.1`, lendo o token temporário via processo ou arquivo de descoberta em `%USERPROFILE%\.gemini\antigravity\daemon\hub_*.json` / `ls_*.json`. O token permanece apenas em memória durante a consulta e nunca é gravado em disco ou log.
+- **Cursor, Kimi Code e OpenCode Go:** leitores locais somente leitura para cota e renovação.
+- **Magnific e OpenRouter:** somente ferramentas de leitura de saldo/chave nos MCPs oficiais (`mcp.magnific.com` e `mcp.openrouter.ai`), autenticadas por você via OAuth no navegador.
+- **Anthropic API (opcional):** envia apenas sua chave Admin/Analytics (fornecida manualmente por você) e o intervalo solicitado diretamente para `https://api.anthropic.com` para consultar agregados de consumo de 30 dias. Nunca lê credenciais do Claude Code.
+- **Figma:** lê apenas a página pública `status.figma.com`.
 
 ## Rede
 
-A rede é usada apenas para:
+O QuotaDesk faz conexões externas exclusivamente para:
 
-- os MCPs da Magnific (`mcp.magnific.com`) e da OpenRouter (`mcp.openrouter.ai`);
-- a página de status do Figma;
-- o clima opcional do Open-Meteo, que recebe só latitude e longitude.
+- `mcp.magnific.com` e `mcp.openrouter.ai` (saldo MCP oficial, quando conectado);
+- `api.anthropic.com` (apenas se você cadastrar uma conexão opcional **Anthropic API**);
+- `status.figma.com` (página pública de status);
+- Clima opcional: `geocoding-api.open-meteo.com` (recebe só o termo buscado; coordenadas digitadas não passam por ele), `api.open-meteo.com` e reserva `api.met.no` (recebem posição arredondada para cerca de 1 km a cada 30 min, ambos CC BY 4.0).
 
-O receptor de hooks escuta só em `127.0.0.1:32871` e recusa requisições vindas de páginas web.
+O receptor de hooks escuta apenas em loopback (`127.0.0.1:32871`) e recusa requisições de navegadores web.
 
-## Dados guardados
+## Dados guardados localmente (v0.5.0)
 
-Tudo fica em `%LOCALAPPDATA%\AIUsageMonitor` (ou na pasta do ambiente, veja [Ambientes](develop.md#ambientes)):
+Todo o armazenamento local fica isolado em **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`**:
 
-| Arquivo | O que é |
+| Arquivo | O que guarda |
 |---|---|
-| `settings.json` | preferências |
-| `*.dat` | logins da Magnific e da OpenRouter, protegidos com DPAPI (só o seu usuário do Windows consegue lê-los) |
-| `*-usage.json` | histórico de créditos, para calcular o ritmo de gasto |
-| `claude-limits.json` | cache da cota do Claude escrito pelo statusLine |
-| `error.log` | log de erros; mascara tokens, códigos OAuth e a pasta do usuário |
+| `quotadesk.sqlite3` | Preferências do painel, histórico local de uso e conexões configuradas; tokens OAuth e chaves de API ficam criptografados com **Windows DPAPI** (somente o seu usuário nesta máquina consegue descriptografar) |
+| `window-state.json` | Última posição e estado da janela |
+| `claude-statusline.ps1` / `claude-limits.json` | Script da linha de status e último snapshot percentual/renovação gravado pelo Claude Code |
+
+> **Nota para quem migrou da v0.4.0 (.NET WinForms):** a versão legada gravava em `%LOCALAPPDATA%\AIUsageMonitor`. O app Tauri mantém seu diretório separado em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 
 ## Desconectar tudo
 
-1. Feche o QuotaDesk.
-2. Apague os arquivos `*.dat` em `%LOCALAPPDATA%\AIUsageMonitor`.
-3. Para revogar o acesso também do lado do serviço, remova a autorização no site da Magnific ou da OpenRouter.
-
-## Versão nova (Tauri)
-
-A [versão nova](desktop.md) segue as mesmas regras e guarda tudo em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, separado da versão atual.
-
-- **Credenciais:** a chave da Anthropic e os logins da Magnific e da OpenRouter ficam protegidos pelo Windows (DPAPI) no banco local e nunca voltam para a tela.
-- **Clima, opcional:**
-  - `geocoding-api.open-meteo.com` recebe só o nome digitado na busca. Coordenadas digitadas nem passam por ele.
-  - `api.open-meteo.com` e, como reserva, `api.met.no` recebem a posição arredondada para cerca de 1 km, a cada 30 minutos.
-- **Claude:** `claude-limits.json` guarda só os limites que o Claude Code entrega à linha de status. A versão nova não lê o login do Claude.
-- **Guias:** o botão **Ver guia** abre só páginas fixas desta documentação.
+1. Abra **Configurações › Conexões › Gerenciar** e clique em **Remover** nas conexões que deseja apagar (isso remove as credenciais DPAPI do banco local).
+2. Para revogar também no serviço externo, remova a autorização nas configurações da sua conta Magnific, OpenRouter ou Anthropic.
+3. Para apagar todo o perfil local, feche o QuotaDesk e remova a pasta `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 
 ## Ao pedir ajuda
 
-Nunca anexe `settings.json`, arquivos `*.dat`, o `error.log` nem capturas com tokens, e-mails ou caminhos pessoais em issues e pull requests.
+Nunca anexe `quotadesk.sqlite3`, `window-state.json`, arquivos `*.dat` legados, `settings.json` ou capturas contendo tokens, e-mails ou caminhos pessoais em issues e pull requests.
 
 ## Reportar uma vulnerabilidade
 
-Não abra uma issue pública. Use **Security › Report a vulnerability** no repositório (aviso privado do GitHub), descrevendo o problema, como reproduzir e o impacto. Os detalhes e as regras do repositório estão no [SECURITY.md](https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md).
+Não abra uma issue pública. Use **Security › Report a vulnerability** no repositório (aviso privado do GitHub), descrevendo o problema, como reproduzir e o impacto. Veja as regras completas no [SECURITY.md](https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md).

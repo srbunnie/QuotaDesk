@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Add a provider · QuotaDesk Docs</title>
-<meta name="description" content="How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no art yet.">
+<meta name="description" content="How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no custom art yet.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/en/docs/add-provider.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/add-provider.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/add-provider.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/add-provider.html">
 <link rel="alternate" type="text/markdown" href="md/add-provider.md">
 <meta property="og:title" content="Add a provider · QuotaDesk Docs">
-<meta property="og:description" content="How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no art yet.">
+<meta property="og:description" content="How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no custom art yet.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/en/docs/add-provider.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>More</li><li><span aria-current="page">Add a provider</span></li></ol></nav>
       <h1>Add a provider</h1>
-      <p class="lead">How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no art yet.</p>
+      <p class="lead">How to bring a new AI tool into QuotaDesk: what it takes, the steps, and what shows up while it has no custom art yet.</p>
       <div class="page-actions" role="group" aria-label="Page actions">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Ask about this page</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -69,21 +69,20 @@
 </div>
       <div class="prose">
 <h2 id="not-a-developer">Not a developer?<a class="anchor" href="#not-a-developer" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Open a <a href="https://github.com/srbunnie/QuotaDesk/issues" target="_blank" rel="noopener">GitHub issue</a> with the tool&#x27;s name and a link to where it shows usage or limits (an account page, a command, an API). That&#x27;s enough for someone on the project to look into it.</p>
+<p>Open a <a href="https://github.com/srbunnie/QuotaDesk/issues" target="_blank" rel="noopener">GitHub issue</a> with the tool&#x27;s name and a link showing where it exposes usage or limits (account page, CLI command or official API). That&#x27;s enough for maintainers to evaluate.</p>
 <h2 id="step-by-step">Step by step<a class="anchor" href="#step-by-step" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>The full guide, with the project rules and the adapter skeleton, is in <strong><a href="https://github.com/srbunnie/QuotaDesk/blob/main/AGENTS.md#tutorial-adicionar-uma-ferramenta" target="_blank" rel="noopener">AGENTS.md</a></strong> (in Portuguese). Codex, Cursor and other coding agents read that file on their own; Claude Code gets it through <code>CLAUDE.md</code>.</p>
-<p>Each tool is a <strong>provider</strong> with three parts: an <code>IAgentSource</code> adapter that reads limits and activity, a room in the office, and a character with 12 poses. The steps:</p>
-<ol><li>Find out where the limit comes from.</li><li>Write the adapter.</li><li>Register the provider.</li><li>Create the room.</li><li>Create the character.</li><li>Validate and document.</li></ol>
-<p>Without an image generator, do only steps 1, 2, 3 and 6 (<strong>adapter only</strong> mode). The card, the tray and the mini monitor work as usual, and the office puts the tool in a <strong>temporary room</strong> with a borrowed character (today, OpenRouter&#x27;s). Its own art can come later, in another PR.</p>
-<p>The <a href="https://github.com/srbunnie/QuotaDesk/blob/main/skills/add-provider/SKILL.md" target="_blank" rel="noopener"><code>skills/add-provider</code></a> skill teaches an agent to do it end to end, with the art prompts, the chroma-key rules and the scripts that cut, align and validate the art:</p>
+<p>The full guide, repository rules and desktop architecture (<code>apps/desktop</code> in Tauri 2 + Rust) live in <strong><a href="https://github.com/srbunnie/QuotaDesk/blob/main/AGENTS.md#tutorial-adicionar-uma-ferramenta" target="_blank" rel="noopener">AGENTS.md</a></strong> (in Portuguese) and <a href="develop.html">Develop</a>. Codex, Cursor and other coding agents read <code>AGENTS.md</code> automatically; Claude Code gets it through <code>CLAUDE.md</code>.</p>
+<p>Each tool is a <strong>provider</strong> with three pieces: a read-only Rust reader (<code>apps/desktop/src-tauri/src/</code>), UI/catalog registration (<code>apps/desktop/ui/loft.js</code>), and optional office art (room + character poses). The stages:</p>
+<ol><li>Identify where the quota or local/official usage source lives.</li><li>Write the read-only Rust reader following our strict privacy rules (<a href="privacy.html">Privacy and security</a>).</li><li>Register the provider in the UI and connection catalog.</li><li>Create the office room.</li><li>Create the character spritesheet.</li><li>Validate with <code>test-windows.ps1</code>, <code>npm run test:ui</code>, <code>scripts/scan-leaks.ps1 -All</code> and add <code>connect-&lt;id&gt;.md</code> in both languages.</li></ol>
+<p>Without an image generator, complete steps 1, 2, 3 and 6 (<strong>reader-only</strong> mode). The card, tray icon, edge bar and mini monitor work normally, and the office assigns a <strong>temporary room</strong> with borrowed art. Custom room/character art can follow in another PR.</p>
+<p>The <a href="https://github.com/srbunnie/QuotaDesk/blob/main/skills/add-provider/SKILL.md" target="_blank" rel="noopener"><code>skills/add-provider</code></a> skill includes art prompts, chroma-key rules and scripts that slice, align and validate sprites:</p>
 <pre data-lang="bash"><code class="language-bash">python skills/add-provider/scripts/add_room.py --id cursor --room cursor-room.png --seat 182
 python skills/add-provider/scripts/cut_poses.py --id cursor --sheet cursor-sheet.png --sheet2 cursor-sheet2.png
 python skills/add-provider/scripts/validate_assets.py</code></pre>
-<p>To use it in Claude Code, copy the folder to <code>.claude/skills/</code> (or <code>~/.claude/skills/</code>) and ask &quot;add Cursor to QuotaDesk&quot;.</p>
-<p>When you add a tool, also create its <code>connect-&lt;id&gt;</code> page in these docs, in both languages: the card menu opens <code>docs/connect-&lt;id&gt;.html</code> when the tool has no data.</p>
+<p>To use it in Claude Code, copy the folder into <code>.claude/skills/</code> (or <code>~/.claude/skills/</code>) and ask &quot;add Cursor to QuotaDesk&quot;.</p>
+<p>When adding a tool, also create its <code>connect-&lt;id&gt;</code> page in both languages: the card menu opens <code>docs/connect-&lt;id&gt;.html</code> when no reading exists yet.</p>
 <h2 id="temporary-room">Temporary room<a class="anchor" href="#temporary-room" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A tool without its own room and character isn&#x27;t left out of the office. It gets a room of its own, after the built-in rooms, with OpenRouter&#x27;s art. The card, the edge bar and the alerts work like everyone else&#x27;s.</p>
-<p>Once the tool&#x27;s room and character are ready, just add them: QuotaDesk switches to the new art by itself.</p>
+<p>A tool without dedicated room and character art is never left out of the office: it gets its own room slot with fallback art while cards, edge bar and alerts work identically. Once custom art is ready, add it and run <code>npm run prepare-assets</code>.</p>
       </div>
       <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="develop.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Develop</span></a></nav>
     </article>

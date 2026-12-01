@@ -140,7 +140,7 @@
   .install { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .term { background: #070912; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
   .term .bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--edge); background: #0f1224; font-size: 13px; color: var(--muted); }
-  .term pre { margin: 0; padding: 18px; overflow-x: auto; color: #d6f6ff; font-size: 14px; line-height: 1.6; }
+  .term pre { margin: 0; padding: 18px; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; color: #d6f6ff; font-size: 13.5px; line-height: 1.6; scrollbar-color: var(--edge) #070912; scrollbar-width: thin; }
   .copy { font: 600 13px Inter, sans-serif; background: var(--bg-2); color: var(--text); border: 1px solid var(--edge); border-radius: 7px; padding: 5px 12px; cursor: pointer; }
   .copy:hover { border-color: var(--cyan); }
   .term .after { padding: 0 18px 16px; color: var(--muted); font-size: 14px; }
@@ -148,6 +148,27 @@
   .ok { color: var(--green); }
   .warn { background: rgba(255,138,61,.08); border: 1px solid rgba(255,138,61,.35); border-radius: var(--radius); padding: 14px 18px; color: var(--muted); margin-top: 20px; }
   .warn strong { color: var(--text); }
+
+  /* Platform & package download selector dropdown (after "Get the app ^" pattern) */
+  .app-picker-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 26px; }
+  .app-picker { position: relative; display: inline-block; }
+  .app-trigger { display: inline-flex; align-items: center; gap: 10px; padding: 11px 20px; border-radius: 999px; border: 1px solid rgba(255,138,61,.55); background: var(--orange); color: #1a0d03; font: 600 15px/1 Inter, system-ui, sans-serif; cursor: pointer; transition: background .15s, transform .12s; }
+  .app-trigger:hover { background: #ffa463; }
+  .app-trigger svg { transition: transform .15s ease; }
+  .app-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .app-repo-pill { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; border: 1px solid var(--edge); background: var(--card); color: var(--text); font: 600 15px/1 Inter, system-ui, sans-serif; text-decoration: none; }
+  .app-repo-pill:hover { border-color: var(--cyan); color: var(--text); }
+  .app-menu { position: absolute; left: 0; top: calc(100% + 10px); z-index: 30; width: min(328px, calc(100vw - 40px)); padding: 8px; border-radius: 16px; border: 1px solid #353b66; background: #141219; box-shadow: 0 24px 60px rgba(0,0,0,.72); display: flex; flex-direction: column; gap: 3px; }
+  .app-menu[hidden] { display: none; }
+  .app-option { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 11px; border: 1px solid transparent; color: var(--text); text-decoration: none; font-size: 14px; font-weight: 600; cursor: pointer; background: transparent; text-align: left; width: 100%; }
+  .app-option:hover, .app-option:focus-visible { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); color: #fff; outline: none; }
+  .app-option.is-suggested { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.28); }
+  .app-option.is-soon { color: var(--muted); }
+  .app-option-icon { width: 18px; height: 18px; flex: 0 0 18px; display: grid; place-items: center; color: #cbd2eb; }
+  .app-option-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .app-option-copy small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .app-option-badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--edge); color: var(--muted); white-space: nowrap; }
+  .app-divider { height: 1px; margin: 4px 6px; background: rgba(255,255,255,.1); }
 
   .skill { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: center; }
   .skill ul { color: var(--muted); padding-left: 20px; }
@@ -210,8 +231,8 @@
           <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter, Magnific, Figma, Cursor, Kimi Code and OpenCode Go (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
         </div>
         <figure style="margin:0">
-          <img class="shot" src="../assets/screens/panel-working.png" width="711" height="400"
-               alt="QuotaDesk panel: three rooms with characters typing and, below, the cards for Codex (77% of the weekly limit used), Claude Code (21% of the 5-hour limit) and Antigravity (24%).">
+          <img class="shot" src="../assets/screens/panel-working.png" width="888" height="494"
+               alt="QuotaDesk panel: three rooms with characters typing and, below, the cards for Codex (12% of the 5-hour limit, 38% weekly, ↻ 1 reset), Claude Code (21% of the 5-hour limit) and Antigravity (24%).">
           <figcaption class="note">Sample data.</figcaption>
         </figure>
       </div>
@@ -257,7 +278,7 @@
       <p class="sub">Use it on your main monitor, on a tiny USB screen next to your keyboard or on a screen turned upright. QuotaDesk adapts on its own.</p>
       <div class="devices">
         <figure class="device desktop">
-          <div class="screen"><img src="../assets/screens/panel-working.png" width="711" height="400" loading="lazy"
+          <div class="screen"><img src="../assets/screens/panel-working.png" width="888" height="494" loading="lazy"
                alt="Desk monitor showing the full panel: three rooms with characters at work and a card for each AI."></div>
           <div class="stand" aria-hidden="true"></div>
           <figcaption><strong>On your computer</strong>The full panel, right by the clock. It can stay on top of your other windows if you want.</figcaption>
@@ -289,12 +310,12 @@
           <span class="num">01</span>
           <h3>Never run out of AI mid-task</h3>
           <p>If you're using it up faster than the limit allows, the card tells you: "at this pace, runs out at 4:08 PM, before it resets." You have time to wrap up calmly or switch AIs.</p>
-          <p>When the limit runs out, the character takes a break and leaves a sign saying when it will be back.</p>
+          <p>When a limit runs out, the character goes on break and the card shows the reset countdown (plus available <code>↻</code> reset credits, when provided).</p>
         </div>
         <figure>
-          <img class="shot" src="../assets/screens/panel-waiting.png" width="711" height="400" loading="lazy"
-               alt="Codex with its 5-hour limit used up and a break sign, Claude Code at 93% used with a badge showing 2 pending requests.">
-          <figcaption>Codex on a break, Claude at 93% and waiting for you.</figcaption>
+          <img class="shot" src="../assets/screens/panel-waiting.png" width="888" height="494" loading="lazy"
+               alt="Codex with its 5-hour limit used up, Claude Code at 93% used and 2 pending requests on the bell icon.">
+          <figcaption>Codex paused, Claude at 93% and with 2 pending requests waiting for you.</figcaption>
         </figure>
       </div>
 
@@ -302,12 +323,12 @@
         <div class="text">
           <span class="num">02</span>
           <h3>Know right away when an AI needs you</h3>
-          <p>Asked for permission? Has a question? The character stops to think, the card shows how many pending requests there are, and Windows lets you know. Click the notification to see the list.</p>
-          <p>While they work, the characters tell you what they're doing: "Ran the command", "Editing a file".</p>
+          <p>Asked for permission? Has a question? The character stops to think, the bell shows how many pending requests there are, and Windows lets you know. Click the notification to see the list.</p>
+          <p>On the minimal edge bar, hover the dual rings to open the forecast bubble without opening the main panel.</p>
         </div>
         <figure>
-          <div class="notch-bg"><img src="../assets/screens/notch.png" width="382" height="286" loading="lazy"
-               alt="Edge bar bubble: Claude Code with 93% of its 5-hour limit used, expected to run out in about 20 minutes."></div>
+          <div class="notch-bg"><img src="../assets/screens/notch.png" width="400" height="290" loading="lazy"
+               alt="Edge bar bubble: Claude Code with 93% of its 5-hour limit used, expected to run out in about 19 minutes."></div>
           <figcaption>The Edge bar in its Minimal style. Click it to switch between "Resets in" and "Runs out in".</figcaption>
         </figure>
       </div>
@@ -315,14 +336,17 @@
       <div class="usecase">
         <div class="text">
           <span class="num">03</span>
-          <h3>Pick the best AI for your next task</h3>
-          <p>Codex paused until 6 PM, Claude with plenty left this week, Gemini free in Antigravity: all side by side, with the time each limit resets.</p>
+          <h3>Pick the look that fits your desk</h3>
+          <p>Switch in one click between the modern <strong>Office</strong>, the classic three-desk <strong>Retro</strong> look, or <strong>Cards only</strong> for a low-key compact strip.</p>
           <p>For Magnific and OpenRouter, you see your balance, how much you spend per day and how long it will last.</p>
         </div>
         <figure>
-          <img class="shot" src="../assets/screens/panel-compact.png" width="711" height="208" loading="lazy"
+          <img class="shot" src="../assets/screens/panel-compact.png" width="888" height="350" loading="lazy"
                alt="The Cards only look: three cards side by side, without the office.">
-          <figcaption>The "Cards only" look, for a low-key panel.</figcaption>
+          <figcaption style="margin-bottom:16px">The "Cards only" look, for a low-key panel.</figcaption>
+          <img class="shot" src="../assets/screens/panel-retro.png" width="888" height="610" loading="lazy"
+               alt="The Retro look: classic three-desk pixel office with large usage numbers and the RESETS IN box.">
+          <figcaption>The Retro look, with the classic three-desk office.</figcaption>
         </figure>
       </div>
 
@@ -334,12 +358,12 @@
         </div>
         <figure>
           <div class="pair">
-            <img class="shot" src="../assets/screens/mini-landscape.png" width="480" height="320" loading="lazy" style="width:62%"
-                 alt="A 480 by 320 mini screen showing Codex, Claude and Antigravity.">
+            <img class="shot" src="../assets/screens/turing-sim.png" width="480" height="356" loading="lazy" style="width:62%"
+                 alt="Built-in Turing 3.5-inch Simulator window on Windows showing the 480x320 frame with zoom and paging controls.">
             <img class="shot" src="../assets/screens/mini-portrait.png" width="320" height="480" loading="lazy" style="width:30%"
                  alt="A 320 by 480 mini screen in portrait.">
           </div>
-          <figcaption>The tiny screen, in landscape and portrait.</figcaption>
+          <figcaption>The built-in Turing Simulator and the 320×480 portrait layout.</figcaption>
         </figure>
       </div>
     </div>
@@ -348,14 +372,14 @@
   <section class="alt">
     <div class="wrap">
       <h2>An office that follows your day</h2>
-      <p class="sub">Pick your city and the windows show the real sky: sunrise, sunshine, rain, storms and the moon in its right phase. When the AIs stop, the characters take a nap.</p>
+      <p class="sub">Pick your city and the windows show the real sky: sunrise, sunshine, rain, storms and the moon in its right phase. When the AIs stop, the characters take a coffee break.</p>
       <div class="gallery">
-        <figure><img class="shot" src="../assets/screens/sky-sunset.png" width="711" height="400" loading="lazy" alt="The office at sunset."><figcaption>Sunset</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/sky-storm.png" width="711" height="400" loading="lazy" alt="The office in the rain, with lightning."><figcaption>Storm</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/idle-sleep.png" width="711" height="400" loading="lazy" alt="Idle characters napping at night."><figcaption>After hours</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/sky-night.png" width="711" height="400" loading="lazy" alt="The office at night, with the moon."><figcaption>Night</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/panel-no-signal.png" width="711" height="354" loading="lazy" alt="Tools with no signal, with characters looking for signal on their phones."><figcaption>No signal</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/settings-en.png" width="440" height="432" loading="lazy" alt="The Settings window, with a tab for each group of options, including Tools."><figcaption>Settings</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/sky-sunset.png" width="888" height="494" loading="lazy" alt="The office at sunset."><figcaption>Sunset</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/sky-storm.png" width="888" height="494" loading="lazy" alt="The office during heavy rain."><figcaption>Storm</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/idle-sleep.png" width="888" height="494" loading="lazy" alt="Idle characters resting at night."><figcaption>After hours</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/sky-night.png" width="888" height="494" loading="lazy" alt="The office at night, with the moon."><figcaption>Night</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/panel-no-signal.png" width="888" height="494" loading="lazy" alt="Tools with no signal, with characters looking for signal on their phones."><figcaption>No signal</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/settings.png" width="470" height="420" loading="lazy" alt="The v0.5.0 Settings dialog with six tabs: General, Connections, Monitors, Appearance, Alerts and Data (Portuguese UI)."><figcaption>Settings (6 tabs)</figcaption></figure>
       </div>
     </div>
   </section>
@@ -363,7 +387,71 @@
   <section id="instalar">
     <div class="wrap">
       <h2>Install in a minute</h2>
-      <p class="sub">No admin rights, nothing else to install. Pick one of the two ways.</p>
+      <p class="sub">No admin rights, nothing else to install. Pick your package below or paste into PowerShell.</p>
+
+      <div class="app-picker-bar">
+        <div class="app-picker">
+          <button type="button" class="app-trigger" id="download-picker-btn" aria-haspopup="true" aria-expanded="false" aria-controls="download-picker-menu">
+            <span>Get the app</span>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="app-menu" id="download-picker-menu" role="menu" aria-label="Choose download package" hidden>
+            <a class="app-option is-suggested" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64-setup.exe">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </span>
+              <span class="app-option-copy">
+                <span>Windows (x64) · Setup .exe</span>
+                <small id="suggested-win-label">Suggested for your device (NSIS)</small>
+              </span>
+            </a>
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64.msi">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </span>
+              <span class="app-option-copy">
+                <span>Windows (x64) · MSI Installer</span>
+                <small>Per-machine / enterprise installer</small>
+              </span>
+            </a>
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </span>
+              <span class="app-option-copy">
+                <span>Windows (x64) · Portable (.zip)</span>
+                <small>Extract and run QuotaDesk.exe</small>
+              </span>
+            </a>
+            <button type="button" class="app-option" role="menuitem" id="picker-copy-ps">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              </span>
+              <span class="app-option-copy">
+                <span>Windows · PowerShell (1 line)</span>
+                <small>Copy quick-install command</small>
+              </span>
+            </button>
+            <div class="app-divider" role="separator"></div>
+            <a class="app-option is-soon" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.en.md#2-linux--macos-builds">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M16.36 1.64a4.2 4.2 0 0 1-1 3.04 3.6 3.6 0 0 1-2.8 1.38 3.9 3.9 0 0 1 1-2.96 4.4 4.4 0 0 1 2.8-1.46zM20.2 17.1c-.46 1.05-.68 1.52-1.27 2.45-.82 1.3-1.98 2.92-3.42 2.94-1.28.02-1.6-.83-3.34-.82-1.74.01-2.1.84-3.38.82-1.44-.02-2.54-1.48-3.36-2.78-2.3-3.64-2.54-7.9-1.12-10.17 1-1.6 2.58-2.54 4.08-2.54 1.52 0 2.48.85 3.74.85 1.22 0 1.96-.85 3.72-.85 1.34 0 2.75.73 3.74 1.99-3.29 1.8-2.76 6.51.61 7.91z"/></svg>
+              </span>
+              <span class="app-option-copy"><span>macOS (Apple Silicon / Intel)</span></span>
+              <span class="app-option-badge">Coming soon</span>
+            </a>
+            <a class="app-option is-soon" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.en.md#2-linux--macos-builds">
+              <span class="app-option-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </span>
+              <span class="app-option-copy"><span>Linux (AppImage / .deb)</span></span>
+              <span class="app-option-badge">Coming soon</span>
+            </a>
+          </div>
+        </div>
+        <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.0" target="_blank" rel="noopener">Releases v0.5.0 &amp; SHA256 ↗</a>
+      </div>
+
       <div class="install">
         <div class="term">
           <div class="bar"><span>Fastest: paste into PowerShell</span><button class="copy" type="button" data-copy="irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex">Copy</button></div>
@@ -385,7 +473,7 @@
           </div>
         </div>
       </div>
-      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
+      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
       <div class="warn"><strong>The first time</strong>, Windows may say "Windows protected your PC". This happens with new apps that don't have a digital signature yet. Click <strong>More info › Run anyway</strong>.</div>
 
       <h3 style="margin-top:44px">After you install</h3>
@@ -439,11 +527,11 @@
   <section id="roteiro" class="alt">
     <div class="wrap">
       <h2>What's next</h2>
-      <p class="sub">Today QuotaDesk runs on Windows. The next versions bring the same office to Linux and macOS.</p>
+      <p class="sub">With v0.5.0 QuotaDesk was rewritten in Tauri 2 + Rust for Windows. The next steps bring the same office to Linux and macOS.</p>
       <div class="cards">
-        <div class="card"><span class="tag">Now</span><p>Windows 10 and 11, with the panel, the Edge bar, the tray icon and the tiny USB screen.</p></div>
-        <div class="card"><span class="tag">Next</span><p>Linux: panel and tray icon on the most popular desktops.</p></div>
-        <div class="card"><span class="tag">Later</span><p>macOS: menu bar icon and panel, on Intel and Apple Silicon Macs.</p></div>
+        <div class="card"><span class="tag">Now · v0.5.0</span><p>Windows 10 and 11 in Tauri 2 + Rust, with NSIS/MSI installers, Retro look, instant edge bar and Turing Simulator.</p></div>
+        <div class="card"><span class="tag">Next</span><p>Linux: panel, tray icon and AppImage / .deb packages on major desktop environments.</p></div>
+        <div class="card"><span class="tag">Later</span><p>macOS: menu bar icon and panel on Apple Silicon and Intel Macs.</p></div>
       </div>
       <p style="margin-top:14px;color:var(--muted)">Want to help or follow along? See the <a href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.en.md">full roadmap</a>.</p>
     </div>
@@ -479,6 +567,34 @@
       if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
     });
   });
+
+  (function () {
+    var btn = document.getElementById('download-picker-btn');
+    var menu = document.getElementById('download-picker-menu');
+    var psItem = document.getElementById('picker-copy-ps');
+    if (!btn || !menu) return;
+    function setOpen(open) {
+      btn.setAttribute('aria-expanded', String(open));
+      menu.hidden = !open;
+    }
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setOpen(menu.hidden);
+    });
+    document.addEventListener('click', function (e) {
+      if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !menu.hidden) { setOpen(false); btn.focus(); }
+    });
+    if (psItem) {
+      psItem.addEventListener('click', function () {
+        var firstCopy = document.querySelector('#instalar .copy');
+        if (firstCopy) firstCopy.click();
+        setOpen(false);
+      });
+    }
+  })();
 </script>
 </body>
 </html>

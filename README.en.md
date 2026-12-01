@@ -77,18 +77,22 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 
 **Retro look or modern Office.** Switch in **Settings › Appearance** between the modern **Office**, the classic three-desk **Retro** look or **Cards only**, plus customize fonts, border glow and scale (80% to 120%).
 
+![Classic Retro look with three desks and original numeric cards](docs/assets/screens/panel-retro.png)
+
 **Track prepaid credits and API spend.** For Magnific and OpenRouter (including personal non-admin keys via `get-current-key`), the card displays your balance, limit and spend; for Claude, you can also add an independent **Anthropic API** connection to track 30-day spend.
 
 **See it at a glance, without opening anything.** The minimal edge bar (notch style, instant on/off response with no animation lag) sticks to any edge of any monitor. Hover it to open dual-ring gauges and a bubble with limits, pace, reset credits and forecast; right-click to pin, switch styles or disable. The tray icon also shows a gauge per tool.
 
-<p align="center"><img src="docs/assets/screens/notch.png" alt="Edge bar bubble with the Claude Code limits and a forecast of when they run out" width="382"></p>
+<p align="center"><img src="docs/assets/screens/notch.png" alt="Edge bar bubble with the Claude Code limits and a forecast of when they run out" width="400"></p>
 
 **A dedicated panel on a small screen (with desktop simulator).** A 3.5" USB-C screen (Turing Smart Screen and clones via CH340) becomes a permanent mini panel with auto-paging. You can hide characters, hide the header, choose 1, 2 or 3 providers per screen, scale typography for distance reading, and open the built-in **Turing 3.5" Simulator** right on your desktop before pushing to hardware.
 
 <p align="center">
-<img src="docs/assets/screens/mini-landscape.png" alt="480x320 mini monitor with three tools" width="480">
-<img src="docs/assets/screens/mini-portrait.png" alt="320x480 mini monitor in portrait" width="213">
+<img src="docs/assets/screens/mini-landscape.png" alt="480x320 mini monitor with three tools" width="460">
+<img src="docs/assets/screens/mini-portrait.png" alt="320x480 mini monitor in portrait" width="205">
 </p>
+
+<p align="center"><img src="docs/assets/screens/turing-sim.png" alt="Built-in Turing 3.5-inch Simulator window on desktop showing 480x320 preview" width="480"></p>
 
 **Keep a nice-looking office all day.** The windows show the real sky anywhere on Earth (optional, via Open-Meteo with MET Norway CC BY 4.0 fallback): sunrise, sun, clouds, rain, storms with lightning, snow and the moon in the right phase.
 
@@ -103,13 +107,13 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 Step-by-step instructions for each tool, including what to do when something doesn't show up, are in **[tutorials/connect-tools.md](tutorials/connect-tools.md)**. In short:
 
 - **Codex:** just have the Codex CLI or desktop app installed and signed in. QuotaDesk looks for the executable in `AI_MONITOR_CODEX_EXE`, in `PATH` and in the app folder.
-- **Claude Code:** the exact limit comes from the statusLine, which only runs in Claude Code in the terminal. Merge `claude-settings-additions.template.json` into your `%USERPROFILE%\.claude\settings.json` (back it up first and replace `{{PASTA_DO_PROJETO}}` with the folder that has `claude-statusline.ps1`: the installed app folder or `src/QuotaDesk`). This turns on the statusLine and the hooks for live status. To refresh the limit when you only use the Claude app, open the Claude card menu › **Open Claude Code in the terminal**.
-- **Antigravity:** open Antigravity; the limit shows up on its own while it's open.
-- **Magnific and OpenRouter:** **Connect Magnific** / **Connect OpenRouter** in the tray menu or in the launcher, then sign in in your browser. **Switch account…** on the card forgets the current login.
-- **Weather (optional):** tray menu › **Weather city**.
-- **Language:** **Settings › General › Idioma / Language** (Automatic / Português / English), also in the tray menu. QuotaDesk restarts to apply it.
+- **Claude Code:** exact limits come from `statusLine`, which runs in terminal Claude Code. Point `statusLine` in `%USERPROFILE%\.claude\settings.json` to `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` (maintained automatically by the app) and optionally merge `hooks` for live activity. See [Connect Claude Code](https://srbunnie.github.io/QuotaDesk/en/docs/connect-claude.html).
+- **Antigravity:** open Antigravity; limits show up automatically while running (including `daemon/hub_*.json` / `ls_*.json` discovery on 2.34+).
+- **Magnific and OpenRouter:** use **Settings › Connections › + Add** (or the card menu) and sign in via your browser. **Switch account…** on the card clears the active login.
+- **Weather (optional):** **Settings › Connections › Weather** (search your city or enter coordinates).
+- **Settings (6 tabs):** General, Connections, Monitors, Appearance, Alerts and Data.
 
-<p align="center"><img src="docs/assets/screens/settings.png" alt="Settings window" width="440"></p>
+<p align="center"><img src="docs/assets/screens/settings.png" alt="QuotaDesk v0.5.0 six-tab Settings dialog" width="470"></p>
 
 ## Privacy and security
 
@@ -128,7 +132,7 @@ Security issues: see [SECURITY.md](SECURITY.md#english).
 
 For coding agents, the full guide, with the project rules and the adapter skeleton, is in **[AGENTS.md](AGENTS.md#tutorial-adicionar-uma-ferramenta)** (in Portuguese). Codex, Cursor and others read that file on their own; Claude Code gets it through `CLAUDE.md`.
 
-The [`skills/add-provider`](skills/add-provider/SKILL.md) skill teaches an agent (Claude Code, Codex…) to add a new tool end to end: the C# adapter, the room in the office and the character with 12 poses. It includes the generation prompts, the chroma-key rules and the scripts that cut, align and validate the art:
+The [`skills/add-provider`](skills/add-provider/SKILL.md) skill teaches an agent (Claude Code, Codex…) to add a new tool end to end: the reader, the office room and the character with 12 poses. It includes the generation prompts, the chroma-key rules and the scripts that cut, align and validate the art:
 
 ```bash
 python skills/add-provider/scripts/add_room.py --id cursor --room cursor-room.png --seat 182

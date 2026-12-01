@@ -1,60 +1,50 @@
 # Privacy and security
 
-Everything runs on your machine: QuotaDesk doesn't send prompts, doesn't call models and doesn't read other tools' credentials.
+Everything runs locally on your machine: QuotaDesk never sends prompts, never calls AI models and never collects telemetry.
 
 ## What QuotaDesk reads
 
-- **Codex:** the account limits through `codex app-server` and the event types in the session logs. Message content is never read.
-- **Claude Code:** the statusLine cache, the Claude app history and the hooks. From the hooks it only uses the session id, the tool name, the notification type and the folder name; nothing is saved.
-- **Antigravity:** its local server, only over `127.0.0.1`. The token for this local session stays in memory only. With Antigravity 2.34 or newer, the new desktop app reads that token from the discovery file Antigravity itself writes in `%USERPROFILE%\.gemini\antigravity\daemon` (see [Connect Antigravity](connect-antigravity.md)).
-- **Magnific and OpenRouter:** only the balance-reading tools of their official MCPs.
-- **Figma:** the public status page.
-
-**Real agent speech** (the bubble with the task and the last action) is built only from event and tool names, never from prompt content. Turn it off in **Settings › Alerts › Real agent speech**.
+- **Codex:** account limits through `codex app-server` (`account/rateLimits/read`) and only event types/local metadata from session logs in `%USERPROFILE%\.codex\sessions`. Message content is never read.
+- **Claude Code:** the `statusLine` cache saved to `claude-limits.json`, local Claude app history and local hooks. From hooks, it only uses the session id, tool name, notification type and folder name; nothing is sent out or stored permanently.
+- **Antigravity:** local server on `127.0.0.1`, reading the session token via process or discovery files in `%USERPROFILE%\.gemini\antigravity\daemon\hub_*.json` / `ls_*.json`. The token stays in memory only and is never written to disk or logs.
+- **Cursor, Kimi Code and OpenCode Go:** read-only local quota and reset readers.
+- **Magnific and OpenRouter:** balance/key-reading tools only on their official MCPs (`mcp.magnific.com` and `mcp.openrouter.ai`), signed in by you via browser OAuth.
+- **Anthropic API (optional):** sends only your Admin/Analytics key (entered manually) and requested date range directly to `https://api.anthropic.com` for 30-day usage aggregates. Never reads Claude Code credentials.
+- **Figma:** public `status.figma.com` page only.
 
 ## Network
 
-The network is used only for:
+QuotaDesk initiates network requests exclusively to:
 
-- the Magnific (`mcp.magnific.com`) and OpenRouter (`mcp.openrouter.ai`) MCPs;
-- the Figma status page;
-- the optional Open-Meteo weather, which only gets latitude and longitude.
+- `mcp.magnific.com` and `mcp.openrouter.ai` (official MCP balance when connected);
+- `api.anthropic.com` (only when you configure an optional **Anthropic API** connection);
+- `status.figma.com` (public service status);
+- Optional weather: `geocoding-api.open-meteo.com` (receives only the city name you search; typed coordinates skip geocoding), `api.open-meteo.com` and fallback `api.met.no` (receive coordinates rounded to ~1 km every 30 min, CC BY 4.0).
 
-The hook receiver only listens on `127.0.0.1:32871` and refuses requests coming from web pages.
+The hook listener binds strictly to loopback (`127.0.0.1:32871`) and rejects requests originating from web pages.
 
-## Stored data
+## Stored data (v0.5.0)
 
-Everything lives in `%LOCALAPPDATA%\AIUsageMonitor` (or the environment folder, see [Environments](develop.md#environments)):
+All local data lives inside **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`**:
 
-| File | What it is |
+| File | What it stores |
 |---|---|
-| `settings.json` | preferences |
-| `*.dat` | Magnific and OpenRouter logins, protected with DPAPI (only your Windows user can read them) |
-| `*-usage.json` | credit history, used to compute the spending pace |
-| `claude-limits.json` | Claude limit cache written by the statusLine |
-| `error.log` | error log; masks tokens, OAuth codes and the user folder |
+| `quotadesk.sqlite3` | Panel preferences, local usage history and configured connections; OAuth tokens and API keys are encrypted with **Windows DPAPI** (readable only by your Windows user on this machine) |
+| `window-state.json` | Last panel coordinates and window state |
+| `claude-statusline.ps1` / `claude-limits.json` | StatusLine script and latest percentage/reset snapshot written by Claude Code |
+
+> **Upgrading from v0.4.0 (.NET WinForms):** the legacy edition wrote to `%LOCALAPPDATA%\AIUsageMonitor`. The Tauri app keeps its isolated storage in `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 
 ## Disconnect everything
 
-1. Close QuotaDesk.
-2. Delete the `*.dat` files in `%LOCALAPPDATA%\AIUsageMonitor`.
-3. To also revoke access on the service side, remove the authorization on the Magnific or OpenRouter site.
-
-## New version (Tauri)
-
-The [new version](desktop.md) follows the same rules and keeps everything in `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, apart from the current version.
-
-- **Credentials:** the Anthropic key and the Magnific and OpenRouter logins are protected by Windows (DPAPI) in the local database and never come back to the screen.
-- **Weather, optional:**
-  - `geocoding-api.open-meteo.com` receives only the name you type in the search. Typed coordinates do not go through it.
-  - `api.open-meteo.com` and, as a fallback, `api.met.no` receive the position rounded to about 1 km, every 30 minutes.
-- **Claude:** `claude-limits.json` keeps only the limits Claude Code passes to the status line. The new version does not read Claude's login.
-- **Guides:** the **Open guide** button opens only fixed pages of these docs.
+1. Open **Settings › Connections › Manage** and click **Remove** on connections you want to delete (removes DPAPI credentials from the local database).
+2. To revoke access on the service side as well, remove authorization in your Magnific, OpenRouter or Anthropic dashboard.
+3. To erase your entire local profile, quit QuotaDesk and delete `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 
 ## When asking for help
 
-Never attach `settings.json`, `*.dat` files, `error.log` or screenshots showing tokens, e-mails or personal paths to issues and pull requests.
+Never attach `quotadesk.sqlite3`, `window-state.json`, legacy `*.dat` files, `settings.json` or screenshots showing tokens, emails or personal paths to issues and pull requests.
 
 ## Report a vulnerability
 
-Don't open a public issue. Use **Security › Report a vulnerability** in the repository (GitHub private advisory), and describe the problem, how to reproduce it and its impact. The details and the repository rules are in [SECURITY.md](https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md#english).
+Do not open a public issue. Use **Security › Report a vulnerability** in the repository (GitHub private advisory) with details, reproduction steps and impact. Full repository rules live in [SECURITY.md](https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md#english).
