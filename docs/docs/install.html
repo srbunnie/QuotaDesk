@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Instalar · Documentação do QuotaDesk</title>
-<meta name="description" content="Instale com um comando no PowerShell, sem compilar, sem administrador e sem precisar do .NET.">
+<meta name="description" content="Instale a versão desktop 0.5.0 (Tauri 2) pelo instalador Windows, pelo pacote portátil .zip ou com um comando no PowerShell — sem compilar e sem precisar de administrador.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/install.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <link rel="alternate" type="text/markdown" href="md/install.md">
 <meta property="og:title" content="Instalar · Documentação do QuotaDesk">
-<meta property="og:description" content="Instale com um comando no PowerShell, sem compilar, sem administrador e sem precisar do .NET.">
+<meta property="og:description" content="Instale a versão desktop 0.5.0 (Tauri 2) pelo instalador Windows, pelo pacote portátil .zip ou com um comando no PowerShell — sem compilar e sem precisar de administrador.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentação">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html" aria-current="page">Instalar</a></li><li><a href="desktop.html">Versão nova (Tauri)</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html" aria-current="page">Instalar</a></li><li><a href="desktop.html">Nova geração desktop (Tauri 2 · v0.5.0)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Conectar</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Conectar o Codex</a></li><li><a href="connect-claude.html">Conectar o Claude Code</a></li><li><a href="connect-antigravity.html">Conectar o Antigravity</a></li><li><a href="connect-magnific.html">Conectar a Magnific</a></li><li><a href="connect-openrouter.html">Conectar a OpenRouter</a></li><li><a href="connect-figma.html">Conectar o Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Usar</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Usar o painel</a></li><li><a href="settings.html">Configurações</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">Mais</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacidade e segurança</a></li><li><a href="develop.html">Desenvolver</a></li><li><a href="add-provider.html">Adicionar provedor</a></li></ul></div>
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Trilha"><ol><li><a href="index.html">Documentação</a></li><li>Começar</li><li><span aria-current="page">Instalar</span></li></ol></nav>
       <h1>Instalar</h1>
-      <p class="lead">Instale com um comando no PowerShell, sem compilar, sem administrador e sem precisar do .NET.</p>
+      <p class="lead">Instale a versão desktop <strong>0.5.0</strong> (Tauri 2) pelo instalador Windows, pelo pacote portátil <code>.zip</code> ou com um comando no PowerShell — sem compilar e sem precisar de administrador.</p>
       <div class="page-actions" role="group" aria-label="Ações da página">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Perguntar sobre esta página</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -68,35 +68,37 @@
   <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
 </div>
       <div class="prose">
-<h2 id="instalacao-em-um-clique">Instalação em um clique<a class="anchor" href="#instalacao-em-um-clique" aria-hidden="true" tabindex="-1">#</a></h2>
+<h2 id="opcoes-de-instalacao-windows-1011">Opções de instalação (Windows 10/11)<a class="anchor" href="#opcoes-de-instalacao-windows-1011" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><strong>Instalador Windows (<code>QuotaDesk-0.5.0-win-x64-setup.exe</code>):</strong> baixe em <a href="https://github.com/srbunnie/QuotaDesk/releases/latest" target="_blank" rel="noopener">Releases</a> e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.</li><li><strong>Instalador MSI (<code>QuotaDesk-0.5.0-win-x64.msi</code>):</strong> pacote corporativo / por máquina (<code>perMachine</code>), também com WebView2 offline embutido.</li><li><strong>Portátil (<code>.zip</code>):</strong> baixe <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip" target="_blank" rel="noopener"><code>QuotaDesk-win-x64.zip</code></a>, extraia e abra <code>QuotaDesk.exe</code>.</li></ul>
+<h2 id="instalacao-em-um-clique-powershell">Instalação em um clique (PowerShell)<a class="anchor" href="#instalacao-em-um-clique-powershell" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Abra o PowerShell e cole:</p>
 <pre data-lang="powershell"><code class="language-powershell">irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex</code></pre>
-<p>O instalador:</p>
-<ol><li>baixa a última versão publicada em <a href="https://github.com/srbunnie/QuotaDesk/releases/latest" target="_blank" rel="noopener">Releases</a>;</li><li>instala em <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code>;</li><li>cria atalhos no Menu Iniciar e na Área de Trabalho;</li><li>abre o painel.</li></ol>
-<p>Se preferir fazer à mão, baixe <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip" target="_blank" rel="noopener"><code>QuotaDesk-win-x64.zip</code></a>, extraia e abra <code>QuotaDesk.exe</code>.</p>
-<h2 id="com-o-repositorio-baixado">Com o repositório baixado<a class="anchor" href="#com-o-repositorio-baixado" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Baixe o repositório (<a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip" target="_blank" rel="noopener">ZIP</a> ou <code>git clone</code>) e dê dois cliques em <strong><code>QuotaDesk.cmd</code></strong>. O menu abre e, se ninguém escolher nada em 8 segundos, abre o seu QuotaDesk.</p>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Opção</th><th scope="col">Linha de comando</th><th scope="col">O que faz</th></tr></thead><tbody><tr><td>1</td><td><code>QuotaDesk.cmd abrir</code></td><td>Abre o app instalado. Se ainda não houver um, instala a última versão publicada, sem compilar.</td></tr><tr><td>2</td><td><code>QuotaDesk.cmd atualizar</code></td><td>Compara com a última Release e instala se houver versão nova (<code>reinstalar</code> instala mesmo assim).</td></tr><tr><td>3</td><td><code>QuotaDesk.cmd dev</code></td><td>Compila o código atual e abre o <a href="develop.html#ambientes">ambiente de desenvolvimento</a>.</td></tr><tr><td>4</td><td><code>QuotaDesk.cmd homolog</code></td><td>Compila o código atual e abre a <a href="develop.html#ambientes">homologação</a>.</td></tr><tr><td>5</td><td><code>QuotaDesk.cmd codigo</code></td><td>Compila este código e instala na versão pessoal.</td></tr><tr><td>6</td><td><code>QuotaDesk.cmd parar</code></td><td>Fecha o desenvolvimento e a homologação.</td></tr></tbody></table></div>
-<p>A opção 5 (também <code>QuotaDesk.cmd -NoInstall</code> ou <code>-Package</code>):</p>
-<ol><li>procura o SDK do .NET 10 e, se faltar, baixa o instalador oficial da Microsoft, confere a assinatura digital e instala só para o seu usuário;</li><li>compila, confere se o Windows permite rodar o binário novo, guarda a instalação anterior e instala;</li><li>cria os atalhos e abre o painel.</li></ol>
+<p>O script:</p>
+<ol><li>baixa <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip" target="_blank" rel="noopener"><code>QuotaDesk-win-x64.zip</code></a> em <a href="https://github.com/srbunnie/QuotaDesk/releases/latest" target="_blank" rel="noopener">Releases</a>;</li><li>instala em <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code>;</li><li>cria atalhos no Menu Iniciar e na Área de Trabalho;</li><li>abre o painel.</li></ol>
+<h2 id="compilar-e-gerar-pacotes-a-partir-do-repositorio">Compilar e gerar pacotes a partir do repositório<a class="anchor" href="#compilar-e-gerar-pacotes-a-partir-do-repositorio" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Requer Node.js e Rust (<code>stable</code> + ferramentas MSVC no Windows):</p>
+<pre data-lang="powershell"><code class="language-powershell">git clone https://github.com/srbunnie/QuotaDesk.git
+cd QuotaDesk/apps/desktop
+npm install
+npm run dev              # executa localmente em modo dev
+npm run package:windows  # gera .exe, .zip portátil, -setup.exe, .msi e SHA256SUMS.txt em dist/</code></pre>
+<blockquote><p><strong>Edição legada (.NET 10.0 WinForms):</strong> a versão anterior (<code>0.4.0</code>, pasta <code>src/QuotaDesk</code> / <code>QuotaDesk.cmd</code>) foi movida para branch legada de depreciação gradual e não recebe mais novos recursos.</p></blockquote>
 <h2 id="atualizar">Atualizar<a class="anchor" href="#atualizar" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Rode o mesmo comando de instalação de novo, ou <code>QuotaDesk.cmd atualizar</code>. Atualizar ou reinstalar troca só a pasta do programa: preferências, logins e histórico ficam em <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>.</p>
+<p>Execute o novo instalador (NSIS/MSI) ou rode o comando de instalação novamente. Preferências, banco SQLite (<code>quotadesk.sqlite3</code>) e conexões protegidas por DPAPI ficam em <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev</code> e são preservados entre atualizações.</p>
 <h2 id="o-windows-protegeu-o-computador">&quot;O Windows protegeu o computador&quot;<a class="anchor" href="#o-windows-protegeu-o-computador" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>O executável não é assinado digitalmente. Na primeira execução o Windows pode mostrar <em>O Windows protegeu o computador</em>: clique em <strong>Mais informações › Executar assim mesmo</strong>.</p>
-<p>Antivírus e Smart App Control podem bloquear compilações novas. Nesse caso o instalador para sem mexer na versão instalada.</p>
 <h2 id="iniciar-com-o-windows">Iniciar com o Windows<a class="anchor" href="#iniciar-com-o-windows" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Ligue em <strong>Configurações › Geral › Iniciar com o Windows</strong> ou no menu da bandeja. Os ambientes de desenvolvimento e homologação nunca mudam essa opção.</p>
+<p>Ligue em <strong>Configurações › Geral › Iniciar com o Windows</strong> (disponível na versão empacotada para Windows; grava apenas no Registro do usuário atual <code>HKCU</code> e é limpo na desinstalação).</p>
 <h2 id="desinstalar">Desinstalar<a class="anchor" href="#desinstalar" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Não há desinstalador: a instalação é só uma pasta e alguns atalhos.</p>
-<ol><li>Desligue <strong>Configurações › Geral › Iniciar com o Windows</strong> e feche o QuotaDesk (<strong>Configurações › Geral › Desligar o QuotaDesk</strong>).</li><li>Apague a pasta <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code> e os atalhos.</li><li>Para apagar também preferências, logins e histórico, apague <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>. Para revogar o acesso da Magnific e da OpenRouter do lado do serviço, remova a autorização no site de cada uma.</li></ol>
+<ul><li><strong>Instalado via NSIS / MSI:</strong> desligue <strong>Iniciar com o Windows</strong>, feche o QuotaDesk e remova <strong>QuotaDesk</strong> em <em>Configurações › Aplicativos do Windows</em>.</li><li><strong>Portátil / PowerShell:</strong> feche o app e apague <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code> e os atalhos.</li><li>Para apagar também preferências, conexões e histórico, apague <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev</code> (e, se aplicável, revogue o acesso da Magnific e da OpenRouter no site de cada serviço).</li></ul>
 <h2 id="proximo-passo">Próximo passo<a class="anchor" href="#proximo-passo" aria-hidden="true" tabindex="-1">#</a></h2>
 <p><a href="connect-codex.html">Conecte a primeira ferramenta</a>. Codex, Antigravity e Figma funcionam sozinhos; o Claude Code precisa de uma configuração única.</p>
       </div>
-      <nav class="pager" aria-label="Navegação entre páginas"><a class="pager-prev" href="index.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Anterior</span><span class="pager-title">Visão geral</span></a><a class="pager-next" href="desktop.html" rel="next"><span class="pager-label">Próxima <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Versão nova (Tauri)</span></a></nav>
+      <nav class="pager" aria-label="Navegação entre páginas"><a class="pager-prev" href="index.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Anterior</span><span class="pager-title">Visão geral</span></a><a class="pager-next" href="desktop.html" rel="next"><span class="pager-label">Próxima <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Nova geração desktop (Tauri 2 · v0.5.0)</span></a></nav>
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#instalacao-em-um-clique">Instalação em um clique</a></li><li class="toc-l2"><a href="#com-o-repositorio-baixado">Com o repositório baixado</a></li><li class="toc-l2"><a href="#atualizar">Atualizar</a></li><li class="toc-l2"><a href="#o-windows-protegeu-o-computador">&quot;O Windows protegeu o computador&quot;</a></li><li class="toc-l2"><a href="#iniciar-com-o-windows">Iniciar com o Windows</a></li><li class="toc-l2"><a href="#desinstalar">Desinstalar</a></li><li class="toc-l2"><a href="#proximo-passo">Próximo passo</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#opcoes-de-instalacao-windows-1011">Opções de instalação (Windows 10/11)</a></li><li class="toc-l2"><a href="#instalacao-em-um-clique-powershell">Instalação em um clique (PowerShell)</a></li><li class="toc-l2"><a href="#compilar-e-gerar-pacotes-a-partir-do-repositorio">Compilar e gerar pacotes a partir do repositório</a></li><li class="toc-l2"><a href="#atualizar">Atualizar</a></li><li class="toc-l2"><a href="#o-windows-protegeu-o-computador">&quot;O Windows protegeu o computador&quot;</a></li><li class="toc-l2"><a href="#iniciar-com-o-windows">Iniciar com o Windows</a></li><li class="toc-l2"><a href="#desinstalar">Desinstalar</a></li><li class="toc-l2"><a href="#proximo-passo">Próximo passo</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

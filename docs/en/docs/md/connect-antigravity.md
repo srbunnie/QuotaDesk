@@ -25,9 +25,10 @@ Antigravity itself writes a **discovery file** for each running server:
 
 ```
 %USERPROFILE%\.gemini\antigravity\daemon\hub_<port>.json
+%USERPROFILE%\.gemini\antigravity\daemon\ls_<id>.json
 ```
 
-It holds the process (`pid`), the local ports and the session token. The new QuotaDesk desktop app (the Tauri version, still being validated) reads that file like this:
+It holds the process (`pid`), the local ports and the session token. QuotaDesk reads those files like this:
 
 - it only accepts the file whose `pid` is the running Antigravity `language_server`, and whose port is one that process is listening on. The folder piles up files from closed sessions, and those are ignored;
 - it only talks to `127.0.0.1`, with the same limit-reading requests as before;
@@ -38,7 +39,6 @@ It holds the process (`pid`), the local ports and the session token. The new Quo
 >
 > - If the file is missing, the card shows *Antigravity aberto · servidor local não encontrado* (Antigravity open · local server not found), never a made-up number.
 > - If you already had a reading, it stays on the card, marked as old.
-> - The **published version** (WinForms) still reads the token from the command line only. With Antigravity 2.34 or newer, its card shows no limit even with the app open.
 > - The official way to see the limit is still Antigravity's **Settings** screen or the `/usage` (or `/quota`) command in `agy`.
 
 ## If it doesn't show up

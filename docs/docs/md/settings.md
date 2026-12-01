@@ -64,4 +64,4 @@ Em `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (ou na pasta do ambiente, veja 
 
 > **Abrir o Claude Code ao iniciar** não existe mais. Para atualizar a cota exata do Claude, use o menu do card do Claude › **Abrir Claude Code no terminal**.
 >
-> **Versão nova (Tauri, em validação):** as configurações ficam em seis abas (Geral, Conexões, Monitores, Aparência, Avisos e Dados). Veja [Versão nova (Tauri)](desktop.md#configuracoes).
+> **Versão 0.5.0 (Tauri 2):** as configurações ficam em seis abas (Geral, Conexões, Monitores, Aparência, Avisos e Dados), incluindo **Simulador Turing**, customização de leitura à distância da tela de 3,5" e botão `+ Adicionar` provedor/conexão. Veja [Nova geração desktop](desktop.md#configuracoes).

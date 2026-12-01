@@ -1,15 +1,19 @@
-# Versão nova (Tauri)
+# Nova geração desktop (Tauri 2 · v0.5.0)
 
-A versão nova do QuotaDesk é reescrita em Tauri e está em validação no Windows. Ela mantém o escritório, os cards e a privacidade da versão atual, e simplifica as configurações.
+O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), mantendo o escritório voxel, os cards e a privacidade da edição anterior, com configurações em 6 abas, visual Retrô, simulador Turing no PC e empacotamento dedicado para Windows.
 
-> **Em validação:** a versão publicada para instalar continua sendo a atual (WinForms). A versão Tauri ainda não tem instalador público; esta página descreve o que ela traz.
+> **Transição do .NET 10.0:** a edição anterior em WinForms (`.NET 10.0`, `v0.4.0`) está sendo arquivada em uma branch legada dedicada para depreciação posterior. Veja [Instalar](install.md) para os novos formatos (`.exe`, `.zip`, `-setup.exe` e `.msi`).
 
 ## O que muda
 
-- **Configurações simples:** uma engrenagem no topo abre seis abas, com uma opção por linha.
-- **Mais ferramentas:** além das seis atuais, lê Cursor, Kimi Code e OpenCode Go.
-- **Clima de qualquer lugar do planeta:** busca pela cidade ou por coordenadas, grátis e sem conta.
-- **Barra na borda no estilo de uma notch:** anéis por ferramenta, balão com a previsão, botão direito e arrastar para qualquer borda.
+- **Configurações simples:** uma engrenagem no topo abre seis abas, com uma opção por linha e atalho direto para `+ Adicionar` provedor/conexão.
+- **Mais ferramentas:** além das seis atuais, lê Cursor, Kimi Code, OpenCode Go e custo opcional da **Anthropic API** (30 dias).
+- **Resets de cota:** exibe os créditos de reset disponíveis (`↻ N resets`) e próxima expiração quando informados pela conta (como no Codex).
+- **OpenRouter flexível:** funciona tanto com chaves de organização (`get-credits`) quanto com chaves pessoais via fallback `get-current-key`.
+- **Antigravity 2.34+/2.36+:** descobre o servidor local via arquivos `daemon/hub_*.json` e `ls_*.json` validando PID e porta ativa.
+- **Clima de qualquer lugar do planeta:** busca pela cidade ou por coordenadas, grátis e sem conta (Open-Meteo com reserva MET Norway CC BY 4.0).
+- **Barra na borda estilo notch:** abertura/recolhimento instantâneos (on/off sem atraso), anéis duplos, balão com previsão e menu no botão direito.
+- **Tela Turing 3,5" personalizável + Simulador:** oculte personagens ou cabeçalho, escolha 1 a 3 providers por página, escale o texto para leitura à distância e abra o **Simulador Turing 3,5"** diretamente no computador.
 - **Visual Retrô:** o escritório clássico de três mesas, com os cards originais.
 - **Animações de clima:** nuvens, garoa, chuva, tempestade com relâmpago, neve e neblina nas janelas.
 - **Cota exata do Claude** pela linha de status do Claude Code, com o histórico do app Claude como reserva.

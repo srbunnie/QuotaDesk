@@ -1,8 +1,14 @@
 # Install
 
-Install with one PowerShell command: nothing to build, no admin rights and no .NET needed.
+Install QuotaDesk **0.5.0** (Tauri 2) using the Windows installer, the portable `.zip` package or a single PowerShell command — nothing to build and no admin rights required.
 
-## One-click install
+## Install options (Windows 10/11)
+
+- **Windows Installer (`QuotaDesk-0.5.0-win-x64-setup.exe`):** download from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
+- **MSI Installer (`QuotaDesk-0.5.0-win-x64.msi`):** machine-wide (`perMachine`) installer, also with offline WebView2 bundled.
+- **Portable (`.zip`):** download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract and run `QuotaDesk.exe`.
+
+## One-click install (PowerShell)
 
 Open PowerShell and paste:
 
@@ -10,57 +16,44 @@ Open PowerShell and paste:
 irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 ```
 
-The installer:
+The script:
 
-1. downloads the latest version from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest);
-2. installs it in `%LOCALAPPDATA%\Programs\QuotaDesk`;
-3. adds shortcuts to the Start menu and the desktop;
+1. downloads [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip) from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest);
+2. installs into `%LOCALAPPDATA%\Programs\QuotaDesk`;
+3. adds Start menu and desktop shortcuts;
 4. opens the panel.
 
-Prefer a manual install? Download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract it and open `QuotaDesk.exe`.
+## Build and package from the repository
 
-## From the repository
+Requires Node.js and Rust (`stable` + MSVC tools on Windows):
 
-Download the repository ([ZIP](https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip) or `git clone`) and double-click **`QuotaDesk.cmd`**. A menu opens. If you don't pick anything within 8 seconds, it opens your QuotaDesk.
+```powershell
+git clone https://github.com/srbunnie/QuotaDesk.git
+cd QuotaDesk/apps/desktop
+npm install
+npm run dev              # run locally in dev mode
+npm run package:windows  # build .exe, portable .zip, -setup.exe, .msi and SHA256SUMS.txt into dist/
+```
 
-| Option | Command line | What it does |
-|---|---|---|
-| 1 | `QuotaDesk.cmd abrir` | Opens the installed app. If there is none yet, installs the latest release, without building. |
-| 2 | `QuotaDesk.cmd atualizar` | Checks the latest Release and installs it if it's newer (`reinstalar` installs it anyway). |
-| 3 | `QuotaDesk.cmd dev` | Builds the current code and opens the [development environment](develop.md#environments). |
-| 4 | `QuotaDesk.cmd homolog` | Builds the current code and opens [staging](develop.md#environments). |
-| 5 | `QuotaDesk.cmd codigo` | Builds this code and installs it as your personal version. |
-| 6 | `QuotaDesk.cmd parar` | Closes development and staging. |
-
-The command names are in Portuguese: *abrir* means open, *atualizar* update, *reinstalar* reinstall, *codigo* code and *parar* stop.
-
-Option 5 (also `QuotaDesk.cmd -NoInstall` or `-Package`):
-
-1. looks for the .NET 10 SDK and, if it's missing, downloads Microsoft's official installer, checks its digital signature and installs it for your user only;
-2. builds, checks that Windows allows the new binary to run, keeps the previous install and installs;
-3. creates the shortcuts and opens the panel.
+> **Legacy edition (.NET 10.0 WinForms):** the previous release (`0.4.0`, under `src/QuotaDesk` / `QuotaDesk.cmd`) is moving to a dedicated legacy branch for gradual deprecation and no longer receives new features.
 
 ## Update
 
-Run the same install command again, or `QuotaDesk.cmd atualizar`. Updating or reinstalling only replaces the program folder: your preferences, logins and history stay in `%LOCALAPPDATA%\AIUsageMonitor`.
+Run the new installer (NSIS/MSI) or run the PowerShell command again. Preferences, the SQLite database (`quotadesk.sqlite3`) and DPAPI-protected connections stay in `%LOCALAPPDATA%\com.quotadesk.opensource.dev` across updates.
 
 ## "Windows protected your PC"
 
 The executable is not digitally signed. On first run Windows may show *Windows protected your PC*: click **More info › Run anyway**.
 
-Antivirus and Smart App Control may block new builds. If so, the installer stops and leaves the installed version untouched.
-
 ## Start with Windows
 
-Turn on **Settings › General › Start with Windows**, or use the tray menu. The development and staging environments never change this setting.
+Turn on **Settings › General › Start with Windows** (available in the Windows Release bundle; writes only to the current user `HKCU` registry and is cleaned up on uninstall).
 
 ## Uninstall
 
-There's no uninstaller: the install is just a folder and a few shortcuts.
-
-1. Turn off **Settings › General › Start with Windows** and close QuotaDesk (**Settings › General › Quit QuotaDesk**).
-2. Delete the `%LOCALAPPDATA%\Programs\QuotaDesk` folder and the shortcuts.
-3. To also delete preferences, logins and history, delete `%LOCALAPPDATA%\AIUsageMonitor`. To revoke Magnific and OpenRouter access on the service side, remove the authorization on each site.
+- **Installed via NSIS / MSI:** turn off **Start with Windows**, close QuotaDesk and remove **QuotaDesk** in Windows *Settings › Apps*.
+- **Portable / PowerShell:** close the app and delete `%LOCALAPPDATA%\Programs\QuotaDesk` and the shortcuts.
+- To also delete preferences, connections and history, remove `%LOCALAPPDATA%\com.quotadesk.opensource.dev` (and revoke Magnific / OpenRouter access on each service site if desired).
 
 ## Next step
 

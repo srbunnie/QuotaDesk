@@ -10,7 +10,7 @@ fn main() {
             .or_else(|| (argument == "--unregister-autostart").then(String::new))
     }) {
         let app_name = if app_name.is_empty() {
-            "QuotaDesk Open Source Dev"
+            "QuotaDesk"
         } else {
             &app_name
         };

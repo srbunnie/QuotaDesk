@@ -1,7 +1,7 @@
 {
     "$schema":  "https://schema.tauri.app/config/2",
-    "productName":  "QuotaDesk Open Source Dev",
-    "version":  "0.1.0",
+    "productName":  "QuotaDesk",
+    "version":  "0.5.0",
     "identifier":  "com.quotadesk.opensource.dev",
     "mainBinaryName":  "QuotaDesk",
     "build":  {

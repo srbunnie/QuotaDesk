@@ -64,4 +64,4 @@ In `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (or the environment folder, see
 
 > **Open Claude Code on startup** no longer exists. To refresh Claude's exact limit, use the Claude card menu › **Open Claude Code in the terminal**.
 >
-> **New version (Tauri, being validated):** settings live in six tabs (General, Connections, Monitors, Appearance, Alerts and Data). See [New version (Tauri)](desktop.md#settings).
+> **Version 0.5.0 (Tauri 2):** settings live in six tabs (General, Connections, Monitors, Appearance, Alerts and Data), including the **Turing Simulator**, 3.5" distance-readability customization and the `+ Add` provider/connection button. See [Desktop generation](desktop.md).

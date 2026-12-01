@@ -1,5 +1,5 @@
 #[cfg(all(windows, not(debug_assertions), feature = "windows-autostart"))]
-const APP_NAME: &str = "QuotaDesk Open Source Dev";
+const APP_NAME: &str = "QuotaDesk";
 
 #[cfg(all(windows, not(debug_assertions), feature = "windows-autostart"))]
 fn manager(app_name: &str) -> Result<auto_launch::AutoLaunch, String> {

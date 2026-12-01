@@ -1,8 +1,14 @@
 # Instalar
 
-Instale com um comando no PowerShell, sem compilar, sem administrador e sem precisar do .NET.
+Instale a versão desktop **0.5.0** (Tauri 2) pelo instalador Windows, pelo pacote portátil `.zip` ou com um comando no PowerShell — sem compilar e sem precisar de administrador.
 
-## Instalação em um clique
+## Opções de instalação (Windows 10/11)
+
+- **Instalador Windows (`QuotaDesk-0.5.0-win-x64-setup.exe`):** baixe em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
+- **Instalador MSI (`QuotaDesk-0.5.0-win-x64.msi`):** pacote corporativo / por máquina (`perMachine`), também com WebView2 offline embutido.
+- **Portátil (`.zip`):** baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`.
+
+## Instalação em um clique (PowerShell)
 
 Abra o PowerShell e cole:
 
@@ -10,55 +16,44 @@ Abra o PowerShell e cole:
 irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 ```
 
-O instalador:
+O script:
 
-1. baixa a última versão publicada em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest);
+1. baixa [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip) em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest);
 2. instala em `%LOCALAPPDATA%\Programs\QuotaDesk`;
 3. cria atalhos no Menu Iniciar e na Área de Trabalho;
 4. abre o painel.
 
-Se preferir fazer à mão, baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`.
+## Compilar e gerar pacotes a partir do repositório
 
-## Com o repositório baixado
+Requer Node.js e Rust (`stable` + ferramentas MSVC no Windows):
 
-Baixe o repositório ([ZIP](https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip) ou `git clone`) e dê dois cliques em **`QuotaDesk.cmd`**. O menu abre e, se ninguém escolher nada em 8 segundos, abre o seu QuotaDesk.
+```powershell
+git clone https://github.com/srbunnie/QuotaDesk.git
+cd QuotaDesk/apps/desktop
+npm install
+npm run dev              # executa localmente em modo dev
+npm run package:windows  # gera .exe, .zip portátil, -setup.exe, .msi e SHA256SUMS.txt em dist/
+```
 
-| Opção | Linha de comando | O que faz |
-|---|---|---|
-| 1 | `QuotaDesk.cmd abrir` | Abre o app instalado. Se ainda não houver um, instala a última versão publicada, sem compilar. |
-| 2 | `QuotaDesk.cmd atualizar` | Compara com a última Release e instala se houver versão nova (`reinstalar` instala mesmo assim). |
-| 3 | `QuotaDesk.cmd dev` | Compila o código atual e abre o [ambiente de desenvolvimento](develop.md#ambientes). |
-| 4 | `QuotaDesk.cmd homolog` | Compila o código atual e abre a [homologação](develop.md#ambientes). |
-| 5 | `QuotaDesk.cmd codigo` | Compila este código e instala na versão pessoal. |
-| 6 | `QuotaDesk.cmd parar` | Fecha o desenvolvimento e a homologação. |
-
-A opção 5 (também `QuotaDesk.cmd -NoInstall` ou `-Package`):
-
-1. procura o SDK do .NET 10 e, se faltar, baixa o instalador oficial da Microsoft, confere a assinatura digital e instala só para o seu usuário;
-2. compila, confere se o Windows permite rodar o binário novo, guarda a instalação anterior e instala;
-3. cria os atalhos e abre o painel.
+> **Edição legada (.NET 10.0 WinForms):** a versão anterior (`0.4.0`, pasta `src/QuotaDesk` / `QuotaDesk.cmd`) foi movida para branch legada de depreciação gradual e não recebe mais novos recursos.
 
 ## Atualizar
 
-Rode o mesmo comando de instalação de novo, ou `QuotaDesk.cmd atualizar`. Atualizar ou reinstalar troca só a pasta do programa: preferências, logins e histórico ficam em `%LOCALAPPDATA%\AIUsageMonitor`.
+Execute o novo instalador (NSIS/MSI) ou rode o comando de instalação novamente. Preferências, banco SQLite (`quotadesk.sqlite3`) e conexões protegidas por DPAPI ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev` e são preservados entre atualizações.
 
 ## "O Windows protegeu o computador"
 
 O executável não é assinado digitalmente. Na primeira execução o Windows pode mostrar *O Windows protegeu o computador*: clique em **Mais informações › Executar assim mesmo**.
 
-Antivírus e Smart App Control podem bloquear compilações novas. Nesse caso o instalador para sem mexer na versão instalada.
-
 ## Iniciar com o Windows
 
-Ligue em **Configurações › Geral › Iniciar com o Windows** ou no menu da bandeja. Os ambientes de desenvolvimento e homologação nunca mudam essa opção.
+Ligue em **Configurações › Geral › Iniciar com o Windows** (disponível na versão empacotada para Windows; grava apenas no Registro do usuário atual `HKCU` e é limpo na desinstalação).
 
 ## Desinstalar
 
-Não há desinstalador: a instalação é só uma pasta e alguns atalhos.
-
-1. Desligue **Configurações › Geral › Iniciar com o Windows** e feche o QuotaDesk (**Configurações › Geral › Desligar o QuotaDesk**).
-2. Apague a pasta `%LOCALAPPDATA%\Programs\QuotaDesk` e os atalhos.
-3. Para apagar também preferências, logins e histórico, apague `%LOCALAPPDATA%\AIUsageMonitor`. Para revogar o acesso da Magnific e da OpenRouter do lado do serviço, remova a autorização no site de cada uma.
+- **Instalado via NSIS / MSI:** desligue **Iniciar com o Windows**, feche o QuotaDesk e remova **QuotaDesk** em *Configurações › Aplicativos do Windows*.
+- **Portátil / PowerShell:** feche o app e apague `%LOCALAPPDATA%\Programs\QuotaDesk` e os atalhos.
+- Para apagar também preferências, conexões e histórico, apague `%LOCALAPPDATA%\com.quotadesk.opensource.dev` (e, se aplicável, revogue o acesso da Magnific e da OpenRouter no site de cada serviço).
 
 ## Próximo passo
 

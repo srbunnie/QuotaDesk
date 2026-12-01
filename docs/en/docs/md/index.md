@@ -10,17 +10,17 @@ An animated office sits in the corner of your screen. Each AI has a room and a c
 
 | Tool | Data | Source |
 |---|---|---|
-| **Codex** | 5-hour and weekly limits, status | `codex app-server` and local session logs |
-| **Claude Code** | 5-hour and weekly limits, live status, permission requests | Claude Code statusLine, Claude app history and local hooks |
-| **Antigravity** | limits per model group | Antigravity's own local server |
+| **Codex** | 5-hour and weekly limits, reset credits and status | `codex app-server` and local session logs |
+| **Claude Code** | 5-hour and weekly limits, live status, pending requests and optional API spend | Claude Code statusLine, Claude app history, local hooks and Anthropic API |
+| **Antigravity** | limits per model group | local `127.0.0.1` server (`--csrf_token` or `daemon/hub_*.json` / `ls_*.json`) |
 | **Magnific** (Creative card) | credit balance and spending pace | Magnific's official MCP, with browser login |
-| **OpenRouter** | credit balance and spending pace | OpenRouter's official MCP, with browser login |
+| **OpenRouter** | key balance/limit and usage | OpenRouter's official MCP (`get-credits` or `get-current-key`), with browser login |
 | **Figma** | global service availability | public status page |
-| **Cursor** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
-| **Kimi Code** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
-| **OpenCode Go** *(Tauri version)* | usage limit and reset | read-only local reader with protected credentials |
+| **Cursor** | usage limit and reset | read-only local reader with protected credentials |
+| **Kimi Code** | usage limit and reset | read-only local reader with protected credentials |
+| **OpenCode Go** | usage limit and reset | read-only local reader with protected credentials |
 
-`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number. In the Tauri version under validation, each reading also tracks when it was checked, last attempted and updated at the source.
+`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number, and each reading tracks when it was checked, last attempted and updated at the source.
 
 ## What it's for
 

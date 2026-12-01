@@ -25,9 +25,10 @@ O próprio Antigravity grava um **arquivo de descoberta** para cada servidor abe
 
 ```
 %USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json
+%USERPROFILE%\.gemini\antigravity\daemon\ls_<id>.json
 ```
 
-Ele traz o processo (`pid`), as portas locais e o token da sessão. O novo app desktop do QuotaDesk (a versão Tauri, ainda em validação) lê esse arquivo assim:
+Ele traz o processo (`pid`), as portas locais e o token da sessão. O QuotaDesk lê esses arquivos assim:
 
 - só aceita o arquivo cujo `pid` é o `language_server` do Antigravity aberto agora, e cuja porta é uma que esse processo está ouvindo. A pasta acumula arquivos de sessões encerradas, e eles são ignorados;
 - consulta apenas `127.0.0.1`, com os mesmos pedidos de leitura de cota de antes;
@@ -38,7 +39,6 @@ Ele traz o processo (`pid`), as portas locais e o token da sessão. O novo app d
 >
 > - Se o arquivo faltar, o card mostra *Antigravity aberto · servidor local não encontrado*, nunca um número inventado.
 > - Se você já tinha uma leitura, ela continua no card, marcada como antiga.
-> - A **versão publicada** (WinForms) ainda lê o token só pela linha de comando. Com o Antigravity 2.34 ou mais novo, o card dela fica sem cota mesmo com o app aberto.
 > - A forma oficial de ver a cota continua sendo a tela **Configurações** do Antigravity ou o comando `/usage` (ou `/quota`) no `agy`.
 
 ## Se não aparecer

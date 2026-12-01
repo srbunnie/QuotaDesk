@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentação">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html">Instalar</a></li><li><a href="desktop.html">Versão nova (Tauri)</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html">Instalar</a></li><li><a href="desktop.html">Nova geração desktop (Tauri 2 · v0.5.0)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Conectar</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Conectar o Codex</a></li><li><a href="connect-claude.html">Conectar o Claude Code</a></li><li><a href="connect-antigravity.html">Conectar o Antigravity</a></li><li><a href="connect-magnific.html">Conectar a Magnific</a></li><li><a href="connect-openrouter.html">Conectar a OpenRouter</a></li><li><a href="connect-figma.html">Conectar o Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Usar</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Usar o painel</a></li><li><a href="settings.html">Configurações</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">Mais</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacidade e segurança</a></li><li><a href="develop.html" aria-current="page">Desenvolver</a></li><li><a href="add-provider.html">Adicionar provedor</a></li></ul></div>
@@ -69,29 +69,21 @@
 </div>
       <div class="prose">
 <h2 id="estrutura-do-codigo">Estrutura do código<a class="anchor" href="#estrutura-do-codigo" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Tudo fica em <code>src/QuotaDesk</code> (projeto <code>AIUsageMonitor.csproj</code>, assembly <code>QuotaDesk</code>), em C# .NET 10 WinForms. Dependências NuGet: <code>ModelContextProtocol.Core</code> e <code>System.IO.Ports</code>.</p>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Arquivos</th><th scope="col">Papel</th></tr></thead><tbody><tr><td><code>Program.cs</code>, <code>MonitorContext.cs</code>, <code>AppPaths.cs</code></td><td>entrada, instância única, pasta de dados de cada ambiente, bandeja, timers e ciclo de vida</td></tr><tr><td><code>Models.cs</code>, <code>ProviderModule.cs</code>, <code>ProviderCategories.cs</code>, <code>ProviderPresentation.cs</code></td><td>contrato <code>IAgentSource</code> / <code>AgentStatus</code>, catálogo de provedores, ordem e visibilidade</td></tr><tr><td><code>*Agent.cs</code>, <code>CodexClient.cs</code>, <code>ClaudeIntegration.cs</code>, <code>ClaudeQuota.cs</code>, <code>OpenRouterMcpClient.cs</code>, <code>OpenRouterTokenCache.cs</code>, <code>CreditUsage.cs</code></td><td>leitura de cada ferramenta</td></tr><tr><td><code>RenewalWatcher.cs</code></td><td>avisos de renovação e <code>AppSettings</code> (<code>settings.json</code>)</td></tr><tr><td><code>MonitorForm*.cs</code>, <code>SettingsForm.cs</code>, <code>LauncherForm.cs</code>, <code>DockForm.cs</code>, <code>NotchForm.cs</code>, <code>MiniScreen.cs</code>, <code>SerialMiniScreen.cs</code>, <code>UsbSerialScreen.cs</code></td><td>janelas e superfícies</td></tr><tr><td><code>SharedOfficeScene.cs</code>, <code>ClassicOffice.cs</code>, <code>PixelOffice.cs</code>, <code>OfficeViewport.cs</code>, <code>SkyService.cs</code>, <code>Theme.cs</code>, <code>PixelFont.cs</code>, <code>TrayIconRenderer.cs</code>, <code>LucideIcons.cs</code></td><td>cena, céu, cores e desenho</td></tr><tr><td><code>Lang.cs</code></td><td>idioma da interface (português ou inglês) e links para esta documentação</td></tr><tr><td><code>*Checks.cs</code>, <code>LoftReview.cs</code>, <code>MiniOfficePreview.cs</code></td><td>autotestes e prévias</td></tr><tr><td><code>build.ps1</code>, <code>install-shortcuts.ps1</code>, <code>claude-statusline.ps1</code></td><td>build, atalhos e integração com o Claude Code</td></tr></tbody></table></div>
-<p>Comandos de diagnóstico (nenhum envia dados a ninguém além do serviço da própria ferramenta): <code>--connect-openrouter</code> e <code>--connect-magnific</code> (login sem abrir o painel), <code>--call-mcp-tool</code> com <code>openrouter</code> ou <code>magnific</code> (só ferramentas de leitura de saldo, com o login salvo), <code>--antigravity-once &lt;arquivo&gt;</code>, <code>--usb-screen-test</code> (uma imagem de teste na tela USB) e <code>--usb-screen-bench</code> (mede o enlace USB).</p>
-<h2 id="ambientes">Ambientes<a class="anchor" href="#ambientes" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>O app instalado é o seu QuotaDesk de uso diário: <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code>, com dados em <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>. Para desenvolver sem arriscar esses dados, abra o código atual num ambiente isolado, que roda ao lado dele:</p>
-<pre data-lang="powershell"><code class="language-powershell">scripts&#92;env.ps1 dev                  # dados vazios, nada real
-scripts&#92;env.ps1 homolog              # cópia dos seus dados reais (sem os logins), para testar a versão candidata
-scripts&#92;env.ps1 homolog -FreshData   # recopia os dados pessoais
-scripts&#92;env.ps1 dev -Stop            # fecha o ambiente</code></pre>
-<p>Também pelo menu do <code>QuotaDesk.cmd</code>: <code>dev</code>, <code>homolog</code> e <code>parar</code>.</p>
-<ul><li>Cada ambiente tem programa, pasta de dados (<code>AIUsageMonitor-dev</code>, <code>AIUsageMonitor-homolog</code>) e trava de instância única próprios, e aparece na bandeja como <code>QuotaDesk [dev]</code> ou <code>QuotaDesk [homolog]</code>.</li><li>Eles nunca alteram a inicialização com o Windows.</li><li>A cota do Claude vem do mesmo cache do statusLine, só para leitura. O estado ao vivo dos hooks continua com a versão instalada.</li><li>Para qualquer build, <code>QUOTADESK_DATA_DIR=&lt;pasta&gt;</code> escolhe a pasta de dados, e <code>--test-instance</code> sozinho usa <code>AIUsageMonitor-Test</code>.</li></ul>
-<h3 id="fluxo-sugerido">Fluxo sugerido<a class="anchor" href="#fluxo-sugerido" aria-hidden="true" tabindex="-1">#</a></h3>
-<p><code>feature/*</code> → <code>scripts&#92;env.ps1 dev</code> → branch <code>release/x.y</code> → alguns dias em <code>homolog</code> → merge na <code>main</code>, tag e Release → a versão pessoal se atualiza pelo <code>install.ps1</code>.</p>
-<p>Branches de trabalho ficam locais. O que for particular (notas, rascunhos de arte) vai para um repositório privado, nunca para uma branch deste: uma branch enviada aqui fica pública.</p>
-<h2 id="compilar-e-testar">Compilar e testar<a class="anchor" href="#compilar-e-testar" aria-hidden="true" tabindex="-1">#</a></h2>
-<pre data-lang="powershell"><code class="language-powershell">scripts&#92;setup.ps1 -NoInstall         # instala o SDK se faltar e compila em src&#92;QuotaDesk&#92;publish-staging
-scripts&#92;scan-leaks.ps1 -All          # mesma verificação de vazamentos do CI</code></pre>
-<p>Os autotestes usam dados simulados e preferências isoladas. Cada um grava um relatório; procure <code>FAIL</code>:</p>
-<pre data-lang="powershell"><code class="language-powershell">QuotaDesk.exe --selftest-stability &lt;pasta&gt;
-QuotaDesk.exe --selftest-office &lt;pasta&gt;
-QuotaDesk.exe --selftest-office-navigation &lt;pasta&gt;
-QuotaDesk.exe --selftest-claude &lt;arquivo.txt&gt;
-QuotaDesk.exe --preview &lt;pasta&gt;      # painel, céus, barra na borda e bandeja com dados simulados</code></pre>
+<p>O aplicativo principal fica em <code>apps/desktop</code> (Tauri 2 + Rust em <code>src-tauri</code> e UI em <code>ui/</code>). A versão anterior em C# .NET 10.0 WinForms fica em <code>src/QuotaDesk</code> apenas durante a transição para a branch legada de depreciação (<code>legacy/winforms-net10</code>).</p>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Caminho</th><th scope="col">Papel</th></tr></thead><tbody><tr><td><code>apps/desktop/src-tauri/src/{lib,main,startup}.rs</code></td><td>entrada Tauri, instância única, bandeja, barra lateral, simulador Turing e ciclo de vida</td></tr><tr><td><code>apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs</code></td><td>leitura de cotas, hooks, descoberta local e OAuth/MCP</td></tr><tr><td><code>apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs</code></td><td>SQLite/DPAPI, migração de perfil, avisos de renovação e protocolo serial Turing</td></tr><tr><td><code>apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}</code></td><td>interface Loft/Retrô, barra lateral minimalista, configurações e simulador Turing</td></tr><tr><td><code>apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}</code></td><td>testes Rust e geração de <code>.exe</code>, <code>.zip</code>, <code>-setup.exe</code> e <code>.msi</code> em <code>dist/</code></td></tr><tr><td><code>src/QuotaDesk</code> <em>(legado .NET 10.0)</em></td><td>código WinForms original arquivado antes da depreciação</td></tr></tbody></table></div>
+<h2 id="compilar-testar-e-empacotar">Compilar, testar e empacotar<a class="anchor" href="#compilar-testar-e-empacotar" aria-hidden="true" tabindex="-1">#</a></h2>
+<pre data-lang="powershell"><code class="language-powershell">cd apps/desktop
+npm install
+npm run dev              # executa em modo dev
+npm run test:ui          # testes rápidos de interface (Node)
+powershell -ExecutionPolicy Bypass -File .&#92;scripts&#92;test-windows.ps1
+npm run package:windows  # gera QuotaDesk.exe, ZIP portátil e instaladores em dist/</code></pre>
+<p>Verificação de vazamentos antes de subir código:</p>
+<pre data-lang="powershell"><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts&#92;scan-leaks.ps1 -All</code></pre>
+<h3 id="preservar-a-versao-net-100-antes-do-merge-na-main">Preservar a versão .NET 10.0 antes do merge na <code>main</code><a class="anchor" href="#preservar-a-versao-net-100-antes-do-merge-na-main" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>Para arquivar a versão WinForms <code>.NET 10.0</code> atual da <code>main</code> em uma branch que será depreciada posteriormente:</p>
+<pre data-lang="powershell"><code class="language-powershell">git branch legacy/winforms-net10 main
+git push origin legacy/winforms-net10</code></pre>
 <h2 id="contribuir">Contribuir<a class="anchor" href="#contribuir" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Issues e pull requests são bem-vindos. Antes de abrir um PR, rode os autotestes e ative os hooks que barram chaves e dados pessoais:</p>
 <pre data-lang="powershell"><code class="language-powershell">git config core.hooksPath .githooks</code></pre>
@@ -110,7 +102,7 @@ QuotaDesk.exe --preview &lt;pasta&gt;      # painel, céus, barra na borda e ban
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#estrutura-do-codigo">Estrutura do código</a></li><li class="toc-l2"><a href="#ambientes">Ambientes</a></li><li class="toc-l3"><a href="#fluxo-sugerido">Fluxo sugerido</a></li><li class="toc-l2"><a href="#compilar-e-testar">Compilar e testar</a></li><li class="toc-l2"><a href="#contribuir">Contribuir</a></li><li class="toc-l2"><a href="#adicionar-uma-ferramenta">Adicionar uma ferramenta</a></li><li class="toc-l2"><a href="#esta-documentacao">Esta documentação</a></li><li class="toc-l2"><a href="#roteiro">Roteiro</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#estrutura-do-codigo">Estrutura do código</a></li><li class="toc-l2"><a href="#compilar-testar-e-empacotar">Compilar, testar e empacotar</a></li><li class="toc-l3"><a href="#preservar-a-versao-net-100-antes-do-merge-na-main">Preservar a versão .NET 10.0 antes do merge na main</a></li><li class="toc-l2"><a href="#contribuir">Contribuir</a></li><li class="toc-l2"><a href="#adicionar-uma-ferramenta">Adicionar uma ferramenta</a></li><li class="toc-l2"><a href="#esta-documentacao">Esta documentação</a></li><li class="toc-l2"><a href="#roteiro">Roteiro</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">
