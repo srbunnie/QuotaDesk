@@ -200,4 +200,37 @@
     }, { rootMargin: '-70px 0px -60% 0px' });
     headings.forEach(function (h) { observer.observe(h); });
   }
+
+  // ---------- GitHub stars counter
+  var starNodes = document.querySelectorAll('.gh-stars-count[data-repo]');
+  if (starNodes.length) {
+    var fmtStars = function (n) {
+      return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n);
+    };
+    var applyStars = function (count) {
+      var text = fmtStars(count);
+      starNodes.forEach(function (el) { el.textContent = text; });
+    };
+    var repoName = starNodes[0].getAttribute('data-repo');
+    var cacheKey = 'qd:gh-stars:' + repoName;
+    var usedCache = false;
+    try {
+      var cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+      if (cached && typeof cached.count === 'number' && Date.now() - cached.at < 900000) {
+        applyStars(cached.count);
+        usedCache = true;
+      }
+    } catch {}
+    if (!usedCache) {
+      fetch('https://api.github.com/repos/' + repoName, { headers: { Accept: 'application/vnd.github+json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && typeof data.stargazers_count === 'number') {
+            applyStars(data.stargazers_count);
+            try { sessionStorage.setItem(cacheKey, JSON.stringify({ count: data.stargazers_count, at: Date.now() })); } catch {}
+          }
+        })
+        .catch(function () {});
+    }
+  }
 })();

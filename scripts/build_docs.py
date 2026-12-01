@@ -480,15 +480,14 @@ def build_page(lang_key: str, page: dict, titles: dict[str, str], group_of: dict
 
     pt_cur = lang_key == "pt"
     if pt_cur:
-        lang_switch = (f'<span aria-current="true" lang="pt-BR">PT<span class="sr-only"> (Português)</span></span>'
-                       f'<span class="sep" aria-hidden="true">|</span>'
-                       f'<a href="{L["other"]}{slug}.html" lang="en" hreflang="en">EN<span class="sr-only"> (English)</span></a>')
+        lang_switch = (f'<a href="{L["other"]}{slug}.html" lang="en" hreflang="en">EN<span class="sr-only"> (English)</span></a>'
+                       f'<span aria-current="true" lang="pt-BR">PT<span class="sr-only"> (Português)</span></span>')
     else:
-        lang_switch = (f'<a href="{L["other"]}{slug}.html" lang="pt-BR" hreflang="pt-BR">PT<span class="sr-only"> (Português)</span></a>'
-                       f'<span class="sep" aria-hidden="true">|</span>'
-                       f'<span aria-current="true" lang="en">EN<span class="sr-only"> (English)</span></span>')
+        lang_switch = (f'<span aria-current="true" lang="en">EN<span class="sr-only"> (English)</span></span>'
+                       f'<a href="{L["other"]}{slug}.html" lang="pt-BR" hreflang="pt-BR">PT<span class="sr-only"> (Português)</span></a>')
 
     gh_footer = f"{REPO}/blob/main/README.en.md" if lang_key == "en" else REPO
+    gh_star_svg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.3l-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9Z"/></svg>'
 
     return f"""<!doctype html>
 <html lang="{L['html_lang']}">
@@ -527,8 +526,8 @@ def build_page(lang_key: str, page: dict, titles: dict[str, str], group_of: dict
       {icon('search')}
       <input type="search" id="doc-search" placeholder="{esc(t['search_ph'])}" autocomplete="off" spellcheck="false" aria-controls="sidebar">
     </div>
+    <a class="gh-stars" href="{REPO}" target="_blank" rel="noopener" aria-label="{esc(t['gh'])} {esc(t['new_tab'])}">{icon('github', 18)}<span class="star-icon" aria-hidden="true">{gh_star_svg}</span><span class="gh-stars-count" data-repo="srbunnie/QuotaDesk">12</span></a>
     <p class="lang" role="group" aria-label="{esc(t['lang_group'])}">{lang_switch}</p>
-    <a class="icon-btn gh" href="{REPO}" target="_blank" rel="noopener">{icon('github', 20)}<span class="sr-only">{esc(t['gh'])} {esc(t['new_tab'])}</span></a>
   </div>
 </header>
 
