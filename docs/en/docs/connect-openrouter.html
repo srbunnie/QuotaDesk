@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="desktop.html">Desktop generation (Tauri 2 · v0.5.0)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Connect</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Connect Codex</a></li><li><a href="connect-claude.html">Connect Claude Code</a></li><li><a href="connect-antigravity.html">Connect Antigravity</a></li><li><a href="connect-magnific.html">Connect Magnific</a></li><li><a href="connect-openrouter.html" aria-current="page">Connect OpenRouter</a></li><li><a href="connect-figma.html">Connect Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Use</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Use the panel</a></li><li><a href="settings.html">Settings</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">More</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacy and security</a></li><li><a href="develop.html">Develop</a></li><li><a href="add-provider.html">Add a provider</a></li></ul></div>
@@ -79,8 +79,8 @@
 <div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead><tbody><tr><td><em>Connect or re-authorize OpenRouter from the tray menu.</em></td><td>The login expired or was revoked. Connect again.</td></tr><tr><td><em>Could not read the OpenRouter balance</em></td><td>Network or service failure. QuotaDesk retries after 1 hour and keeps the last reading.</td></tr></tbody></table></div>
 <h2 id="the-login-lasts-7-days">The login lasts 7 days<a class="anchor" href="#the-login-lasts-7-days" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>OpenRouter does not renew this login by itself: after a week the card asks you to connect again (<em>Authorization expired</em>). Choose <strong>Connect OpenRouter</strong> once more. The key it creates has a US$ 0 limit on purpose: it can only read the balance, never spend.</p>
-<h2 id="organization-accounts">Organization accounts<a class="anchor" href="#organization-accounts" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>If the key is created in an organization workspace where you are not an admin, OpenRouter refuses the balance (<em>only management keys or keys created by organization admins can see the organization balance</em>). The card says so. When connecting, pick your personal (Default) workspace, or ask an organization admin to authorize.</p>
+<h2 id="organization-accounts-and-personal-keys">Organization accounts and personal keys<a class="anchor" href="#organization-accounts-and-personal-keys" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>If the key is created in an organization workspace where you are not an admin, OpenRouter may deny the organization-wide <code>get-credits</code> tool. In that case, QuotaDesk automatically falls back to <code>get-current-key</code> on the official MCP to read your key&#x27;s limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (<code>Default</code>) workspace or ask an organization admin to authorize.</p>
 <h2 id="disconnect">Disconnect<a class="anchor" href="#disconnect" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Close QuotaDesk and delete <code>openrouter-mcp-token.dat</code> in <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>. To also revoke access on the service side, remove the authorization on the OpenRouter site.</p>
       </div>
@@ -88,7 +88,7 @@
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#step-by-step">Step by step</a></li><li class="toc-l2"><a href="#where-the-data-comes-from">Where the data comes from</a></li><li class="toc-l2"><a href="#switch-accounts">Switch accounts</a></li><li class="toc-l2"><a href="#if-it-doesnt-show-up">If it doesn&#x27;t show up</a></li><li class="toc-l2"><a href="#the-login-lasts-7-days">The login lasts 7 days</a></li><li class="toc-l2"><a href="#organization-accounts">Organization accounts</a></li><li class="toc-l2"><a href="#disconnect">Disconnect</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#step-by-step">Step by step</a></li><li class="toc-l2"><a href="#where-the-data-comes-from">Where the data comes from</a></li><li class="toc-l2"><a href="#switch-accounts">Switch accounts</a></li><li class="toc-l2"><a href="#if-it-doesnt-show-up">If it doesn&#x27;t show up</a></li><li class="toc-l2"><a href="#the-login-lasts-7-days">The login lasts 7 days</a></li><li class="toc-l2"><a href="#organization-accounts-and-personal-keys">Organization accounts and personal keys</a></li><li class="toc-l2"><a href="#disconnect">Disconnect</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

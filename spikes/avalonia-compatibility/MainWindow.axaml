@@ -1,0 +1,71 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="using:AvaloniaCompatibility"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        x:Class="AvaloniaCompatibility.MainWindow"
+        Title="QuotaDesk Framework Benchmark · Avalonia"
+        Width="1120" Height="820" MinWidth="760" MinHeight="600"
+        Background="#090B12">
+    <Grid RowDefinitions="48,*">
+        <Border BorderBrush="#24252A" BorderThickness="0,0,0,1" Padding="18,8">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="Uso" FontWeight="SemiBold" Foreground="#F3F5FA" />
+                    <TextBlock Text="/" Foreground="#777" />
+                    <TextBlock Text="Este computador" Foreground="#AAA" />
+                    <TextBlock Text="/" Foreground="#777" />
+                    <TextBlock Text="Todos os providers" Foreground="#AAA" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="24 h" /><Button Content="7 dias" /><Button Content="30 dias" />
+                    <Button Content="Custo" /><Button Content="Tokens" /><Button Content="Limites" />
+                </StackPanel>
+            </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1" Padding="28,22">
+            <StackPanel Spacing="18" MaxWidth="1050" HorizontalAlignment="Center">
+                <Grid ColumnDefinitions="280,*" ColumnSpacing="28">
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="US$ 1.462,75" FontSize="34" FontWeight="Bold" Foreground="#F3F5FA" />
+                        <TextBlock Text="260 sessões · estimativa local" Foreground="#9BA6BC" />
+                        <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto" Margin="0,12,0,0">
+                            <Ellipse Width="8" Height="8" Fill="#ED8156" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="Claude · 116 sessões" Foreground="#E7EBF4" />
+                            <TextBlock Grid.Column="2" Text="US$ 1.236,98" FontWeight="SemiBold" Foreground="#F3F5FA" />
+                            <Ellipse Grid.Row="1" Width="8" Height="8" Fill="#DDDDDD" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="Codex · 127 sessões" Foreground="#E7EBF4" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="US$ 225,11" FontWeight="SemiBold" Foreground="#F3F5FA" />
+                        </Grid>
+                    </StackPanel>
+                    <Border Grid.Column="1" BorderBrush="#24252A" BorderThickness="1" CornerRadius="8" Padding="14">
+                        <StackPanel Spacing="8"><TextBlock Text="Custo por dia" FontWeight="SemiBold" Foreground="#E7EBF4" /><local:CostChart Height="150" /></StackPanel>
+                    </Border>
+                </Grid>
+                <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="14">
+                    <StackPanel><TextBlock Text="Tokens processados" Foreground="#929294" /><TextBlock Text="7.88B" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                    <StackPanel Grid.Column="1"><TextBlock Text="Entrada em cache" Foreground="#929294" /><TextBlock Text="7.68B" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Text="Entrada sem cache" Foreground="#929294" /><TextBlock Text="79.7M" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                    <StackPanel Grid.Column="3"><TextBlock Text="Saída" Foreground="#929294" /><TextBlock Text="26.2M" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                    <StackPanel Grid.Column="4"><TextBlock Text="Economia com cache" Foreground="#929294" /><TextBlock Text="US$ 14.316" FontSize="17" FontWeight="SemiBold" /></StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                    <Border BorderBrush="#24252A" BorderThickness="1" CornerRadius="8" Padding="14">
+                        <StackPanel Spacing="12"><TextBlock Text="Detalhamento por provider" FontWeight="SemiBold" /><TextBlock Text="Claude · Team          Assinatura          4,59B" Foreground="#D5D8DE" /><TextBlock Text="Anthropic API        Tokens                 4,59B" Foreground="#D5D8DE" /><TextBlock Text="Codex                      Assinatura          3,24B" Foreground="#D5D8DE" /></StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" BorderBrush="#24252A" BorderThickness="1" CornerRadius="8" Padding="14">
+                        <StackPanel Spacing="12"><TextBlock Text="Limites · conexões locais" FontWeight="SemiBold" /><TextBlock Text="Codex · Sessão · 94% restante · 2 h 9 min" Foreground="#D5D8DE" /><local:UsageGauge Height="14" /><TextBlock Text="Claude Team · Semanal · 22% restante · 5 d" Foreground="#D5D8DE" /><local:UsageGauge Height="14" /></StackPanel>
+                    </Border>
+                </Grid>
+                <Border BorderBrush="#24252A" BorderThickness="1" CornerRadius="8" Padding="14">
+                    <Grid ColumnDefinitions="*,180" ColumnSpacing="16">
+                        <StackPanel Spacing="5"><TextBlock Text="Monitor serial Turing 320×480" FontWeight="SemiBold" /><TextBlock Text="Simulação RGB565 e diff; sem abrir a porta serial." Foreground="#929294" /><TextBlock x:Name="FrameStats" Text="Simulação desligada" FontSize="11" Foreground="#929294" Margin="0,7,0,0" /></StackPanel>
+                        <local:TuringPreview Grid.Column="1" Width="160" Height="240" />
+                    </Grid>
+                </Border>
+                <TextBlock Text="Benchmark local · dados demonstrativos · sem telemetria" Foreground="#7D879A" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

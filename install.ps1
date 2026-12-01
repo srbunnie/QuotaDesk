@@ -1,4 +1,4 @@
-# Instala a versão mais recente do QuotaDesk publicada no GitHub, sem compilar e sem administrador.
+﻿# Instala a versão mais recente do QuotaDesk publicada no GitHub, sem compilar e sem administrador.
 # Uso (PowerShell):  irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 $ErrorActionPreference = 'Stop'
 & {
@@ -26,12 +26,12 @@ $ErrorActionPreference = 'Stop'
     foreach ($folder in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
         $link = $shell.CreateShortcut((Join-Path $folder 'QuotaDesk.lnk'))
         $link.TargetPath = $exe
-        $link.Arguments = '--voxel --open'
+        $link.Arguments = '--open'
         $link.WorkingDirectory = $app
         $link.IconLocation = "$exe,0"
         $link.Description = 'QuotaDesk - cotas das ferramentas de IA'
         $link.Save()
     }
-    Start-Process -FilePath $exe -ArgumentList '--voxel', '--open'
+    Start-Process -FilePath $exe -ArgumentList '--open'
     Write-Host "QuotaDesk instalado em $app e aberto. Atalhos criados no Menu Iniciar e na Área de Trabalho." -ForegroundColor Green
 }

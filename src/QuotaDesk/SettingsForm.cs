@@ -138,13 +138,21 @@ internal sealed class SettingsForm : Form
                 break;
             case 3:
                 int[] minutes = [0, 1, 5, 15, 30];
+                int[] usageRetention = [30, 90, 180, 365];
                 yield return new Row(L.T("Atualização automática", "Auto refresh"), null,
                     Options: [L.T("Manual", "Manual"), L.T("A cada 1 min", "Every 1 min"), L.T("A cada 5 min", "Every 5 min"), L.T("A cada 15 min", "Every 15 min"), L.T("A cada 30 min", "Every 30 min")],
                     Index: () => Math.Max(0, Array.IndexOf(minutes, S.RefreshMinutes)), Pick: i => { S.RefreshMinutes = minutes[i]; Apply(); });
                 yield return new Row(L.T("Atualizar agora", "Refresh now"), L.T("Atalho: F5", "Shortcut: F5"), Button: L.T("Atualizar", "Refresh"), Click: _owner.RequestRefresh);
                 yield return new Row(L.T("Última atualização", "Last refresh"), Info: () => _owner.LastSync is { } t ? t.LocalDateTime.ToString("HH:mm:ss") : L.T("ainda não", "not yet"));
+                yield return new Row(L.T("Retenção de uso", "Usage retention"), L.T("Exclui históricos locais mais antigos", "Deletes older local history"),
+                    Options: usageRetention.Select(days => days + L.T(" dias", " days")).ToArray(),
+                    Index: () => Math.Max(0, Array.IndexOf(usageRetention, S.UsageRetentionDays)),
+                    Pick: i => { S.UsageRetentionDays = usageRetention[i]; Apply(); });
                 break;
             default:
+                yield return new Row(L.T("Conexões de provedores", "Provider connections"),
+                    L.T("Adicionar e gerenciar contas e tipos de cobrança", "Add and manage accounts and billing methods"),
+                    Button: L.T("Gerenciar", "Manage"), Click: _owner.RequestUsageProviders);
                 foreach (var agent in _owner.AllAgents)
                 {
                     var id = agent.Id;
@@ -173,7 +181,9 @@ internal sealed class SettingsForm : Form
         using (var pen = new Pen(Theme.PanelEdge)) g.DrawPath(pen, path);
 
         // Header: title + close
-        Text(g, L.T("Configurações", "Settings"), Theme.Font("display", 17), Theme.Text, new RectangleF(Pad, 0, 300, HeaderH), left: true);
+        Text(g, L.T("Configurações", "Settings"), Theme.Font("display", 16), Theme.Text, new RectangleF(Pad, 0, 300, 30), left: true);
+        var build = AppPaths.VersionText + (AppPaths.Label is { } label ? " · " + label : "");
+        Text(g, build, Theme.Font("mono", 9), Theme.TextFaint, new RectangleF(Pad, 29, W - Pad * 2 - 44, 17), left: true);
         var close = new RectangleF(W - 44, 12, 28, 28);
         if (_hover == "close") Fill(g, close, 8, Theme.Mix(Theme.Panel, Theme.Red, 0.35f));
         Text(g, "✕", Theme.Font("body", 13), _hover == "close" ? Theme.Text : Theme.TextDim, close);

@@ -5,8 +5,8 @@ namespace AIUsageMonitor;
 
 /// <summary>
 /// Reads the Claude subscription quota (not context-window usage, not session cost) from two local files:
-/// 1. %LOCALAPPDATA%\AIUsageMonitor\claude-limits.json — written by claude-statusline.ps1 when Claude Code
-///    runs in a terminal. Exact percentages and exact reset times.
+/// 1. The current QuotaDesk instance's data folder — written by claude-statusline.ps1 when Claude Code
+///    runs in a terminal. Exact percentages and exact reset times. Isolated app instances use isolated caches.
 /// 2. Claude desktop's plan-usage-history.json, either under %APPDATA%\Claude or the Microsoft Store
 ///    package's LocalCache\Roaming\Claude — samples the app records about every 15 min:
 ///    "fh" = five-hour window % used, "sd" = seven-day window % used. No reset times. Five-hour times are estimated

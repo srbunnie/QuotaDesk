@@ -2,7 +2,7 @@
 
 **Português** · [English](../tutorials/connect-tools.md)
 
-O QuotaDesk lê o que cada ferramenta já guarda ou expõe na sua máquina. Ele não pede chave de API e não lê credenciais de outras ferramentas. Três delas funcionam sozinhas: Codex, Antigravity e Figma. O Claude Code precisa de uma configuração única. Magnific e OpenRouter precisam de um login no navegador.
+O QuotaDesk lê o que cada ferramenta já guarda ou expõe na sua máquina. Ele nunca lê credenciais existentes do Claude Code ou do Codex. A conexão opcional Anthropic API pede uma chave Admin/Analytics separada, digitada por você e protegida localmente com DPAPI. Codex, Antigravity e Figma funcionam sem configuração; Claude Code precisa de uma configuração única; Magnific e OpenRouter usam login no navegador.
 
 | Ferramenta | O que você faz | Tempo |
 |---|---|---|
@@ -124,6 +124,8 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
 
+**Antigravity 2.34 ou mais novo:** o servidor local passou a receber o token da sessão em sigilo, pela entrada padrão (`--read_host_bridge_token_from_stdin`), e não o mostra mais na linha de comando. O novo app desktop (Tauri) lê o token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json`, só para o processo aberto e a porta que ele escuta. Esse arquivo não é documentado pelo Google e pode mudar. Sem ele, o card mostra *Antigravity aberto · servidor local não encontrado*. A versão WinForms ainda não lê esse arquivo. A forma oficial de ver a cota continua sendo as **Configurações** do Antigravity ou `/usage` (ou `/quota`) no `agy`.
+
 ---
 
 ## Magnific
@@ -176,6 +178,32 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 Não há nada a configurar. O QuotaDesk lê a página pública `status.figma.com` uma vez por hora. É o status global do serviço: não verifica os créditos nem as tarefas da sua conta.
 
 ---
+
+## Cadastro de providers
+
+1. Abra **Provedores** na Central de controle ou em **Configurações › Ferramentas › Conexões de provedores**.
+2. Escolha um provedor e o tipo de conexão. Informe um nome para identificar a conta; campos secretos aparecem mascarados e são salvos em um arquivo DPAPI por conexão.
+3. Ative ou desative cada linha separadamente. Use **Verificar conexão** apenas quando quiser testar a fonte. **Editar** permite trocar conta/configuração; **Remover** pede confirmação e apaga a credencial local daquela conexão.
+4. O painel consolidado de custo, tokens e limites serÃ¡ implementado em uma prÃ³xima etapa.
+
+O mesmo provedor pode ter conexões independentes. Claude pode ter **Claude subscription** para os limites locais do plano e **Anthropic API** para tokens/custo da organização ao mesmo tempo. Elas têm contas, estados e dados separados.
+
+| Conexão | O que a fonte informa | O que ela não informa |
+|---|---|---|
+| Claude subscription | Janelas de limite lidas dos arquivos locais do Claude Code/Desktop | Histórico de tokens, custo ou preço da assinatura |
+| Anthropic API | Tokens e custo reportado pela organização em USD | Limites do plano Claude Pro/Max; não separa automaticamente Claude Code da organização inteira |
+| Codex subscription | Limites de conta lidos pelo app-server local do Codex | Histórico de tokens e custo |
+| Google Antigravity | Limites de uso por grupo disponíveis no leitor local | Histórico de tokens e custo |
+| OpenRouter / Magnific | Saldo de créditos e ritmo local estimado a partir de leituras de saldo | Tokens usados e custo real por modelo |
+| Figma | Estado global público do serviço na página de status | Uso, cobrança ou limites da sua conta |
+
+O QuotaDesk não consulta tabelas de preço para estimar custo de tokens. Linhas de taxa de assinatura, estimativa e equivalência de API ficam vazias quando não há um valor de origem; um painel não interpreta isso como custo zero.
+
+**Anthropic API:** a chave deve ser uma credencial Admin API ou Analytics com o escopo requerido pela organização. A atualização envia chave, intervalo de datas e parâmetros de agregação diretamente a `api.anthropic.com`; não envia prompts e não chama modelos. A Analytics API é beta, tem atraso típico de horas (podendo chegar a 24 h), e restringe consultas a 31 dias por chamada e aos últimos 365 dias. Uso/custo da organização pode incluir outros apps e usuários da organização, não apenas Claude Code. Se você não tiver uma chave organizacional, deixe essa conexão sem configurar.
+
+O painel futuro separarÃ¡ valores reportados, estimativas, taxas de assinatura, crÃ©ditos e tokens conforme os dados de cada fonte. O cadastro atual mantÃ©m essas conexÃµes separadas sem afirmar que uma leitura de saldo representa tokens ou custo real.
+
+A base SQLite `usage.db` jÃ¡ estÃ¡ preparada para o futuro histÃ³rico agregado, mas esta etapa ainda nÃ£o coleta nem exibe dados de uso. ConexÃµes e credenciais permanecem locais; desativar uma conexÃ£o interrompe verificaÃ§Ãµes futuras, enquanto remover apaga sua credencial DPAPI.
 
 ## Extras
 

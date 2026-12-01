@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop generation (Tauri 2 · v0.5.0) · QuotaDesk Docs</title>
+<meta name="description" content="QuotaDesk now runs natively on Tauri 2 + Rust (apps/desktop), keeping the voxel office, cards and privacy of the original release while adding 6-tab settings, the Retro look, a built-in Turing 3.5&quot; preview simulator and native Windows installers.">
+<link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/en/docs/desktop.html">
+<link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/desktop.html">
+<link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/desktop.html">
+<link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/desktop.html">
+<link rel="alternate" type="text/markdown" href="md/desktop.md">
+<meta property="og:title" content="Desktop generation (Tauri 2 · v0.5.0) · QuotaDesk Docs">
+<meta property="og:description" content="QuotaDesk now runs natively on Tauri 2 + Rust (apps/desktop), keeping the voxel office, cards and privacy of the original release while adding 6-tab settings, the Retro look, a built-in Turing 3.5&quot; preview simulator and native Windows installers.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/en/docs/desktop.html">
+<meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
+<link rel="icon" href="../../assets/screens/tray.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../docs/assets/docs.css">
+<script src="../../docs/assets/docs.js" defer></script>
+</head>
+<body data-title="Desktop generation (Tauri 2 · v0.5.0)" data-url="https://srbunnie.github.io/QuotaDesk/en/docs/desktop.html" data-no-results="No results">
+<a class="skip" href="#conteudo">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-row">
+    <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="sidebar"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg><span class="sr-only">Docs menu</span></button>
+    <a class="logo" href="../">QUOTA<b>DESK</b></a>
+    <a class="docs-home" href="index.html">Docs</a>
+    <div class="search" role="search">
+      <label class="sr-only" for="doc-search">Search</label>
+      <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off" spellcheck="false" aria-controls="sidebar">
+    </div>
+    <p class="lang" role="group" aria-label="Language / Idioma"><a href="../../docs/desktop.html" lang="pt-BR" hreflang="pt-BR">PT<span class="sr-only"> (Português)</span></a><span class="sep" aria-hidden="true">|</span><span aria-current="true" lang="en">EN<span class="sr-only"> (English)</span></span></p>
+    <a class="icon-btn gh" href="https://github.com/srbunnie/QuotaDesk" target="_blank" rel="noopener"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span class="sr-only">GitHub (opens in a new tab)</span></a>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation">
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="desktop.html" aria-current="page">Desktop generation (Tauri 2 · v0.5.0)</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-connect">Connect</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Connect Codex</a></li><li><a href="connect-claude.html">Connect Claude Code</a></li><li><a href="connect-antigravity.html">Connect Antigravity</a></li><li><a href="connect-magnific.html">Connect Magnific</a></li><li><a href="connect-openrouter.html">Connect OpenRouter</a></li><li><a href="connect-figma.html">Connect Figma</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-use">Use</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Use the panel</a></li><li><a href="settings.html">Settings</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-more">More</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacy and security</a></li><li><a href="develop.html">Develop</a></li><li><a href="add-provider.html">Add a provider</a></li></ul></div>
+    <p class="nav-empty" hidden>No results</p>
+  </nav>
+
+  <main id="conteudo" class="content" tabindex="-1">
+    <article>
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Get started</li><li><span aria-current="page">Desktop generation (Tauri 2 · v0.5.0)</span></li></ol></nav>
+      <h1>Desktop generation (Tauri 2 · v0.5.0)</h1>
+      <p class="lead">QuotaDesk now runs natively on Tauri 2 + Rust (<code>apps/desktop</code>), keeping the voxel office, cards and privacy of the original release while adding 6-tab settings, the Retro look, a built-in Turing 3.5&quot; preview simulator and native Windows installers.</p>
+      <div class="page-actions" role="group" aria-label="Page actions">
+  <div class="ask">
+    <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Ask about this page</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+    <ul class="ask-menu" id="ask-menu" role="menu" aria-label="Ask an AI" hidden>
+      <li role="none"><a role="menuitem" href="https://claude.ai/new?q=Read%20the%20QuotaDesk%20docs%20at%20https%3A%2F%2Fsrbunnie.github.io%2FQuotaDesk%2Fen%2Fdocs%2Fmd%2Fdesktop.md%20and%20help%20me%20with%3A%20" target="_blank" rel="noopener">Ask Claude<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/></svg><span class="sr-only"> (opens in a new tab)</span></a></li>
+      <li role="none"><a role="menuitem" href="https://chatgpt.com/?q=Read%20the%20QuotaDesk%20docs%20at%20https%3A%2F%2Fsrbunnie.github.io%2FQuotaDesk%2Fen%2Fdocs%2Fmd%2Fdesktop.md%20and%20help%20me%20with%3A%20" target="_blank" rel="noopener">Ask ChatGPT<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/></svg><span class="sr-only"> (opens in a new tab)</span></a></li>
+    </ul>
+  </div>
+  <button type="button" class="action" id="copy-btn" data-md="md/desktop.md" data-label="Copy for AI" data-done="Copied" data-fail="Could not copy"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>Copy for AI</span></button>
+  <a class="action" href="md/desktop.md" target="_blank" rel="noopener"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>View as Markdown</span><span class="sr-only"> (opens in a new tab)</span></a>
+  <a class="action" href="https://github.com/srbunnie/QuotaDesk/edit/main/docs/en/docs/md/desktop.md" target="_blank" rel="noopener"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span>Edit on GitHub</span><span class="sr-only"> (opens in a new tab)</span></a>
+  <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
+</div>
+      <div class="prose">
+<blockquote><p><strong>.NET 10.0 transition:</strong> the previous WinForms (<code>.NET 10.0</code>, <code>v0.4.0</code>) edition is being preserved on a dedicated legacy branch for later deprecation. See <a href="install.html">Install</a> for the new formats (<code>.exe</code>, <code>.zip</code>, <code>-setup.exe</code> and <code>.msi</code>).</p></blockquote>
+<h2 id="whats-new">What&#x27;s new<a class="anchor" href="#whats-new" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul><li><strong>Simpler settings:</strong> a gear at the top opens six tabs, one option per row, with direct <code>+ Add</code> connection actions.</li><li><strong>More tools:</strong> in addition to the original six, reads Cursor, Kimi Code, OpenCode Go and optional <strong>Anthropic API</strong> 30-day spend.</li><li><strong>Reset credits:</strong> displays available quota resets (<code>↻ N resets</code>) and next expiry when exposed by the account (such as Codex).</li><li><strong>Flexible OpenRouter MCP:</strong> supports both organization admin keys (<code>get-credits</code>) and personal keys via <code>get-current-key</code> fallback.</li><li><strong>Antigravity 2.34+/2.36+:</strong> discovers the local server through <code>daemon/hub_*.json</code> and <code>ls_*.json</code>, matching live PID and listening port.</li><li><strong>Weather anywhere on Earth:</strong> search by city or coordinates, free and with no account (Open-Meteo with MET Norway CC BY 4.0 fallback).</li><li><strong>Instant notch-style edge bar:</strong> immediate on/off hover response without lag, dual-ring gauges, forecast bubble and right-click menu.</li><li><strong>Customizable 3.5&quot; Turing screen + Simulator:</strong> hide characters or header, pick 1 to 3 providers per page, scale typography for distance readability and open the <strong>Turing 3.5&quot; Simulator</strong> right on your desktop.</li><li><strong>Retro look:</strong> the classic three-desk office with the original cards.</li><li><strong>Weather animations:</strong> clouds, drizzle, rain, storms with lightning, snow and fog in the windows.</li><li><strong>Exact Claude limits</strong> from Claude Code&#x27;s status line, with the Claude app history as a fallback.</li></ul>
+<h2 id="header">Header<a class="anchor" href="#header" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The buttons are always in sight: pending alerts, sound, lock position, always on top, refresh (<code>F5</code>), compact (<code>F11</code>), minimize to tray, settings and quit. With <strong>Show top menu</strong> off, the header hides and slides in when the pointer reaches the top.</p>
+<h2 id="settings">Settings<a class="anchor" href="#settings" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Tab</th><th scope="col">What it has</th></tr></thead><tbody><tr><td><strong>General</strong></td><td>always on top, lock position, start with the system, show top menu, minimize to tray</td></tr><tr><td><strong>Connections</strong></td><td>turn tools on and order them, <strong>Connect</strong> when a connection is missing, weather and <strong>Advanced connections</strong> (verify, reinstall, edit, remove, API key, another account)</td></tr><tr><td><strong>Monitors</strong></td><td>resolution (Desktop or Compact), USB second screen, screen on its side, edge bar (monitor and edge)</td></tr><tr><td><strong>Appearance</strong></td><td>panel look (Office, Retro or Cards only), background, animations, edge bar style, scale from 80% to 120%, border glow and fonts</td></tr><tr><td><strong>Alerts</strong></td><td>sound on attention, Claude Code pending requests, limit resets</td></tr><tr><td><strong>Data</strong></td><td>auto refresh, refresh now and last refresh</td></tr></tbody></table></div>
+<h2 id="cards">Cards<a class="anchor" href="#cards" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each card&#x27;s <strong>⋯</strong> button opens the tool&#x27;s menu:</p>
+<ul><li>refresh usage;</li><li>connect or switch account;</li><li>how to connect;</li><li>pending requests;</li><li>next group or tool;</li><li><strong>Detail level</strong>: icon only, icon and status, or full data;</li><li><strong>Visible windows</strong>: 5 hours and weekly;</li><li>hide the tool.</li></ul>
+<p>The bars show a pace marker: where usage would be if the limit were spent evenly until it resets.</p>
+<p>In the <strong>Retro</strong> look, each card shows one big window (the dots switch between 5 hours and weekly), the other one as a thin bar, and the <strong>RESETS IN</strong> box with day and time.</p>
+<h2 id="weather">Weather<a class="anchor" href="#weather" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>In <strong>Settings › Connections › Weather</strong>, search for your city by name and pick it from the list, which shows region and country to tell same-named places apart. Or type coordinates, such as <code>-23.55, -46.63</code>; they are saved without going through the search. Picking a place turns the weather on, and the temperature can be in °C or °F.</p>
+<p>The data comes from Open-Meteo and, when it is down, from MET Norway, both free, with no account, and licensed CC BY 4.0. Only the name you type in the search and, every 30 minutes, the position rounded to about 1 km leave your computer.</p>
+<h2 id="edge-bar">Edge bar<a class="anchor" href="#edge-bar" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The edge bar sits on any edge of any monitor and has two styles:</p>
+<ul><li><strong>Minimal:</strong> a black tab attached to the edge, inspired by Codenotch. Collapsed, it is a thin strip with two small bars per tool. Under the pointer, it opens with one ring per tool (5 hours outside, weekly inside). Over a tool, a card shows the reset, the usage, the headroom or pace, and the forecast.</li><li><strong>Expanded:</strong> the list with bars.</li></ul>
+<p>Right-click to keep the bar open, open the panel, switch style, center it on the edge or turn it off. To move it, drag it: it snaps to the nearest edge and remembers the spot.</p>
+<h2 id="claude-subscription">Claude subscription<a class="anchor" href="#claude-subscription" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The new version reads Claude&#x27;s limits from two local sources:</p>
+<ol><li><strong>Claude Code&#x27;s status line (exact):</strong> after each reply in the terminal, Claude Code passes the account limits to a QuotaDesk script, which saves only the 5-hour and weekly percentage and reset time. See how to turn it on in <a href="connect-claude.html#new-version-tauri">Connect Claude Code</a>.</li><li><strong>Claude app history:</strong> samples about every 15 minutes, only while the app is open, with no reset time.</li></ol>
+<p>The most recent reading wins. QuotaDesk does not read Claude&#x27;s login and does not call the API for you.</p>
+<h2 id="privacy">Privacy<a class="anchor" href="#privacy" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The rules are the same as in the current version: no telemetry, and your data stays on your computer. Data and preferences live in <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev</code>, apart from the current version. See the network destinations in <a href="privacy.html#new-version-tauri">Privacy</a>.</p>
+      </div>
+      <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="install.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Install</span></a><a class="pager-next" href="connect-codex.html" rel="next"><span class="pager-label">Next <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Connect Codex</span></a></nav>
+    </article>
+  </main>
+
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#whats-new">What&#x27;s new</a></li><li class="toc-l2"><a href="#header">Header</a></li><li class="toc-l2"><a href="#settings">Settings</a></li><li class="toc-l2"><a href="#cards">Cards</a></li><li class="toc-l2"><a href="#weather">Weather</a></li><li class="toc-l2"><a href="#edge-bar">Edge bar</a></li><li class="toc-l2"><a href="#claude-subscription">Claude subscription</a></li><li class="toc-l2"><a href="#privacy">Privacy</a></li></ul></div></aside>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p><strong>QuotaDesk</strong> · by <a href="https://github.com/edirsooo">@edirsooo</a> and <a href="https://github.com/srbunnie">@srbunnie</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/README.en.md">GitHub</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/LICENSE">MIT</a></p>
+    <p>Independent project. Claude, Codex, Antigravity, Figma, Magnific and OpenRouter are trademarks of their owners; QuotaDesk isn&#x27;t affiliated with any of them.</p>
+  </div>
+</footer>
+</body>
+</html>

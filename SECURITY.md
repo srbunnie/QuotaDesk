@@ -10,9 +10,13 @@ O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 
 - o receptor local de hooks em `127.0.0.1:32871`;
 - o retorno do login OAuth (porta local temporária) e os tokens da Magnific e da OpenRouter, guardados com DPAPI em `%LOCALAPPDATA%\AIUsageMonitor`;
+- a chave Admin/Analytics da Anthropic, digitada para a conexão API e protegida por DPAPI em `usage-credential-<id>.dat`; consultas explícitas seguem diretamente para `api.anthropic.com`;
+- o histórico agregado em `usage.db`, que contém datas, IDs de conexão/provedor/modelo, métricas de tokens, custos e proveniência, além de limites normalizados. Ele não recebe prompts, respostas ou payloads brutos;
 - a leitura do servidor local do Antigravity.
 
 ## Nunca publique credenciais
+
+Bancos locais e arquivos auxiliares do SQLite (`*.db`, `*.sqlite*`) também são ignorados pelo Git e bloqueados pelo scanner de leaks.
 
 Ao abrir issues ou PRs, não anexe `settings.json`, arquivos `*.dat`, o `error.log` nem capturas que mostrem tokens, e-mails ou caminhos pessoais. Esses arquivos ficam fora do repositório por padrão (`.gitignore`).
 
@@ -34,7 +38,7 @@ Ative os hooks uma vez por clone:
 git config core.hooksPath .githooks
 ```
 
-Para verificar à mão: `scripts\scan-leaks.ps1` (stage), `-All` (arquivos) ou `-History` (todos os commits locais).
+Para verificar à mão: `scripts\scan-leaks.ps1` (stage), `-All` (arquivos versionados e novos não ignorados do checkout, incluindo Rust/TOML) ou `-History` (todos os commits locais).
 
 **Termos pessoais.** Seu nome, seu usuário do Windows ou sua empresa não podem estar numa lista pública. Coloque-os, um por linha, em `.git/info/leak-scan-denylist.txt`, que nunca é enviado. No CI, o mantenedor guarda a mesma lista no segredo `LEAK_SCAN_DENYLIST`. O relatório só mostra o arquivo e a linha, nunca o termo.
 
@@ -82,7 +86,7 @@ Turn on the hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-To check by hand: `scripts\scan-leaks.ps1` (staged changes), `-All` (tracked files) or `-History` (all local commits).
+To check by hand: `scripts\scan-leaks.ps1` (staged changes), `-All` (tracked and new non-ignored checkout files, including Rust/TOML) or `-History` (all local commits).
 
 **Personal terms.** Your name, Windows user name or company can't be in a public list. Put them, one per line, in `.git/info/leak-scan-denylist.txt`, which is never pushed. In CI, the maintainer keeps the same list in the `LEAK_SCAN_DENYLIST` secret. The report only shows the file and line, never the term.
 

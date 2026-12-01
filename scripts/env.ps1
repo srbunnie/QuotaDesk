@@ -1,11 +1,9 @@
 ﻿# Compila o código atual e abre o QuotaDesk num ambiente isolado, ao lado da versão instalada.
 #
 #   dev      pasta de dados própria e vazia: nenhum token, configuração ou histórico real.
-#   homolog  cópia dos seus dados reais, feita na primeira vez (ou com -FreshData). Testa a versão
-#            candidata com dados de verdade sem tocar nos originais. Os logins (*.dat) não são copiados:
-#            o serviço pode trocar o refresh token a cada renovação, e duas cópias do mesmo login
-#            acabariam derrubando a sessão da versão pessoal. Conecte a homologação uma vez; o login
-#            dela é mantido entre execuções, inclusive com -FreshData.
+#   homolog  pasta de dados própria e vazia. Nunca copia o banco nem arquivos pessoais; conecte
+#            provedores manualmente. -FreshData limpa os dados da homologação, mantendo seus próprios
+#            logins (*.dat), sem ler nem alterar a pasta pessoal.
 #
 # A versão pessoal (%LOCALAPPDATA%\Programs\QuotaDesk e %LOCALAPPDATA%\AIUsageMonitor) nunca é alterada.
 #
@@ -22,7 +20,6 @@ $root = Split-Path $PSScriptRoot -Parent
 $central = Split-Path $root -Parent
 $app = Join-Path $central "$Name\app"
 $data = Join-Path $central "$Name\dados"
-$personal = Join-Path $central 'pessoal\dados'
 $exe = Join-Path $app 'QuotaDesk.exe'
 
 function Stop-Environment {
@@ -44,15 +41,10 @@ if (-not $NoBuild) {
 }
 if (-not (Test-Path $exe)) { throw "Nada compilado em $app. Rode sem -NoBuild." }
 
-if ($Name -eq 'homolog' -and ($FreshData -or -not (Test-Path $data))) {
+if ($Name -eq 'homolog' -and $FreshData) {
     New-Item -ItemType Directory -Force $data | Out-Null
     Get-ChildItem -LiteralPath $data -File | Where-Object Extension -ne '.dat' | Remove-Item -Force
-    if (Test-Path $personal) {
-        Get-ChildItem -LiteralPath $personal -File |
-            Where-Object { $_.Extension -ne '.dat' -and $_.Name -notin 'error.log', 'claude-limits.json' } |
-            Copy-Item -Destination $data
-    }
-    "Dados pessoais copiados para $data"
+    "Dados locais da homologação limpos; nenhum dado pessoal foi copiado."
 }
 New-Item -ItemType Directory -Force $data | Out-Null
 

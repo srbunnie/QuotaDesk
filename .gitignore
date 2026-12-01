@@ -28,6 +28,7 @@
 *.suo
 **/__pycache__/
 **/node_modules/
+**/target/
 
 # Configuração privada e credenciais: nunca versionar
 .env
@@ -38,6 +39,13 @@
 settings.json
 claude-settings.json
 *.dat
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 *.pfx
 *.p12
 *.pem
@@ -72,3 +80,9 @@ error.log
 
 # Pacotes gerados por build.ps1 -Package
 /dist/
+
+# Source file for the DPAPI credential-store implementation; never a credential artifact.
+!src/QuotaDesk/UsageCredentialStore.cs
+
+# Tauri app copies the real voxel scene assets here at build time.
+/apps/desktop/ui/assets/

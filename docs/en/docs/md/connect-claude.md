@@ -67,6 +67,21 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 | *Local port 32871 busy* | Another program is using the hooks port, or there are two copies of QuotaDesk installed. Close the other one and reopen. |
 | Status never changes (*no events received yet*) | The hooks aren't in the right `settings.json`, or Claude Code was opened before the edit. Reopen Claude Code. |
 
+## New version (Tauri)
+
+The [new version](desktop.md) uses the same path, with its own script and its own folder:
+
+- The app keeps the script at `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` and reads the result from `claude-limits.json` in the same folder.
+- In Claude Code's `settings.json`, point `statusLine` at that script (replace `<your-user>` with your Windows user name):
+
+```json
+"statusLine": { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<your-user>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\"" }
+```
+
+- The script saves only the reading time and the 5-hour and weekly percentage and reset. It does not read the login and sends nothing.
+- The exact reading counts for 30 minutes. After that, if the Claude app history is newer, it is shown instead, keeping the exact reset time the status line knows.
+- The new version does not use the undocumented usage API or Claude's login.
+
 ## Privacy
 
 From the hooks, QuotaDesk only uses the session id, the tool name, the notification type and the folder name. Prompts and answers are never read or saved. The character's real speech ("Editing a file") comes only from the tool name; turn it off in **Settings › Alerts › Real agent speech**.

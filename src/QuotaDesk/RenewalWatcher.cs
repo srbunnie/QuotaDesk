@@ -113,6 +113,8 @@ internal sealed class AppSettings
     public bool AgentSpeech { get; set; } = true;
     /// <summary>Automatic refresh every N minutes; 0 = manual only (sources still follow their own events).</summary>
     public int RefreshMinutes { get; set; }
+    /// <summary>Local usage history retention in days.</summary>
+    public int UsageRetentionDays { get; set; } = 365;
     /// <summary>Border glow: 0 none, 1 soft, 2 normal.</summary>
     public int Glow { get; set; } = 2;
     public int? WindowX { get; set; }

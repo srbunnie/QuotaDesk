@@ -1,0 +1,13 @@
+{
+  "name": "quotadesk-electron-benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-only Electron resource benchmark for QuotaDesk",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "latest"
+  }
+}

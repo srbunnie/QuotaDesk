@@ -6,7 +6,7 @@ Tudo roda na sua máquina: o QuotaDesk não envia prompts, não chama modelos e 
 
 - **Codex:** os limites da conta pelo `codex app-server` e os tipos de evento dos logs de sessão. O conteúdo das mensagens não é lido.
 - **Claude Code:** o cache do statusLine, o histórico do app Claude e os hooks. Dos hooks usa só o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta; nada é gravado.
-- **Antigravity:** o servidor local, só pelo `127.0.0.1`. O token dessa sessão local fica só em memória.
+- **Antigravity:** o servidor local, só pelo `127.0.0.1`. O token dessa sessão local fica só em memória. No Antigravity 2.34 ou mais novo, o novo app desktop lê esse token do arquivo de descoberta que o próprio Antigravity grava em `%USERPROFILE%\.gemini\antigravity\daemon` (veja [Conectar o Antigravity](connect-antigravity.md)).
 - **Magnific e OpenRouter:** só ferramentas de leitura de saldo dos MCPs oficiais.
 - **Figma:** a página pública de status.
 
@@ -39,6 +39,17 @@ Tudo fica em `%LOCALAPPDATA%\AIUsageMonitor` (ou na pasta do ambiente, veja [Amb
 1. Feche o QuotaDesk.
 2. Apague os arquivos `*.dat` em `%LOCALAPPDATA%\AIUsageMonitor`.
 3. Para revogar o acesso também do lado do serviço, remova a autorização no site da Magnific ou da OpenRouter.
+
+## Versão nova (Tauri)
+
+A [versão nova](desktop.md) segue as mesmas regras e guarda tudo em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, separado da versão atual.
+
+- **Credenciais:** a chave da Anthropic e os logins da Magnific e da OpenRouter ficam protegidos pelo Windows (DPAPI) no banco local e nunca voltam para a tela.
+- **Clima, opcional:**
+  - `geocoding-api.open-meteo.com` recebe só o nome digitado na busca. Coordenadas digitadas nem passam por ele.
+  - `api.open-meteo.com` e, como reserva, `api.met.no` recebem a posição arredondada para cerca de 1 km, a cada 30 minutos.
+- **Claude:** `claude-limits.json` guarda só os limites que o Claude Code entrega à linha de status. A versão nova não lê o login do Claude.
+- **Guias:** o botão **Ver guia** abre só páginas fixas desta documentação.
 
 ## Ao pedir ajuda
 

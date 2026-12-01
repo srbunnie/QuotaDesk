@@ -29,9 +29,9 @@ Card menu › **Switch account…**. It forgets the current login and opens the 
 
 OpenRouter does not renew this login by itself: after a week the card asks you to connect again (*Authorization expired*). Choose **Connect OpenRouter** once more. The key it creates has a US$ 0 limit on purpose: it can only read the balance, never spend.
 
-## Organization accounts
+## Organization accounts and personal keys
 
-If the key is created in an organization workspace where you are not an admin, OpenRouter refuses the balance (*only management keys or keys created by organization admins can see the organization balance*). The card says so. When connecting, pick your personal (Default) workspace, or ask an organization admin to authorize.
+If the key is created in an organization workspace where you are not an admin, OpenRouter may deny the organization-wide `get-credits` tool. In that case, QuotaDesk automatically falls back to `get-current-key` on the official MCP to read your key's limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (`Default`) workspace or ask an organization admin to authorize.
 
 ## Disconnect
 

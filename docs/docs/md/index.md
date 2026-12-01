@@ -10,14 +10,17 @@ Um escritório animado fica no canto da tela. Cada IA tem uma sala e um personag
 
 | Ferramenta | Dados | De onde vem |
 |---|---|---|
-| **Codex** | cotas de 5 horas e semanal, estado | `codex app-server` e logs locais de sessão |
-| **Claude Code** | cotas de 5 horas e semanal, estado em tempo real, pedidos de permissão | statusLine do Claude Code, histórico do app Claude e hooks locais |
-| **Antigravity** | cotas por grupo de modelos | servidor local do próprio Antigravity |
+| **Codex** | cotas de 5 horas e semanal, resets disponíveis e estado | `codex app-server` e logs locais de sessão |
+| **Claude Code** | cotas de 5 horas e semanal, estado em tempo real, pendências e custo API opcional | statusLine do Claude Code, histórico do app Claude, hooks locais e Anthropic API |
+| **Antigravity** | cotas por grupo de modelos | servidor local `127.0.0.1` (`--csrf_token` ou `daemon/hub_*.json` / `ls_*.json`) |
 | **Magnific** (card Criativos) | saldo de créditos e ritmo de gasto | MCP oficial da Magnific, com login no navegador |
-| **OpenRouter** | saldo de créditos e ritmo de gasto | MCP oficial da OpenRouter, com login no navegador |
+| **OpenRouter** | saldo/limite da chave e consumo | MCP oficial da OpenRouter (`get-credits` ou `get-current-key`), com login no navegador |
 | **Figma** | disponibilidade global do serviço | página pública de status |
+| **Cursor** | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
+| **Kimi Code** | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
+| **OpenCode Go** | cota de uso e renovação | leitor local somente leitura e credenciais protegidas |
 
-`~` marca valores estimados. Leituras antigas aparecem como desatualizadas e uma fonte que muda de formato vira "sem sinal": o QuotaDesk nunca inventa um número.
+`~` marca valores estimados. Leituras antigas aparecem como desatualizadas e uma fonte que muda de formato vira "sem sinal": o QuotaDesk nunca inventa um número, e registra quando cada leitura foi verificada, tentada e atualizada na fonte.
 
 ## Para que serve
 

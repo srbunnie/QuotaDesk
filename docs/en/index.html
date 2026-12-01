@@ -207,7 +207,7 @@
             <a class="btn primary" href="#instalar">Install for free</a>
             <a class="btn ghost" href="#telas">See it in action</a>
           </div>
-          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter, Magnific and Figma.</p>
+          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter, Magnific, Figma, Cursor, Kimi Code and OpenCode Go (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
         </div>
         <figure style="margin:0">
           <img class="shot" src="../assets/screens/panel-working.png" width="711" height="400"
@@ -243,6 +243,7 @@
             <tr><td>Magnific</td><td>credit balance and daily spend</td><td>sign in once</td></tr>
             <tr><td>OpenRouter</td><td>balance in dollars and daily spend</td><td>sign in once</td></tr>
             <tr><td>Figma</td><td>whether the service is up</td><td>nothing</td></tr>
+            <tr><td>Cursor / Kimi Code / OpenCode Go</td><td>usage limit and reset</td><td>local reader with protected credentials</td></tr>
           </tbody>
         </table>
       </div>
@@ -328,8 +329,8 @@
       <div class="usecase flip">
         <div class="text">
           <span class="num">04</span>
-          <h3>An always-on panel on a tiny screen</h3>
-          <p>Plug in a 3.5" USB-C screen (like the Turing Smart Screen) or a small monitor. QuotaDesk finds it and shows one AI at a time, in landscape or portrait.</p>
+          <h3>An always-on panel on a tiny screen (with desktop preview)</h3>
+          <p>Plug in a 3.5" USB-C screen (like the Turing Smart Screen) or a small monitor. Customize text scale, providers per page, hide characters for distance readability and preview in the built-in <strong>Turing Simulator</strong> before sending to hardware.</p>
         </div>
         <figure>
           <div class="pair">
@@ -374,17 +375,17 @@
           </div>
         </div>
         <div class="term">
-          <div class="bar"><span>If you'd rather get the code</span><button class="copy" type="button" data-copy="git clone https://github.com/srbunnie/QuotaDesk.git">Copy</button></div>
+          <div class="bar"><span>If you build or package from source</span><button class="copy" type="button" data-copy="git clone https://github.com/srbunnie/QuotaDesk.git">Copy</button></div>
           <pre><code>git clone https://github.com/srbunnie/QuotaDesk.git
-<span style="color:#a3a8c9"># then double-click</span> QuotaDesk.cmd</code></pre>
+<span style="color:#a3a8c9"># inside apps/desktop:</span> npm install &amp;&amp; npm run package:windows</code></pre>
           <div class="after">
-            <p><span class="ok">✓</span> opens QuotaDesk, or installs it if it isn't there yet</p>
-            <p><span class="ok">✓</span> updates when a new version is out, keeping your settings</p>
-            <p><span class="ok">✓</span> developers can test their own changes from there too</p>
+            <p><span class="ok">✓</span> builds the standalone executable, portable ZIP and NSIS/MSI installers</p>
+            <p><span class="ok">✓</span> preserves your local SQLite database and DPAPI connections across updates</p>
+            <p><span class="ok">✓</span> developers can test changes live via <code>npm run dev</code></p>
           </div>
         </div>
       </div>
-      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
+      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
       <div class="warn"><strong>The first time</strong>, Windows may say "Windows protected your PC". This happens with new apps that don't have a digital signature yet. Click <strong>More info › Run anyway</strong>.</div>
 
       <h3 style="margin-top:44px">After you install</h3>
@@ -431,7 +432,7 @@
         <div class="card"><span class="tag">Sign-ins kept safe</span><p>Your Magnific and OpenRouter sign-ins are encrypted by Windows. Only your account, on this computer, can open them.</p></div>
         <div class="card"><span class="tag">No open doors</span><p>The link to Claude Code only accepts calls from your own computer. Websites can't talk to it.</p></div>
       </div>
-      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your Magnific and OpenRouter balance, check whether Figma is up and get the weather, if you turn it on. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your Magnific and OpenRouter balance, query optional Anthropic API spend, check whether Figma is up and get the weather (Open-Meteo / MET Norway), if you turn it on. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
     </div>
   </section>
 
@@ -462,7 +463,7 @@
 
 <footer>
   <div class="wrap">
-    <p><strong>QuotaDesk</strong> 0.4.0 · by <a href="https://github.com/edirsooo">@edirsooo</a> and <a href="https://github.com/srbunnie">@srbunnie</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/README.en.md">GitHub</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/LICENSE">MIT</a></p>
+    <p><strong>QuotaDesk</strong> 0.5.0 · by <a href="https://github.com/edirsooo">@edirsooo</a> and <a href="https://github.com/srbunnie">@srbunnie</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/README.en.md">GitHub</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/LICENSE">MIT</a></p>
     <p>Independent project. Claude, Codex, Antigravity, Figma, Magnific and OpenRouter are trademarks of their owners; QuotaDesk isn't affiliated with any of them.</p>
   </div>
 </footer>

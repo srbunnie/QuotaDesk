@@ -63,3 +63,5 @@ No fim da aba, **Adicionar provedor › Ver guia** abre a página [Adicionar pro
 Em `%LOCALAPPDATA%\AIUsageMonitor\settings.json` (ou na pasta do ambiente, veja [Ambientes](develop.md#ambientes)). Atualizar ou reinstalar o QuotaDesk não mexe nesse arquivo. Nunca anexe ele em issues.
 
 > **Abrir o Claude Code ao iniciar** não existe mais. Para atualizar a cota exata do Claude, use o menu do card do Claude › **Abrir Claude Code no terminal**.
+>
+> **Versão 0.5.0 (Tauri 2):** as configurações ficam em seis abas (Geral, Conexões, Monitores, Aparência, Avisos e Dados), incluindo **Simulador Turing**, customização de leitura à distância da tela de 3,5" e botão `+ Adicionar` provedor/conexão. Veja [Nova geração desktop](desktop.md#configuracoes).

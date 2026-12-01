@@ -1,0 +1,101 @@
+:root { color-scheme: dark; font: 12px "Segoe UI", sans-serif; }
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { color: #edf1f8; user-select: none; }
+#dock { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 5px; padding: 5px; background: rgba(5, 8, 14, .96); border: 1px solid #263144; border-radius: 10px; overflow: hidden; }
+#dock-pin { flex: 0 0 24px; align-self: center; width: 28px; height: 24px; border: 0; border-radius: 6px; color: #8995aa; background: #121a27; cursor: pointer; }
+#dock-pin[aria-pressed="true"] { color: #42d5ec; background: #173340; }
+#dock-items { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.dock-item { min-width: 0; flex: 1; display: flex; align-items: center; gap: 7px; padding: 3px 6px; overflow: hidden; border: 1px solid #1b2431; border-radius: 6px; background: #0b111a; cursor: pointer; }
+.dock-mark { flex: 0 0 5px; height: 70%; min-height: 10px; border-radius: 5px; background: var(--accent); }
+.dock-copy { min-width: 0; flex: 1; display: none; }
+.dock-title { display: flex; justify-content: space-between; gap: 5px; font-weight: 650; }
+.dock-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-value { color: #c2c9d5; white-space: nowrap; }
+.dock-track { height: 4px; margin-top: 5px; overflow: hidden; border-radius: 4px; background: #222b38; }
+.dock-fill { height: 100%; width: var(--used, 0%); border-radius: inherit; background: var(--accent); }
+.dock-detail { margin-top: 4px; color: #8f9aac; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-limit { min-width: 0; margin-top: 4px; }
+.dock-limit-title { color: #adb6c5; font-size: 10px; font-weight: 500; }
+.dock-limit-title .dock-value { max-width: 72%; overflow: hidden; text-overflow: ellipsis; }
+.dock-limit .dock-track { height: 3px; margin-top: 3px; }
+.state-unknown .dock-mark, .state-unknown .dock-fill { background: #677386; }
+.dock-item:hover { border-color: #2f3e57; background: #101824; }
+body:not(.is-expanded) #dock { padding: 0; border-color: transparent; border-radius: 0; background: transparent; }
+body:not(.is-expanded) #dock-pin { display: none; }
+body:not(.is-expanded) #dock-items { gap: 1px; }
+body:not(.is-expanded) .dock-item { padding: 0; border: 0; border-radius: 0; background: transparent; }
+body:not(.is-expanded) .dock-mark { flex: 1; width: auto; height: 75%; min-height: 0; }
+body.is-expanded #dock { padding: 7px; }
+body.is-expanded #dock-items { gap: 6px; }
+body.is-expanded .dock-copy { display: block; }
+body.is-expanded .dock-item { padding: 5px 7px; }
+body.edge-top #dock, body.edge-bottom #dock { flex-direction: row; }
+body.edge-top #dock-items, body.edge-bottom #dock-items { flex-direction: row; }
+body.edge-top .dock-item, body.edge-bottom .dock-item { flex-direction: column; justify-content: center; }
+body.edge-top .dock-mark, body.edge-bottom .dock-mark { flex-basis: 4px; width: 70%; height: 5px; }
+body.edge-top #dock-pin, body.edge-bottom #dock-pin { align-self: center; }
+
+/* ---- Minimal ("notch") style: clean solid pill with hairline edge, instant on/off (no animations),
+   centered 42 px dual rings, crisp hover card, and bordered 300 px forecast bubble. ---- */
+body.style-notch #dock, body.style-classic #notch { display: none; }
+#notch { --pill: rgba(7, 8, 11, 0.988); --card: rgba(9, 11, 16, 0.988); --track: rgba(255, 255, 255, 0.11); --track-inner: rgba(255, 255, 255, 0.08); --bar: rgb(44,48,62);
+  --ink: #fff; --ink-2: #e8e8ea; --ink-dim: #8b94a6;
+  position: relative; width: 100%; height: 100%; font: 400 12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+#notch-shape { position: absolute; overflow: visible; pointer-events: auto; cursor: pointer; }
+#notch-shape .fill { fill: var(--pill); }
+#notch-shape .stroke { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.notch-rail { position: absolute; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.notch-rail-slim, .notch-rail-cells { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+body.vertical .notch-rail, body.vertical .notch-rail-slim, body.vertical .notch-rail-cells { flex-direction: column; }
+body:not(.is-open) .notch-rail-cells { display: none; }
+body.is-open .notch-rail-slim { display: none; }
+.notch-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; gap: 3px; flex-shrink: 0; }
+body.vertical .notch-cell { width: 100%; height: 78px; }
+body:not(.vertical) .notch-cell { width: 78px; height: 100%; }
+.notch-cell.is-hover::before { content: ""; position: absolute; inset: 4px; border-radius: 14px; background: color-mix(in srgb, var(--accent, #ffffff) 11%, rgba(255, 255, 255, 0.06)); border: 1px solid color-mix(in srgb, var(--accent, #ffffff) 34%, rgba(255, 255, 255, 0.12)); pointer-events: none; }
+.notch-ring { position: relative; z-index: 1; width: 42px; height: 42px; }
+.notch-ring svg { position: absolute; inset: 0; width: 42px; height: 42px; overflow: visible; }
+.notch-glyph { position: absolute; left: 14px; top: 14px; display: grid; place-items: center; width: 14px; height: 14px; padding: 2px; border-radius: 4.5px; background: #f8f8f8; }
+.notch-glyph img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.notch-ring.is-stale svg, .notch-ring.is-stale .notch-glyph, .notch-percent.is-stale { opacity: .6; }
+.notch-percent { position: relative; z-index: 1; color: var(--ink); font-size: 12.5px; font-weight: 700; line-height: 14px; font-variant-numeric: tabular-nums; }
+.notch-percent.is-muted { color: var(--ink-dim); }
+.notch-bars { display: flex; align-items: center; justify-content: center; gap: 2px; flex-shrink: 0; }
+body:not(.vertical) .notch-bars { flex-direction: column; width: 78px; height: 100%; }
+body.vertical .notch-bars { width: 100%; height: 78px; }
+.notch-bar { position: relative; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.15); }
+body:not(.vertical) .notch-bar { width: 62px; height: 2.5px; }
+body:not(.vertical) .notch-bars.is-single .notch-bar { height: 3px; }
+body.vertical .notch-bar { width: 2.5px; height: 62px; }
+body.vertical .notch-bars.is-single .notch-bar { width: 3px; }
+.notch-bar i { position: absolute; left: 0; top: 0; border-radius: inherit; background: var(--fill); }
+body:not(.vertical) .notch-bar i { height: 100%; width: var(--used); }
+body.vertical .notch-bar i { width: 100%; height: var(--used); }
+.notch-bubble { position: absolute; width: 300px; padding: 15px 16px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.11); background: var(--card); cursor: default; }
+.notch-bubble[hidden], .notch-tail[hidden] { display: none; }
+.notch-tail { position: absolute; background: var(--card); }
+.notch-tail::before { content: ""; position: absolute; inset: -24px -6px; }
+.bubble-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bubble-head .notch-glyph { position: static; width: 22px; height: 22px; flex: 0 0 22px; border-radius: 5px; }
+.bubble-head strong { flex: 1; overflow: hidden; font-size: 16px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.bubble-head small { color: rgb(255,190,70); font-size: 11px; }
+.bubble-window { margin-top: 10px; }
+.bubble-row { display: flex; align-items: baseline; justify-content: space-between; column-gap: 8px; font-size: 12px; white-space: nowrap; }
+.bubble-row > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.bubble-row strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+.bubble-row span { color: var(--ink-dim); font-size: 12px; }
+.bubble-track { height: 7px; margin: 6px 0 4px; overflow: hidden; border-radius: 3.5px; background: var(--bar); }
+.bubble-track i { display: block; height: 100%; width: var(--used); border-radius: inherit; background: var(--fill); }
+.bubble-forecast { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 12.5px; font-weight: 700; }
+.bubble-forecast::before { content: ""; flex: 0 0 7px; height: 7px; border-radius: 50%; background: currentColor; }
+/* WinForms Theme: pace in Green / Amber / Red (Theme.PaceColor), forecast in Teal or Red (NotchForecast). */
+.bubble-row span.pace-good { color: rgb(60,255,170); } .bubble-row span.pace-warn { color: rgb(255,190,70); } .bubble-row span.pace-bad { color: rgb(255,72,110); }
+.tone-good { color: rgb(46,230,196); } .tone-warn { color: rgb(255,190,70); } .tone-bad { color: rgb(255,72,110); } .tone-muted { color: rgb(104,110,150); }
+.bubble-empty { margin-top: 8px; color: var(--ink-dim); font-size: 13px; }
+.bubble-resets { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 6px; border-top: 1px solid rgb(30, 38, 56); color: rgb(60, 255, 170); font: 600 11px/1.2 var(--mono); }
+.bubble-resets.is-empty { color: var(--ink-dim); font-weight: 500; }
+.bubble-resets span:last-child { color: var(--ink-dim); font-weight: 500; }
+.dock-resets { color: rgb(60, 255, 170); font-size: 11px; font-weight: 600; margin-top: 2px; }
+.dock-resets.is-empty { color: var(--ink-dim); font-weight: 500; }
+body.is-dragging, body.is-dragging .notch-rail, body.is-dragging #notch-shape { cursor: grabbing; }

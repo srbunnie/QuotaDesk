@@ -4,61 +4,41 @@ Isolated environments, self-tests, how to contribute and how to add a new tool t
 
 ## Code structure
 
-Everything lives in `src/QuotaDesk` (project `AIUsageMonitor.csproj`, assembly `QuotaDesk`), in C# .NET 10 WinForms. NuGet dependencies: `ModelContextProtocol.Core` and `System.IO.Ports`.
+The primary desktop application lives in `apps/desktop` (Tauri 2 + Rust under `src-tauri`, UI under `ui/`). The previous C# .NET 10.0 WinForms implementation remains in `src/QuotaDesk` only during the transition to a deprecated legacy branch (`legacy/winforms-net10`).
 
-| Files | Role |
+| Path | Role |
 |---|---|
-| `Program.cs`, `MonitorContext.cs`, `AppPaths.cs` | entry point, single instance, data folder per environment, tray, timers and lifecycle |
-| `Models.cs`, `ProviderModule.cs`, `ProviderCategories.cs`, `ProviderPresentation.cs` | `IAgentSource` / `AgentStatus` contract, provider catalog, order and visibility |
-| `*Agent.cs`, `CodexClient.cs`, `ClaudeIntegration.cs`, `ClaudeQuota.cs`, `OpenRouterMcpClient.cs`, `OpenRouterTokenCache.cs`, `CreditUsage.cs` | reading each tool |
-| `RenewalWatcher.cs` | reset alerts and `AppSettings` (`settings.json`) |
-| `MonitorForm*.cs`, `SettingsForm.cs`, `LauncherForm.cs`, `DockForm.cs`, `NotchForm.cs`, `MiniScreen.cs`, `SerialMiniScreen.cs`, `UsbSerialScreen.cs` | windows and surfaces |
-| `SharedOfficeScene.cs`, `ClassicOffice.cs`, `PixelOffice.cs`, `OfficeViewport.cs`, `SkyService.cs`, `Theme.cs`, `PixelFont.cs`, `TrayIconRenderer.cs`, `LucideIcons.cs` | scene, sky, colors and drawing |
-| `Lang.cs` | interface language (Portuguese or English) and links to these docs |
-| `*Checks.cs`, `LoftReview.cs`, `MiniOfficePreview.cs` | self-tests and previews |
-| `build.ps1`, `install-shortcuts.ps1`, `claude-statusline.ps1` | build, shortcuts and Claude Code integration |
+| `apps/desktop/src-tauri/src/{lib,main,startup}.rs` | Tauri entry point, single instance, tray, edge dock, Turing simulator and lifecycle |
+| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs` | quota readers, hooks, local discovery and OAuth/MCP |
+| `apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs` | SQLite/DPAPI store, profile migration, reset alerts and Turing serial protocol |
+| `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | Loft/Retro UI, minimal edge bar, settings and Turing simulator |
+| `apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}` | Rust test runner and `.exe`, `.zip`, `-setup.exe` & `.msi` packaging into `dist/` |
+| `src/QuotaDesk` *(legacy .NET 10.0)* | original WinForms code archived prior to deprecation |
 
-Diagnostic commands (none sends data to anyone but the tool's own service): `--connect-openrouter` and `--connect-magnific` (sign in without opening the panel), `--call-mcp-tool` with `openrouter` or `magnific` (read-only balance tools only, with the saved login), `--antigravity-once <file>`, `--usb-screen-test` (one test picture on the USB screen) and `--usb-screen-bench` (measures the USB link).
-
-## Environments
-
-The installed app is your everyday QuotaDesk: `%LOCALAPPDATA%\Programs\QuotaDesk`, with data in `%LOCALAPPDATA%\AIUsageMonitor`. To develop without risking that data, open the current code in an isolated environment that runs next to it:
+## Build, test and package
 
 ```powershell
-scripts\env.ps1 dev                  # empty data, nothing real
-scripts\env.ps1 homolog              # copy of your real data (without logins), to test the release candidate
-scripts\env.ps1 homolog -FreshData   # copies your personal data again
-scripts\env.ps1 dev -Stop            # closes the environment
+cd apps/desktop
+npm install
+npm run dev              # run in development mode
+npm run test:ui          # fast Node UI model tests
+powershell -ExecutionPolicy Bypass -File .\scripts\test-windows.ps1
+npm run package:windows  # build QuotaDesk.exe, portable ZIP and installers into dist/
 ```
 
-Also from the `QuotaDesk.cmd` menu: `dev`, `homolog` and `parar` (stop).
-
-- Each environment has its own program, data folder (`AIUsageMonitor-dev`, `AIUsageMonitor-homolog`) and single-instance lock, and shows in the tray as `QuotaDesk [dev]` or `QuotaDesk [homolog]` (`homolog` is staging).
-- They never change the Start with Windows setting.
-- The Claude limit comes from the same statusLine cache, read-only. Live hook status stays with the installed version.
-- For any build, `QUOTADESK_DATA_DIR=<folder>` picks the data folder, and `--test-instance` alone uses `AIUsageMonitor-Test`.
-
-### Suggested flow
-
-`feature/*` → `scripts\env.ps1 dev` → `release/x.y` branch → a few days in `homolog` → merge into `main`, tag and Release → your personal version updates through `install.ps1`.
-
-Work branches stay local. Anything private (notes, art drafts) goes to a private repository, never to a branch here: a branch pushed here is public.
-
-## Build and test
+Run the leak scanner before pushing code:
 
 ```powershell
-scripts\setup.ps1 -NoInstall         # installs the SDK if missing and builds into src\QuotaDesk\publish-staging
-scripts\scan-leaks.ps1 -All          # same leak check as CI
+powershell -ExecutionPolicy Bypass -File scripts\scan-leaks.ps1 -All
 ```
 
-The self-tests use simulated data and isolated preferences. Each one writes a report; look for `FAIL`:
+### Archiving the .NET 10.0 version before merging into `main`
+
+To keep the current `.NET 10.0` WinForms codebase on a dedicated branch that will be deprecated later:
 
 ```powershell
-QuotaDesk.exe --selftest-stability <folder>
-QuotaDesk.exe --selftest-office <folder>
-QuotaDesk.exe --selftest-office-navigation <folder>
-QuotaDesk.exe --selftest-claude <file.txt>
-QuotaDesk.exe --preview <folder>      # panel, skies, edge bar and tray with simulated data
+git branch legacy/winforms-net10 main
+git push origin legacy/winforms-net10
 ```
 
 ## Contributing

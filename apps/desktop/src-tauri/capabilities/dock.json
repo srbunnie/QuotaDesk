@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "edge-dock",
+  "description": "Optional edge dock: only listens to app events (settings changed from the panel or its own menu)",
+  "windows": ["edge-dock"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

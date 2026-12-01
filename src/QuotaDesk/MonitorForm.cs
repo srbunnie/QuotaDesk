@@ -104,10 +104,12 @@ internal sealed partial class MonitorForm : Form
     private DateTime _skyAt;
 
     public event Action? RefreshRequested;
+    public event Action? UsageProvidersRequested;
     public event Action<string>? RefreshProviderRequested;
     /// <summary>Opens the browser login of a provider that reads its balance through OAuth (Magnific, OpenRouter).</summary>
     public event Action<string>? ConnectProviderRequested;
     public event Action<string>? SwitchAccountRequested;
+    public void RequestUsageProviders() => UsageProvidersRequested?.Invoke();
     public bool Pinned => TopMost;
     internal IReadOnlyList<string> OfficeVisibleIds => _officeViewport.VisibleIds;
     internal IReadOnlyList<string> OfficeCardIds => _agents.Select(a => a.Id).ToArray();

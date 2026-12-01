@@ -1,8 +1,16 @@
 # QuotaDesk — guia para agentes
 
-Este arquivo é para agentes de código (Claude Code, Codex, Cursor…) que trabalham neste repositório. Ele explica como o projeto funciona, as regras que não podem ser quebradas e, passo a passo, como adicionar uma ferramenta nova ao QuotaDesk.
+Este arquivo é para agentes de código (Claude Code, Codex, Cursor…) que trabalham neste repositório. Ele explica as regras compartilhadas e orienta a implementação WinForms de referência; a migração Tauri tem instruções próprias em `apps/desktop/AGENTS.md`.
 
-## O projeto em uma tela
+## Estado atual e alvo de trabalho
+
+- A versão publicada ainda é o app WinForms em `src/QuotaDesk`. A migração para Tauri, iniciada por Windows, está em `apps/desktop` e ainda não substitui a versão publicada.
+- Em tarefas de migração ou de paridade do novo app, trabalhe em `apps/desktop` e leia [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) antes de editar. Não implemente a mesma funcionalidade na versão WinForms, a menos que o usuário peça.
+- O dashboard agregado de custo, tokens e limites está adiado. A tela Turing continua mostrando somente os escritórios voxel.
+
+## Implementação WinForms de referência
+
+As notas abaixo descrevem a versão legada publicada; não são instruções para implementar a migração Tauri.
 
 - App de bandeja para Windows em C# .NET 10 WinForms. Fica em `src/QuotaDesk`: projeto `AIUsageMonitor.csproj`, namespace `AIUsageMonitor`, assembly `QuotaDesk`.
 - Cada ferramenta monitorada é um **provedor**, composto por três partes:
@@ -11,8 +19,10 @@ Este arquivo é para agentes de código (Claude Code, Codex, Cursor…) que trab
   - um personagem com 12 poses.
 - Interface e documentação em **português do Brasil**. Comentários de código em inglês, curtos, explicando o porquê.
 - O usuário conecta cada ferramenta seguindo [`tutoriais/conectar-ferramentas.md`](tutoriais/conectar-ferramentas.md). Atualize esse tutorial sempre que mudar como uma ferramenta se conecta.
+- As conexões de uso ficam separadas das ferramentas visuais: `UsageConnectionStore`, `UsageCredentialStore` (DPAPI), `UsageStore` (SQLite local) e `IUsageSource`. Cada conta/método de cobrança é uma conexão; Claude pode ter assinatura e API simultâneas.
+- Adaptadores de uso são read-only: nunca enviam prompts ou pedidos de modelo, leem credenciais de outros programas, guardam payload bruto, ou fazem telemetria/sincronização remota. Anthropic Analytics usa somente a chave digitada para essa conexão e consulta a API oficial após ação explícita. Declare capacidades verdadeiras; percentual/saldo não equivalem a tokens/custo real.
 
-## Comandos
+## Comandos da versão legada WinForms
 
 ```powershell
 scripts\setup.ps1 -NoInstall                          # instala o SDK se faltar e compila em src\QuotaDesk\publish-staging
@@ -22,6 +32,8 @@ scripts\scan-leaks.ps1 -All                           # mesma verificação do C
 python skills\add-provider\scripts\validate_assets.py
 ```
 
+Para desenvolver ou validar a migração Tauri Windows-first, entre em `apps/desktop`; os comandos atuais estão em [`apps/desktop/README.md`](apps/desktop/README.md), e a paridade/pendências estão em [`apps/desktop/MIGRATION_STATUS.md`](apps/desktop/MIGRATION_STATUS.md).
+
 Autotestes, no executável de `src\QuotaDesk\publish-staging`. Cada um grava um relatório; procure `FAIL`:
 
 ```powershell
@@ -29,6 +41,7 @@ QuotaDesk.exe --selftest-stability <pasta>
 QuotaDesk.exe --selftest-office <pasta>
 QuotaDesk.exe --selftest-office-navigation <pasta>
 QuotaDesk.exe --selftest-providers <pasta>\providers.txt
+QuotaDesk.exe --selftest-usage <arquivo.txt>
 QuotaDesk.exe --selftest-claude <arquivo.txt>
 QuotaDesk.exe --selftest-renewal <arquivo.txt>
 QuotaDesk.exe --selftest-antigravity <arquivo.txt>
@@ -66,13 +79,15 @@ QuotaDesk.exe --preview <pasta>                       # todas as telas com dados
 
 **Fluxo de trabalho**
 
-- Trabalhe numa branch `feature/<id>` e verifique no ambiente `dev`.
+- Trabalhe numa branch `feature/<id>`. Para alterações WinForms, verifique no ambiente `dev`; para migração Tauri, siga os comandos e a validação de `apps/desktop/AGENTS.md` (não use `scripts/env.ps1` como verificação do Tauri).
 - Branches de trabalho não são enviadas ao GitHub: só a `main`, por PR ou pelo mantenedor.
 - A arte é gerada por IA, nunca desenhada por código (veja a skill).
 
 ---
 
-## Tutorial: adicionar uma ferramenta
+## Tutorial legado: adicionar uma ferramenta no WinForms
+
+Este tutorial altera somente a implementação WinForms. Para a migração Tauri, consulte primeiro [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) e os módulos em `apps/desktop/src-tauri`.
 
 A referência completa é a skill [`skills/add-provider/SKILL.md`](skills/add-provider/SKILL.md). Ela traz os prompts de arte, as regras de chroma-key e os scripts. Leia a skill antes de começar. Este tutorial é o roteiro, com exemplos de código.
 

@@ -1,9 +1,9 @@
 namespace AIUsageMonitor;
 
 /// <summary>
-/// Per-user storage paths shared by all provider integrations. The installed app uses %LOCALAPPDATA%\AIUsageMonitor;
-/// a development or staging build gets its own folder (QUOTADESK_DATA_DIR, or AIUsageMonitor-Test with
-/// --test-instance) so it never touches the real settings, tokens or credit history.
+/// Per-user storage paths shared by provider integrations. The installed Windows app keeps its legacy
+/// %LOCALAPPDATA%\AIUsageMonitor directory. A development/staging build gets a separate directory through
+/// QUOTADESK_DATA_DIR (or AIUsageMonitor-Test with --test-instance) and never copies the installed database.
 /// </summary>
 internal static class AppPaths
 {
@@ -15,8 +15,17 @@ internal static class AppPaths
 
     public static string DataDirectory => _override ?? InstalledDataDirectory;
 
-    /// <summary>claude-statusline.ps1 (run by Claude Code) always writes here; the app only reads this folder.</summary>
-    public static string ClaudeStatusLineDirectory => InstalledDataDirectory;
+    public static string UsageConnectionsPath => Path.Combine(DataDirectory, "usage-connections.json");
+    public static string UsageDatabasePath => Path.Combine(DataDirectory, "usage.db");
+
+    public static string UsageCredentialPath(string connectionId)
+    {
+        if (!Guid.TryParseExact(connectionId, "N", out _)) throw new ArgumentException("Invalid connection ID.", nameof(connectionId));
+        return Path.Combine(DataDirectory, $"usage-credential-{connectionId}.dat");
+    }
+
+    /// <summary>The Claude status-line cache follows this app instance; isolated builds do not read the installed cache.</summary>
+    public static string ClaudeStatusLineDirectory => DataDirectory;
 
     public static bool Isolated => _override is not null;
 

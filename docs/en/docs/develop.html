@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="desktop.html">Desktop generation (Tauri 2 · v0.5.0)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Connect</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Connect Codex</a></li><li><a href="connect-claude.html">Connect Claude Code</a></li><li><a href="connect-antigravity.html">Connect Antigravity</a></li><li><a href="connect-magnific.html">Connect Magnific</a></li><li><a href="connect-openrouter.html">Connect OpenRouter</a></li><li><a href="connect-figma.html">Connect Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Use</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Use the panel</a></li><li><a href="settings.html">Settings</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">More</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacy and security</a></li><li><a href="develop.html" aria-current="page">Develop</a></li><li><a href="add-provider.html">Add a provider</a></li></ul></div>
@@ -69,29 +69,21 @@
 </div>
       <div class="prose">
 <h2 id="code-structure">Code structure<a class="anchor" href="#code-structure" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Everything lives in <code>src/QuotaDesk</code> (project <code>AIUsageMonitor.csproj</code>, assembly <code>QuotaDesk</code>), in C# .NET 10 WinForms. NuGet dependencies: <code>ModelContextProtocol.Core</code> and <code>System.IO.Ports</code>.</p>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Files</th><th scope="col">Role</th></tr></thead><tbody><tr><td><code>Program.cs</code>, <code>MonitorContext.cs</code>, <code>AppPaths.cs</code></td><td>entry point, single instance, data folder per environment, tray, timers and lifecycle</td></tr><tr><td><code>Models.cs</code>, <code>ProviderModule.cs</code>, <code>ProviderCategories.cs</code>, <code>ProviderPresentation.cs</code></td><td><code>IAgentSource</code> / <code>AgentStatus</code> contract, provider catalog, order and visibility</td></tr><tr><td><code>*Agent.cs</code>, <code>CodexClient.cs</code>, <code>ClaudeIntegration.cs</code>, <code>ClaudeQuota.cs</code>, <code>OpenRouterMcpClient.cs</code>, <code>OpenRouterTokenCache.cs</code>, <code>CreditUsage.cs</code></td><td>reading each tool</td></tr><tr><td><code>RenewalWatcher.cs</code></td><td>reset alerts and <code>AppSettings</code> (<code>settings.json</code>)</td></tr><tr><td><code>MonitorForm*.cs</code>, <code>SettingsForm.cs</code>, <code>LauncherForm.cs</code>, <code>DockForm.cs</code>, <code>NotchForm.cs</code>, <code>MiniScreen.cs</code>, <code>SerialMiniScreen.cs</code>, <code>UsbSerialScreen.cs</code></td><td>windows and surfaces</td></tr><tr><td><code>SharedOfficeScene.cs</code>, <code>ClassicOffice.cs</code>, <code>PixelOffice.cs</code>, <code>OfficeViewport.cs</code>, <code>SkyService.cs</code>, <code>Theme.cs</code>, <code>PixelFont.cs</code>, <code>TrayIconRenderer.cs</code>, <code>LucideIcons.cs</code></td><td>scene, sky, colors and drawing</td></tr><tr><td><code>Lang.cs</code></td><td>interface language (Portuguese or English) and links to these docs</td></tr><tr><td><code>*Checks.cs</code>, <code>LoftReview.cs</code>, <code>MiniOfficePreview.cs</code></td><td>self-tests and previews</td></tr><tr><td><code>build.ps1</code>, <code>install-shortcuts.ps1</code>, <code>claude-statusline.ps1</code></td><td>build, shortcuts and Claude Code integration</td></tr></tbody></table></div>
-<p>Diagnostic commands (none sends data to anyone but the tool&#x27;s own service): <code>--connect-openrouter</code> and <code>--connect-magnific</code> (sign in without opening the panel), <code>--call-mcp-tool</code> with <code>openrouter</code> or <code>magnific</code> (read-only balance tools only, with the saved login), <code>--antigravity-once &lt;file&gt;</code>, <code>--usb-screen-test</code> (one test picture on the USB screen) and <code>--usb-screen-bench</code> (measures the USB link).</p>
-<h2 id="environments">Environments<a class="anchor" href="#environments" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>The installed app is your everyday QuotaDesk: <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code>, with data in <code>%LOCALAPPDATA%&#92;AIUsageMonitor</code>. To develop without risking that data, open the current code in an isolated environment that runs next to it:</p>
-<pre data-lang="powershell"><code class="language-powershell">scripts&#92;env.ps1 dev                  # empty data, nothing real
-scripts&#92;env.ps1 homolog              # copy of your real data (without logins), to test the release candidate
-scripts&#92;env.ps1 homolog -FreshData   # copies your personal data again
-scripts&#92;env.ps1 dev -Stop            # closes the environment</code></pre>
-<p>Also from the <code>QuotaDesk.cmd</code> menu: <code>dev</code>, <code>homolog</code> and <code>parar</code> (stop).</p>
-<ul><li>Each environment has its own program, data folder (<code>AIUsageMonitor-dev</code>, <code>AIUsageMonitor-homolog</code>) and single-instance lock, and shows in the tray as <code>QuotaDesk [dev]</code> or <code>QuotaDesk [homolog]</code> (<code>homolog</code> is staging).</li><li>They never change the Start with Windows setting.</li><li>The Claude limit comes from the same statusLine cache, read-only. Live hook status stays with the installed version.</li><li>For any build, <code>QUOTADESK_DATA_DIR=&lt;folder&gt;</code> picks the data folder, and <code>--test-instance</code> alone uses <code>AIUsageMonitor-Test</code>.</li></ul>
-<h3 id="suggested-flow">Suggested flow<a class="anchor" href="#suggested-flow" aria-hidden="true" tabindex="-1">#</a></h3>
-<p><code>feature/*</code> → <code>scripts&#92;env.ps1 dev</code> → <code>release/x.y</code> branch → a few days in <code>homolog</code> → merge into <code>main</code>, tag and Release → your personal version updates through <code>install.ps1</code>.</p>
-<p>Work branches stay local. Anything private (notes, art drafts) goes to a private repository, never to a branch here: a branch pushed here is public.</p>
-<h2 id="build-and-test">Build and test<a class="anchor" href="#build-and-test" aria-hidden="true" tabindex="-1">#</a></h2>
-<pre data-lang="powershell"><code class="language-powershell">scripts&#92;setup.ps1 -NoInstall         # installs the SDK if missing and builds into src&#92;QuotaDesk&#92;publish-staging
-scripts&#92;scan-leaks.ps1 -All          # same leak check as CI</code></pre>
-<p>The self-tests use simulated data and isolated preferences. Each one writes a report; look for <code>FAIL</code>:</p>
-<pre data-lang="powershell"><code class="language-powershell">QuotaDesk.exe --selftest-stability &lt;folder&gt;
-QuotaDesk.exe --selftest-office &lt;folder&gt;
-QuotaDesk.exe --selftest-office-navigation &lt;folder&gt;
-QuotaDesk.exe --selftest-claude &lt;file.txt&gt;
-QuotaDesk.exe --preview &lt;folder&gt;      # panel, skies, edge bar and tray with simulated data</code></pre>
+<p>The primary desktop application lives in <code>apps/desktop</code> (Tauri 2 + Rust under <code>src-tauri</code>, UI under <code>ui/</code>). The previous C# .NET 10.0 WinForms implementation remains in <code>src/QuotaDesk</code> only during the transition to a deprecated legacy branch (<code>legacy/winforms-net10</code>).</p>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Path</th><th scope="col">Role</th></tr></thead><tbody><tr><td><code>apps/desktop/src-tauri/src/{lib,main,startup}.rs</code></td><td>Tauri entry point, single instance, tray, edge dock, Turing simulator and lifecycle</td></tr><tr><td><code>apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs</code></td><td>quota readers, hooks, local discovery and OAuth/MCP</td></tr><tr><td><code>apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs</code></td><td>SQLite/DPAPI store, profile migration, reset alerts and Turing serial protocol</td></tr><tr><td><code>apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}</code></td><td>Loft/Retro UI, minimal edge bar, settings and Turing simulator</td></tr><tr><td><code>apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}</code></td><td>Rust test runner and <code>.exe</code>, <code>.zip</code>, <code>-setup.exe</code> &amp; <code>.msi</code> packaging into <code>dist/</code></td></tr><tr><td><code>src/QuotaDesk</code> <em>(legacy .NET 10.0)</em></td><td>original WinForms code archived prior to deprecation</td></tr></tbody></table></div>
+<h2 id="build-test-and-package">Build, test and package<a class="anchor" href="#build-test-and-package" aria-hidden="true" tabindex="-1">#</a></h2>
+<pre data-lang="powershell"><code class="language-powershell">cd apps/desktop
+npm install
+npm run dev              # run in development mode
+npm run test:ui          # fast Node UI model tests
+powershell -ExecutionPolicy Bypass -File .&#92;scripts&#92;test-windows.ps1
+npm run package:windows  # build QuotaDesk.exe, portable ZIP and installers into dist/</code></pre>
+<p>Run the leak scanner before pushing code:</p>
+<pre data-lang="powershell"><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts&#92;scan-leaks.ps1 -All</code></pre>
+<h3 id="archiving-the-net-100-version-before-merging-into-main">Archiving the .NET 10.0 version before merging into <code>main</code><a class="anchor" href="#archiving-the-net-100-version-before-merging-into-main" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>To keep the current <code>.NET 10.0</code> WinForms codebase on a dedicated branch that will be deprecated later:</p>
+<pre data-lang="powershell"><code class="language-powershell">git branch legacy/winforms-net10 main
+git push origin legacy/winforms-net10</code></pre>
 <h2 id="contributing">Contributing<a class="anchor" href="#contributing" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Issues and pull requests are welcome. Before opening a PR, run the self-tests and turn on the hooks that block keys and personal data:</p>
 <pre data-lang="powershell"><code class="language-powershell">git config core.hooksPath .githooks</code></pre>
@@ -110,7 +102,7 @@ QuotaDesk.exe --preview &lt;folder&gt;      # panel, skies, edge bar and tray wi
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#code-structure">Code structure</a></li><li class="toc-l2"><a href="#environments">Environments</a></li><li class="toc-l3"><a href="#suggested-flow">Suggested flow</a></li><li class="toc-l2"><a href="#build-and-test">Build and test</a></li><li class="toc-l2"><a href="#contributing">Contributing</a></li><li class="toc-l2"><a href="#add-a-tool">Add a tool</a></li><li class="toc-l2"><a href="#these-docs">These docs</a></li><li class="toc-l2"><a href="#roadmap">Roadmap</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#code-structure">Code structure</a></li><li class="toc-l2"><a href="#build-test-and-package">Build, test and package</a></li><li class="toc-l3"><a href="#archiving-the-net-100-version-before-merging-into-main">Archiving the .NET 10.0 version before merging into main</a></li><li class="toc-l2"><a href="#contributing">Contributing</a></li><li class="toc-l2"><a href="#add-a-tool">Add a tool</a></li><li class="toc-l2"><a href="#these-docs">These docs</a></li><li class="toc-l2"><a href="#roadmap">Roadmap</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

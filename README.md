@@ -5,9 +5,9 @@
 ![QuotaDesk: o escritório com uma sala para cada IA](docs/assets/loft-banner.jpg)
 
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%2F11-0078D4)
-![.NET](https://img.shields.io/badge/.NET-10-512BD4)
+![Tauri](https://img.shields.io/badge/Tauri-2%20%C2%B7%20Rust-24C8DB)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.4.0-orange)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-0.5.0-orange)
 
 **Saiba quanto ainda dá para usar das suas IAs, sem abrir nenhuma. Um escritório animado fica no canto da tela: cada IA tem um personagem, que trabalha quando ela trabalha, chama você quando ela precisa e avisa antes do limite acabar.**
 
@@ -17,7 +17,9 @@
 
 </div>
 
-Cada IA tem uma sala no escritório e um personagem que digita quando ela trabalha, pensa quando espera por você, toma café ou cochila quando está parada e procura sinal no celular quando não há leitura. Enquanto trabalha, ele conta o que está fazendo, com o título da tarefa e a última ação ("Executou o comando"). Os cards mostram a cota de 5 horas e a semanal, o ritmo de gasto, quando a cota acaba nesse ritmo e quando renova.
+> **Nova versão desktop (Tauri 2 + Rust).** A versão principal agora é a implementação em [`apps/desktop`](apps/desktop/README.md), mais leve, com configurações em 6 abas, suporte a 9 ferramentas, visual Retrô, customização e simulador de tela Turing 3,5" e instaladores dedicados. A edição anterior em **.NET 10.0 WinForms** (`src/QuotaDesk`, `v0.4.0`) segue preservada em uma branch legada dedicada para depreciação gradual.
+
+Cada IA tem uma sala no escritório e um personagem que digita quando ela trabalha, pensa quando espera por você, toma café ou cochila quando está parada e procura sinal no celular quando não há leitura. Enquanto trabalha, os cards mostram a cota de 5 horas e a semanal, o ritmo de gasto, quando a cota acaba nesse ritmo, quando renova e os **créditos de reset** disponíveis (quando fornecidos pela conta, como no Codex).
 
 > Todas as imagens desta página usam **dados simulados**.
 
@@ -29,66 +31,66 @@ Cada IA tem uma sala no escritório e um personagem que digita quando ela trabal
 irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 ```
 
-Baixa a última versão publicada em [Releases](../../releases/latest), instala em `%LOCALAPPDATA%\Programs\QuotaDesk`, cria atalhos no Menu Iniciar e na Área de Trabalho e abre o painel. Não precisa de administrador nem do .NET instalado. Se preferir, baixe [`QuotaDesk-win-x64.zip`](../../releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`.
+Baixa o pacote portátil mais recente em [Releases](../../releases/latest), instala em `%LOCALAPPDATA%\Programs\QuotaDesk`, cria atalhos no Menu Iniciar e na Área de Trabalho e abre o painel — sem precisar de administrador.
 
-**Com o repositório baixado.** Baixe o repositório ([ZIP](../../archive/refs/heads/main.zip) ou `git clone`) e dê dois cliques em **`QuotaDesk.cmd`**. O menu abre e, se ninguém escolher nada em 8 segundos, abre o seu QuotaDesk:
+Se preferir escolher o formato em [Releases](../../releases/latest):
+- **Instalador Windows (`.exe` NSIS):** `QuotaDesk-0.5.0-win-x64-setup.exe` — instala por usuário (sem administrador), com runtime WebView2 offline embutido e opção de iniciar com o Windows.
+- **Instalador MSI:** `QuotaDesk-0.5.0-win-x64.msi` — instalador corporativo/por máquina (`perMachine`).
+- **Portátil (`.zip`):** [`QuotaDesk-win-x64.zip`](../../releases/latest/download/QuotaDesk-win-x64.zip) — extraia e abra `QuotaDesk.exe`.
 
-| Opção | Linha de comando | O que faz |
-|---|---|---|
-| 1 | `QuotaDesk.cmd abrir` | Abre o app instalado. Se ainda não houver um, instala a última versão publicada, sem compilar. |
-| 2 | `QuotaDesk.cmd atualizar` | Compara com a última Release e instala se houver versão nova (`reinstalar` instala mesmo assim). |
-| 3 | `QuotaDesk.cmd dev` | Compila o código atual e abre o [ambiente de desenvolvimento](#ambientes). |
-| 4 | `QuotaDesk.cmd homolog` | Compila o código atual e abre a [homologação](#ambientes). |
-| 5 | `QuotaDesk.cmd codigo` | Compila este código e instala na versão pessoal (veja abaixo). |
-| 6 | `QuotaDesk.cmd parar` | Fecha o desenvolvimento e a homologação. |
+**Compilar e empacotar a partir do repositório.** Requer Node.js e toolchain Rust (`stable` + MSVC no Windows):
 
-Atualizar ou reinstalar troca só a pasta do programa; preferências, logins e histórico ficam em `%LOCALAPPDATA%\AIUsageMonitor`.
+```powershell
+cd apps/desktop
+npm install
+npm run dev              # executa em modo desenvolvimento
+npm run package:windows  # gera .exe, .zip portátil, -setup.exe, .msi e SHA256SUMS.txt em dist/
+```
 
-A opção 5 (também `QuotaDesk.cmd -NoInstall` ou `-Package`):
+Preferências, banco local SQLite e conexões criptografadas ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`; atualizar ou reinstalar preserva os dados locais. *(A edição legada em .NET 10.0 continua acessível via `QuotaDesk.cmd` / `src/QuotaDesk` apenas enquanto existir na transição.)*
 
-1. procura o SDK do .NET 10 e, se faltar, baixa o instalador oficial da Microsoft, confere a assinatura digital e instala só para o seu usuário;
-2. compila, confere se o Windows permite rodar o binário novo, guarda a instalação anterior e instala;
-3. cria os atalhos e abre o painel.
-
-O executável não é assinado digitalmente. Na primeira execução o Windows pode mostrar *O Windows protegeu o computador*: clique em **Mais informações › Executar assim mesmo**. Antivírus e Smart App Control podem bloquear compilações novas; nesse caso o instalador para sem mexer na versão instalada.
+O executável não é assinado digitalmente. Na primeira execução o Windows pode mostrar *O Windows protegeu o computador*: clique em **Mais informações › Executar assim mesmo**.
 
 ## O que acompanha
 
 | Ferramenta | Dados | De onde vem |
 |---|---|---|
-| **Codex** | cotas de 5 horas e semanal, estado | `codex app-server` (`account/rateLimits/read`) e logs locais de sessão |
-| **Claude Code** | cotas de 5 horas e semanal, estado em tempo real, pedidos de permissão | statusLine do Claude Code, histórico do app Claude e hooks locais |
-| **Antigravity** | cotas por grupo de modelos | servidor local do próprio Antigravity |
-| **Magnific** (card Criativos) | saldo de créditos e ritmo de gasto | MCP oficial da Magnific, com login no navegador |
-| **OpenRouter** | saldo de créditos e ritmo de gasto | MCP oficial da OpenRouter, com login no navegador |
-| **Figma** | disponibilidade global do serviço | página pública de status |
+| **Codex** | cotas de 5 horas e semanal, créditos de reset (`↻ N`) e estado | `codex app-server` (`account/rateLimits/read`) e logs locais de sessão |
+| **Claude Code** | cotas de 5 horas e semanal, estado em tempo real e pendências | statusLine do Claude Code, histórico do app Claude, hooks locais e opcional **Anthropic API** (custo 30d) |
+| **Antigravity** | cotas por grupo de modelos e estado | servidor local `127.0.0.1` (`--csrf_token` ou descoberta `daemon/hub_*.json` / `ls_*.json` no 2.34+) |
+| **Magnific** (card Criativos) | saldo de créditos e consumo | MCP oficial da Magnific (`account_balance`), com login no navegador |
+| **OpenRouter** | saldo/limite da chave e consumo | MCP oficial da OpenRouter (`get-credits` com fallback `get-current-key`), com login no navegador |
+| **Figma** | disponibilidade global do serviço | página pública de status (`Figma Agent`) |
+| **Cursor** | cota de uso e renovação | leitor local somente leitura |
+| **Kimi Code** | cota de uso e renovação | leitor local somente leitura |
+| **OpenCode Go** | cota de uso e renovação | leitor local somente leitura |
 
 `~` marca valores estimados. Leituras antigas aparecem como desatualizadas e uma fonte que muda de formato vira "sem sinal" — o QuotaDesk nunca inventa um número.
 
 ## Casos de uso
 
-**Não estourar a cota no meio de uma tarefa.** A barra de cada card tem uma marca de ritmo: se você está gastando mais rápido do que a janela permite, o card avisa "nesse ritmo a cota acaba ~16:08, antes de renovar". Dá tempo de trocar de ferramenta antes de travar.
+**Não estourar a cota no meio de uma tarefa.** A barra de cada card tem uma marca de ritmo: se você está gastando mais rápido do que a janela permite, o card avisa "nesse ritmo a cota acaba ~16:08, antes de renovar". Dá tempo de trocar de ferramenta antes de travar. Quando o plano tem **resets extras** (como no Codex), o badge `↻ N` mostra quantos estão disponíveis e quando expiram.
 
 ![Cota de 5 horas do Codex esgotada, Claude a 93% e uma pendência de permissão](docs/assets/screens/panel-waiting.png)
 
-**Saber quando um agente está esperando por você.** Quando uma sessão do Claude Code pede permissão ou faz uma pergunta, o personagem fica pensando, o card ganha um selo com o número de pendências e o Windows mostra uma notificação; clique nela para ver a lista. Com vários terminais abertos, você vê qual precisa de você sem procurar.
+**Saber quando um agente está esperando por você.** Quando uma sessão do Claude Code pede permissão ou faz uma pergunta, o personagem fica pensando, o card ganha um selo com o número de pendências e o Windows mostra uma notificação; clique nela para ver a lista.
 
-**Escolher a ferramenta certa para a próxima tarefa.** Codex sem cota de 5 horas, Claude com folga na semanal, Antigravity com o Gemini livre: o painel mostra tudo lado a lado. Uma cota esgotada vira uma placa "PAUSA ATÉ 18:35" na sala; a semanal esgotada deixa a cadeira vazia com "VOLTO SÁB 15:47".
+**Visual Retrô ou Escritório moderno.** Alterne em **Configurações › Aparência** entre o **Escritório** moderno, o visual **Retrô** clássico de três mesas ou **Só os cartões**, além de personalizar fonte, brilho e escala (80% a 120%).
 
-**Acompanhar créditos pré-pagos.** Para Magnific e OpenRouter, o card mostra o saldo, quanto você gasta por dia e quando o saldo acaba nesse ritmo.
+**Acompanhar créditos pré-pagos e API.** Para Magnific e OpenRouter (inclusive chaves pessoais não-admin via `get-current-key`), o card mostra o saldo, o limite configurado e o consumo; no Claude, é possível adicionar também uma conexão **Anthropic API** independente para acompanhar o gasto de 30 dias.
 
-**Ver de relance, sem abrir nada.** A barra na borda da tela fica colada em qualquer canto de qualquer monitor e fica sempre por cima do painel. Ao passar o mouse, abre um balão com os limites, o ritmo e a previsão; clique no balão para alternar entre "renova em" e "esgota em". O ícone da bandeja tem um medidor por ferramenta.
+**Ver de relance, sem abrir nada.** A barra lateral minimalista (estilo notch, com resposta instantânea on/off) fica colada em qualquer borda de qualquer monitor. Ao passar o mouse, abre os anéis duplos por ferramenta e um balão com limites, ritmo, resets e previsão; clique com o botão direito para fixar, trocar de estilo ou desligar. O ícone da bandeja também exibe um medidor por ferramenta.
 
 <p align="center"><img src="docs/assets/screens/notch.png" alt="Balão da barra na borda da tela com as cotas do Claude Code e a previsão de quando acabam" width="382"></p>
 
-**Um painel dedicado numa telinha.** Uma tela USB-C de 3,5" (Turing Smart Screen e clones) ou um monitor pequeno vira um mini painel permanente, que pagina as ferramentas sozinho. Só as partes que mudam são enviadas pelo cabo, então a animação fica fluida, e dá para deixar a tela deitada.
+**Um painel dedicado numa telinha (com simulador no PC).** Uma tela USB-C de 3,5" (Turing Smart Screen e clones, via CH340) vira um mini painel permanente com paginação automática. É possível ocultar personagens, esconder o cabeçalho, escolher 1, 2 ou 3 providers por tela, escalar o texto para leitura à distância e abrir o **Simulador Turing 3,5"** diretamente no computador antes de enviar para o hardware.
 
 <p align="center">
 <img src="docs/assets/screens/mini-landscape.png" alt="Mini monitor 480x320 com três ferramentas" width="480">
 <img src="docs/assets/screens/mini-portrait.png" alt="Mini monitor 320x480 em retrato" width="213">
 </p>
 
-**Deixar o escritório bonito o dia todo.** As janelas mostram o céu real da sua cidade (opcional, via Open-Meteo): amanhecer, sol, chuva, tempestade, lua na fase certa.
+**Deixar o escritório bonito o dia todo.** As janelas mostram o céu real de qualquer lugar do planeta (opcional, via Open-Meteo com fallback MET Norway CC BY 4.0): amanhecer, sol, nuvens, chuva, tempestade com relâmpagos, neve e lua na fase certa.
 
 <p align="center">
 <img src="docs/assets/screens/sky-sunset.png" alt="O escritório ao pôr do sol" width="32%">
@@ -111,11 +113,14 @@ O passo a passo de cada uma, com o que fazer quando algo não aparece, está em 
 
 ## Privacidade e segurança
 
-- Tudo roda na sua máquina. Não envia prompts, não chama modelos e não lê credenciais do Claude nem do Codex.
+- Não há telemetria, conta QuotaDesk, sincronização em nuvem nem envio de prompts; o app nunca chama modelos. As conexões de uso consultam dados do provedor somente quando você pede **Atualizar**.
+- As conexões de assinatura Claude/Codex leem limites locais já expostos pelos próprios apps. A conexão opcional **Anthropic API** envia sua chave Admin/Analytics e o intervalo solicitado diretamente a `https://api.anthropic.com`; recebe agregados de tokens/custo, nunca prompts ou respostas. Ela não lê a chave já guardada pelo Claude Code.
 - O receptor de hooks escuta só em `127.0.0.1:32871` e recusa requisições vindas de páginas web. Do corpo dos hooks usa apenas o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta; nada é gravado.
-- O token de sessão do Antigravity fica só em memória. Os logins da Magnific e da OpenRouter são guardados com DPAPI (só o seu usuário do Windows consegue lê-los).
-- A rede é usada apenas para os MCPs da Magnific e da OpenRouter, a página de status do Figma e o clima opcional do Open-Meteo (que recebe só latitude e longitude).
-- Preferências, caches e o log de erros ficam em `%LOCALAPPDATA%\AIUsageMonitor` (ou na pasta do ambiente, veja [Ambientes](#ambientes)). O log mascara tokens, códigos OAuth e a pasta do usuário.
+- O token de sessão do Antigravity fica só em memória e é descartado após a leitura. Os logins da Magnific e da OpenRouter são guardados com DPAPI (só o seu usuário do Windows consegue lê-los).
+- Outros destinos de rede: `https://mcp.magnific.com`, `https://mcp.openrouter.ai/mcp`, `https://status.figma.com`, `https://api.open-meteo.com`, `https://geocoding-api.open-meteo.com` e `https://api.met.no` (clima opcional; recebe posição arredondada para ~1 km).
+- As conexões e preferências do app Tauri ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev` (`quotadesk.sqlite3` com credenciais protegidas por DPAPI e `window-state.json`). Nenhum prompt ou resposta é armazenado.
+
+Abra **Configurações › Conexões › Gerenciar** (ou `+ Adicionar`) para adicionar conexões. Um provider pode ter conexões independentes: Claude subscription e Anthropic API ficam em linhas separadas, cada uma com seu modo de cobrança, estado e configuração local.
 
 Falhas de segurança: veja o [SECURITY.md](SECURITY.md).
 
@@ -135,47 +140,30 @@ Para usar no Claude Code, copie a pasta para `.claude/skills/` (ou `~/.claude/sk
 
 ## Estrutura do código
 
-Tudo fica em `src/QuotaDesk` (projeto `AIUsageMonitor.csproj`, assembly `QuotaDesk`). Dependências NuGet: `ModelContextProtocol.Core` e `System.IO.Ports`.
+O app desktop principal fica em `apps/desktop` (Tauri 2 + Rust em `src-tauri` e UI em `ui/`). A versão legada em C# .NET 10.0 WinForms permanece temporariamente em `src/QuotaDesk` para preservação histórica em branch própria antes da depreciação.
 
-| Arquivos | Papel |
+| Caminho | Papel |
 |---|---|
-| `Program.cs`, `MonitorContext.cs`, `AppPaths.cs` | entrada, instância única, pasta de dados de cada ambiente, bandeja, timers e ciclo de vida |
-| `Models.cs`, `ProviderModule.cs`, `ProviderCategories.cs`, `ProviderPresentation.cs` | contrato `IAgentSource` / `AgentStatus`, catálogo de provedores, ordem e visibilidade |
-| `*Agent.cs`, `CodexClient.cs`, `ClaudeIntegration.cs`, `ClaudeQuota.cs`, `OpenRouterMcpClient.cs`, `OpenRouterTokenCache.cs`, `CreditUsage.cs` | leitura de cada ferramenta |
-| `RenewalWatcher.cs` | avisos de renovação e `AppSettings` (`settings.json`) |
-| `MonitorForm*.cs`, `SettingsForm.cs`, `LauncherForm.cs`, `DockForm.cs`, `NotchForm.cs`, `MiniScreen.cs`, `SerialMiniScreen.cs`, `UsbSerialScreen.cs` | janelas e superfícies |
-| `SharedOfficeScene.cs`, `ClassicOffice.cs`, `PixelOffice.cs`, `OfficeViewport.cs`, `SkyService.cs`, `Theme.cs`, `PixelFont.cs`, `TrayIconRenderer.cs`, `LucideIcons.cs` | cena, céu, cores e desenho |
-| `*Checks.cs`, `LoftReview.cs`, `MiniOfficePreview.cs` | autotestes e prévias |
-| `build.ps1`, `install-shortcuts.ps1`, `claude-statusline.ps1` | build, atalhos e integração com o Claude Code |
+| `apps/desktop/src-tauri/src/lib.rs`, `main.rs`, `startup.rs` | entrada Tauri, instância única, bandeja, barra lateral, simulador Turing, preferências e ciclo de vida |
+| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs` | leitura de cotas, hooks, descoberta local e OAuth/MCP |
+| `apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs` | SQLite/DPAPI, migração segura de perfil, alertas de renovação e protocolo USB Turing RGB565 |
+| `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | escritório voxel/retrô, barra lateral minimalista, configurações em 6 abas e simulador Turing |
+| `apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}` | suíte de testes Rust e empacotamento Windows (`.exe`, `.zip`, `-setup.exe`, `.msi`) |
+| `src/QuotaDesk` *(legado .NET 10.0)* | implementação WinForms original preservada durante a transição de branch |
 
-### Autotestes
-
-Usam dados simulados e preferências isoladas:
+### Testes e empacotamento
 
 ```powershell
-QuotaDesk.exe --selftest-stability <pasta>
-QuotaDesk.exe --selftest-office <pasta>
-QuotaDesk.exe --selftest-office-navigation <pasta>
-QuotaDesk.exe --selftest-claude <arquivo.txt>
-QuotaDesk.exe --preview <pasta>      # painel, céus, barra na borda e bandeja com dados simulados
+# Testes unitários Rust e testes da interface JS
+powershell -ExecutionPolicy Bypass -File apps\desktop\scripts\test-windows.ps1
+npm --prefix apps/desktop run test:ui
+
+# Gerar executável standalone, ZIP portátil e instaladores (NSIS + MSI) em dist/
+npm --prefix apps/desktop run package:windows
+
+# Verificação de segredos e dados pessoais antes de commitar
+powershell -ExecutionPolicy Bypass -File scripts\scan-leaks.ps1 -All
 ```
-
-### Ambientes
-
-O app instalado é o seu QuotaDesk de uso diário: `%LOCALAPPDATA%\Programs\QuotaDesk`, com dados em `%LOCALAPPDATA%\AIUsageMonitor`. Para desenvolver sem arriscar esses dados, abra o código atual num ambiente isolado, que roda ao lado dele:
-
-```powershell
-scripts\env.ps1 dev                  # dados vazios, nada real
-scripts\env.ps1 homolog              # cópia dos seus dados reais (sem os logins), para testar a versão candidata
-scripts\env.ps1 homolog -FreshData   # recopia os dados pessoais
-scripts\env.ps1 dev -Stop            # fecha o ambiente
-```
-
-Cada ambiente tem programa, pasta de dados (`AIUsageMonitor-dev`, `AIUsageMonitor-homolog`) e trava de instância única próprios, e aparece na bandeja como `QuotaDesk [dev]` ou `QuotaDesk [homolog]`. Eles nunca alteram a inicialização com o Windows. A cota do Claude vem do mesmo cache do statusLine, só para leitura. O estado ao vivo dos hooks continua com a versão instalada.
-
-Para qualquer build, `QUOTADESK_DATA_DIR=<pasta>` escolhe a pasta de dados, e `--test-instance` sozinho usa `AIUsageMonitor-Test`.
-
-Fluxo sugerido: `feature/*` → `scripts\env.ps1 dev` → branch `release/x.y` → alguns dias em `homolog` → merge na `main`, tag e Release → a versão pessoal se atualiza pelo `install.ps1`. Branches de trabalho ficam locais. O que for particular (notas, rascunhos de arte) vai para um repositório privado, nunca para uma branch deste: uma branch enviada aqui fica pública.
 
 ## Contribuir
 

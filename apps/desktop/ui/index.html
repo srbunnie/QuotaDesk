@@ -1,0 +1,204 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>QuotaDesk - Loft</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+        <div><h1>QUOTA <span>DESK</span></h1><p class="eyebrow">MONITOR DE IA // LOCAL<span id="demo-label" hidden> · DEMONSTRAÇÃO</span></p></div>
+      </div>
+      <div class="panel-clock" aria-label="Data e hora local"><span id="panel-date"></span><strong id="panel-time"></strong></div>
+      <div class="window-actions">
+        <button class="panel-action pending-header" id="pending-open" aria-label="Avisos pendentes" aria-haspopup="dialog" aria-controls="pending-dialog" title="Avisos pendentes"><img class="panel-icon" src="icons/lucide/bell.svg" alt=""><span class="pending-count" id="pending-count" hidden>0</span></button>
+        <button class="panel-action" id="sound-header-toggle" aria-pressed="false" aria-label="Som ao pedir atenção" title="Ativar som ao pedir atenção"><img class="panel-icon" src="icons/lucide/volume-x.svg" alt=""></button>
+        <button class="panel-action" id="position-lock-header" aria-pressed="false" aria-label="Fixar posição" title="Fixar posição"><img class="panel-icon" src="icons/lucide/pin.svg" alt=""></button>
+        <button class="panel-action pin-toggle" id="pin-toggle" aria-pressed="false" aria-label="Sempre no topo" title="Sempre no topo"><img class="panel-icon" src="icons/lucide/panels-top-left.svg" alt=""></button>
+        <button class="refresh-toggle panel-action" id="refresh-providers" aria-label="Atualizar agora" title="Atualizar agora · F5"><svg class="refresh-ring" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12.5" pathLength="100"></circle></svg><img class="panel-icon refresh-symbol" src="icons/lucide/refresh-cw.svg" alt=""></button>
+        <button class="compact-toggle panel-action" id="compact-toggle" aria-label="Compactar janela" aria-pressed="false" title="Compactar · F11"><img class="panel-icon compact-symbol" src="icons/lucide/chevron-up.svg" alt=""></button>
+        <button class="panel-action" id="minimize-header" aria-label="Minimizar para a bandeja" title="Minimizar para a bandeja"><img class="panel-icon" src="icons/lucide/minus.svg" alt=""></button>
+        <button class="panel-action" id="settings-open" aria-haspopup="dialog" aria-controls="settings-dialog" aria-label="Configurações" title="Configurações"><img class="panel-icon" src="icons/lucide/settings.svg" alt=""></button>
+        <button class="panel-action" id="exit-app" aria-label="Sair do QuotaDesk" title="Sair do QuotaDesk"><img class="panel-icon" src="icons/lucide/power.svg" alt=""></button>
+      </div>
+    </header>
+    <div class="window-body">
+      <section class="scene-panel" aria-label="Escritório voxel">
+        <canvas id="loft" width="1089" height="224" aria-label="Loft voxel"></canvas>
+        <span id="room-range" class="sr-only" aria-live="polite">Salas 1–3 de 6</span>
+        <button class="scene-nav scene-nav-prev" id="previous" aria-label="Salas anteriores"><img class="panel-icon" src="icons/lucide/chevron-left.svg" alt=""></button>
+        <button class="scene-nav scene-nav-next" id="next" aria-label="Próximas salas"><img class="panel-icon" src="icons/lucide/chevron-right.svg" alt=""></button>
+        <canvas id="turing-frame" width="320" height="480" hidden aria-hidden="true"></canvas>
+      </section>
+      <div class="providers" id="providers"></div>
+      <div id="card-menu" class="card-menu" role="menu" aria-label="Opções da ferramenta" hidden></div>
+    </div>
+  <dialog id="pending-dialog" aria-labelledby="pending-title">
+    <div class="pending-shell">
+      <header class="connections-header"><div><p class="eyebrow">QUOTADESK · CLAUDE CODE</p><h2 id="pending-title">Aguardando você</h2></div><button id="close-pending" class="dialog-close" aria-label="Fechar">×</button></header>
+      <div id="pending-list" class="pending-list"></div>
+      <div class="connections-footer"><span class="connections-note">A lista fica somente na memória. Para responder, abra a conversa na ferramenta.</span><button id="dismiss-all-pending" type="button">Dispensar todos</button></div>
+    </div>
+  </dialog>
+    <footer><span>Dados e credenciais no perfil local · sem telemetria</span><span id="profile">Preparando armazenamento local…</span></footer>
+  </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="settings-shell">
+      <header class="connections-header"><h2 id="settings-title">Configurações</h2><button id="close-settings" class="dialog-close" aria-label="Fechar">×</button></header>
+      <nav class="settings-tabs" aria-label="Abas de configurações" role="tablist">
+        <button type="button" role="tab" data-settings-tab="geral" aria-selected="true">Geral</button>
+        <button type="button" role="tab" data-settings-tab="conexoes" aria-selected="false">Conexões</button>
+        <button type="button" role="tab" data-settings-tab="monitores" aria-selected="false">Monitores</button>
+        <button type="button" role="tab" data-settings-tab="aparencia" aria-selected="false">Aparência</button>
+        <button type="button" role="tab" data-settings-tab="avisos" aria-selected="false">Avisos</button>
+        <button type="button" role="tab" data-settings-tab="dados" aria-selected="false">Dados</button>
+      </nav>
+      <div class="settings-page" data-settings-page="geral">
+        <div class="setting-row"><div class="setting-label"><strong>Sempre no topo</strong><small>Mantém o painel acima das outras janelas</small></div><button type="button" class="switch" id="pin-settings-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Fixar a posição</strong><small>Impede de arrastar o painel</small></div><button type="button" class="switch" id="position-lock-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Iniciar com o sistema</strong><small><span id="startup-note">Abre o QuotaDesk quando você entra no Windows</span></small></div><button type="button" class="switch" id="startup-toggle" aria-pressed="false" disabled>Verificando…</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Exibir menu superior</strong><small>Desligado, o menu aparece ao passar o mouse no topo</small></div><button type="button" class="switch" id="show-header-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Minimizar para a bandeja</strong><small>Reabra pelo ícone perto do relógio</small></div><button type="button" class="setting-button" id="minimize-window">Minimizar</button></div>
+      </div>
+      <div class="settings-page" data-settings-page="conexoes">
+        <p class="settings-intro">Ligue as ferramentas que aparecem no painel e arraste para mudar a ordem.</p>
+        <div id="provider-settings-list" class="provider-settings-list"></div>
+        <div class="setting-row"><div class="setting-label"><strong>Adicionar provedor / conexão</strong><small>Conectar conta, chave de API ou gerenciar conexões</small></div><div class="setting-actions"><button type="button" class="setting-button" id="add-connection-quick">+ Adicionar</button><button type="button" class="setting-button is-secondary" id="manage-connections">Gerenciar</button></div></div>
+        <h3 class="settings-group">Clima</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Clima real na janela</strong><small><span id="weather-status">Desligado. O céu segue a hora local.</span></small></div><button type="button" class="switch" id="weather-enabled-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Local</strong><small id="weather-place">Nenhum local escolhido</small></div><select id="weather-unit" class="settings-select settings-select-narrow" aria-label="Unidade de temperatura"><option value="c">°C</option><option value="f">°F</option></select></div>
+        <form class="setting-row setting-row-wide" id="weather-search-form"><input id="weather-city" class="settings-select" type="text" maxlength="100" placeholder="Cidade ou coordenadas: Lisboa · -23.55, -46.63" aria-label="Cidade ou coordenadas do clima" autocomplete="off"><button type="submit" class="setting-button" id="weather-city-save">Buscar</button></form>
+        <div id="weather-results" class="weather-results" role="listbox" aria-label="Lugares encontrados" hidden></div>
+        <small class="settings-note">Grátis e sem conta. Dados do <strong>Open-Meteo.com</strong> e, se ele estiver fora do ar, do <strong>MET Norway</strong> (ambos CC BY 4.0). A busca envia só o nome digitado; coordenadas digitadas nem passam por ela. Com o clima ligado, a previsão é pedida a cada 30 minutos com a posição arredondada (cerca de 1 km). Sem telemetria.</small>
+      </div>
+      <div class="settings-page" data-settings-page="monitores">
+        <div class="setting-row"><div class="setting-label"><strong>Resolução</strong><small>F11 alterna</small></div><select id="panel-resolution" class="settings-select"><option value="desktop">Desktop</option><option value="compact">Compacto</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Segunda tela (mini monitor)</strong><small>Tela USB de 3,5&quot; que mostra o escritório</small></div><button type="button" class="switch" id="turing-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Estado da tela USB</strong></div><span class="setting-info" id="turing-status">Verificando…</span></div>
+        <div class="setting-row"><div class="setting-label"><strong>Tela USB deitada</strong><small>Gira a imagem 90° para a tela apoiada na horizontal</small></div><button type="button" class="switch" id="turing-landscape-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Procurar a tela de novo</strong><small>Feche o programa do fabricante antes</small></div><button type="button" class="setting-button" id="turing-rescan">Procurar</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Simular tela no computador</strong><small>Abre uma janela prévia com os dados reais para testar e tirar prints</small></div><button type="button" class="setting-button" id="turing-sim-open">Abrir prévia</button></div>
+        <h3 class="settings-group">Aparência e leitura no Turing</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Providers por tela</strong><small>Menos providers por página deixam os números maiores</small></div><select id="turing-per-page" class="settings-select"><option value="1">1 por tela (distância)</option><option value="2">2 por tela</option><option value="3">3 por tela (padrão)</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Mostrar personagens no Turing</strong><small>Ocultar libera a tela toda para barras e números</small></div><button type="button" class="switch" id="turing-personas-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Tamanho das informações</strong><small>Amplia fontes e barras para leitura à distância</small></div><select id="turing-text-scale" class="settings-select"><option value="normal">Padrão</option><option value="large">Grande</option><option value="xlarge">Extra grande</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Mostrar cabeçalho no Turing</strong><small>Logo QuotaDesk, hora e temperatura no topo</small></div><button type="button" class="switch" id="turing-header-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Troca de página no Turing</strong><small>Tempo para alternar quando houver mais páginas</small></div><select id="turing-page-seconds" class="settings-select"><option value="5">A cada 5 segundos</option><option value="8">A cada 8 segundos (padrão)</option><option value="12">A cada 12 segundos</option><option value="20">A cada 20 segundos</option><option value="0">Fixo na 1ª página</option></select></div>
+        <div class="setting-row setting-row-stack"><div class="setting-label"><strong>Provedores exibidos no Turing</strong><small>Escolha apenas os que quer acompanhar na segunda tela</small></div><div id="turing-provider-chips" class="turing-provider-chips"></div></div>
+        <h3 class="settings-group">Barra lateral</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Barra lateral</strong><small>Faixa de cotas na borda da tela</small></div><button type="button" class="switch" id="dock-enabled-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Monitor</strong></div><select id="dock-monitor" class="settings-select"></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Borda</strong></div><select id="dock-edge" class="settings-select"><option value="left">Esquerda</option><option value="right">Direita</option><option value="top">Em cima</option><option value="bottom">Embaixo</option></select></div>
+      </div>
+      <div class="settings-page" data-settings-page="aparencia">
+        <div class="setting-row"><div class="setting-label"><strong>Visual do painel</strong><small>Escritório animado, retrô ou só os cartões</small></div><select id="scene-mode" class="settings-select"><option value="loft">Escritório</option><option value="retro">Retrô</option><option value="cards">Só os cartões</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Plano de fundo</strong></div><select id="background-mode" class="settings-select"><option value="dynamic">Céu da hora local</option><option value="night">Noite</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Animação das personas</strong></div><button type="button" class="switch" id="animate-personas-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Animação dos monitores</strong></div><button type="button" class="switch" id="animate-monitors-toggle" aria-pressed="true">Ligado</button></div>
+        <h3 class="settings-group">Cotas e custos</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Mostrar limite de 5 horas</strong><small>Janela de sessão nos cartões, barra lateral e Turing</small></div><button type="button" class="switch" id="show-five-hour-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Mostrar limite semanal</strong><small>Janela de 7 dias para assinaturas com cota semanal</small></div><button type="button" class="switch" id="show-weekly-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Créditos e custo de API</strong><small>Exibição para OpenRouter, Magnific e Anthropic API</small></div><select id="credit-display-mode" class="settings-select"><option value="both">Créditos + Custo API</option><option value="credits">Somente créditos</option><option value="api_cost">Somente custo API</option></select></div>
+        <h3 class="settings-group">Barra lateral e janela</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Estilo da barra lateral</strong></div><select id="dock-style" class="settings-select"><option value="notch">Minimalista</option><option value="classic">Expandido</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Fixar a barra lateral</strong><small>Desligado, ela recolhe e abre ao passar o mouse</small></div><button type="button" class="switch" id="dock-pinned-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Escala</strong></div><select id="ui-scale" class="settings-select"><option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100% (padrão)</option><option value="1.1">110%</option><option value="1.2">120%</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Brilho das bordas</strong></div><select id="border-glow" class="settings-select"><option value="none">Sem brilho</option><option value="soft">Suave</option><option value="normal">Normal</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Fonte do texto</strong></div><select id="text-font" class="settings-select"><option value="roboto">Roboto (padrão)</option><option value="jetbrains">JetBrains Mono</option><option value="system">Fonte do sistema</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Fonte dos títulos e números</strong></div><select id="title-font" class="settings-select"><option value="exo2">Exo 2 (padrão)</option><option value="roboto">Roboto</option><option value="jetbrains">JetBrains Mono</option></select></div>
+      </div>
+      <div class="settings-page" data-settings-page="avisos">
+        <div class="setting-row"><div class="setting-label"><strong>Som ao pedir atenção</strong></div><button type="button" class="switch" id="attention-sound-toggle" aria-pressed="false">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Avisar pendências</strong><small>Quando o Claude Code espera uma resposta ou permissão</small></div><button type="button" class="switch" id="pending-notifications-toggle" aria-pressed="true">Ligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Avisar renovação de cota</strong></div><button type="button" class="switch" id="renewal-notifications-toggle" aria-pressed="true">Ligado</button></div>
+      </div>
+      <div class="settings-page" data-settings-page="dados">
+        <div class="setting-row"><div class="setting-label"><strong>Atualização automática</strong></div><select id="refresh-interval" class="settings-select"><option value="15">A cada 15 segundos</option><option value="30">A cada 30 segundos</option><option value="60">A cada 60 segundos</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Atualizar agora</strong><small>Atalho: F5</small></div><button type="button" class="setting-button" id="refresh-now">Atualizar</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Última atualização</strong></div><span class="setting-info" id="last-refresh">ainda não</span></div>
+        <small class="settings-note">Preferências, conexões e chaves ficam só neste computador. O QuotaDesk não envia telemetria.</small>
+        <small class="settings-note settings-build">Versão <strong id="build-version">…</strong> <span id="build-target"></span><span id="build-time"></span></small>
+      </div>
+      <div id="settings-status" class="settings-status" role="status"></div>
+    </div>
+  </dialog>
+  <dialog id="connections-dialog" aria-labelledby="connections-title">
+    <div class="connections-shell">
+      <header class="connections-header"><div><h2 id="connections-title">Conexões avançadas</h2></div><button id="close-connections" class="dialog-close" aria-label="Fechar">×</button></header>
+      <p class="connections-note">Use esta tela para uma chave de API, uma segunda conta ou para reinstalar uma leitura. As chaves ficam protegidas pelo Windows e nunca voltam para a tela.</p>
+      <div id="connection-list" class="connection-list"></div>
+      <div id="connection-editor" class="connection-editor" hidden>
+        <h3 id="connection-editor-title">Nova conexão</h3>
+        <label>Provider<select id="connection-provider"></select></label>
+        <label>Tipo de conexão<select id="connection-option"></select></label>
+        <small id="connection-option-desc" class="connection-option-desc"></small>
+        <label>Nome<input id="connection-name" maxlength="80" autocomplete="off"></label>
+        <label>Conta ou observação<input id="connection-account" maxlength="120" autocomplete="off" placeholder="Opcional · ex.: Pessoal ou Trabalho"></label>
+        <label id="workspace-field" hidden>Workspace ID<input id="connection-workspace" maxlength="120" autocomplete="off" placeholder="Opcional · filtra a organização"></label>
+        <label id="secret-field" hidden>Chave Admin/Analytics<input id="connection-secret" type="password" autocomplete="new-password"></label>
+        <small id="secret-hint" class="secret-hint"></small>
+        <div class="editor-actions"><button id="editor-provider-guide" type="button">Como obter?</button><button id="cancel-connection" type="button">Cancelar</button><button id="save-connection" class="primary-button" type="button">Salvar conexão</button></div>
+      </div>
+      <div class="connections-footer"><span id="connections-status"></span><div><button id="connections-settings" type="button">← Voltar</button><button id="verify-all-connections" type="button">Verificar todos</button><button id="add-provider-guide" type="button">Ver guia</button><button id="add-connection" class="primary-button">+ Adicionar conexão</button></div></div>
+    </div>
+  </dialog>
+  <dialog id="welcome-dialog" aria-labelledby="welcome-title">
+    <div class="welcome-shell">
+      <header class="welcome-header">
+        <div>
+          <h2 id="welcome-title">Bem-vindo ao QuotaDesk</h2>
+          <p class="welcome-subtitle">Configurando seu perfil local · apenas leitura de cota, sem chat.</p>
+        </div>
+        <button id="close-welcome" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <div class="welcome-divider"></div>
+      <div class="welcome-body">
+        <span class="welcome-section-label">Provedores</span>
+        <div class="welcome-section-content">
+          <div id="welcome-ready-list" class="welcome-ready-list"></div>
+          <button id="welcome-more-toggle" class="welcome-more-toggle" type="button" aria-expanded="true">
+            <span>+ Adicionar mais provedores</span>
+            <span class="welcome-chevron" aria-hidden="true">⌃</span>
+          </button>
+          <div id="welcome-more-grid" class="welcome-more-grid"></div>
+        </div>
+      </div>
+      <div class="welcome-footer">
+        <span id="welcome-status" class="welcome-status">Ative os provedores que deseja monitorar neste perfil.</span>
+        <div class="welcome-footer-actions">
+          <button id="welcome-verify-all" type="button">Verificar todos</button>
+          <button id="welcome-manage-connections" type="button">Gerenciar conexões</button>
+          <button id="welcome-continue" class="primary-button" type="button">Continuar para o Loft</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="exit-dialog" aria-labelledby="exit-title">
+    <div class="exit-shell">
+      <header class="connections-header">
+        <div>
+          <p class="eyebrow">QUOTADESK · ENCERRAR</p>
+          <h2 id="exit-title">Encerrar o QuotaDesk?</h2>
+        </div>
+        <button id="close-exit" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <p class="exit-description">O monitoramento em segundo plano e o ícone da bandeja serão fechados.</p>
+      <label class="exit-startup-option">
+        <input id="exit-startup-checkbox" type="checkbox">
+        <span>Iniciar junto com a próxima inicialização do sistema</span>
+      </label>
+      <small id="exit-startup-note" class="exit-startup-note"></small>
+      <div class="exit-actions">
+        <button id="exit-cancel" type="button">Cancelar</button>
+        <button id="exit-confirm" class="danger-button" type="button">Encerrar QuotaDesk</button>
+      </div>
+    </div>
+  </dialog>
+  <script type="module" src="loft.js"></script>
+</body>
+</html>

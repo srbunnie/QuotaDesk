@@ -82,11 +82,12 @@ Uma tela USB-C de 3,5" (Turing Smart Screen e clones) ou um monitor pequeno vira
 - **Feche o programa do fabricante** da tela antes (por exemplo, o do cabo USB): só um programa por vez usa a porta serial. Se ele abre junto com o Windows, tire-o da inicialização.
 - **Tela deitada:** se a tela fica apoiada na horizontal, ligue **Tela USB deitada**. O QuotaDesk desenha o layout 480×320 e gira a imagem 90° para ela aparecer em pé.
 - **Fluidez:** o cabo leva cerca de 165 KB/s, então um quadro inteiro (320×480) demora ~1,9 s, qualquer que seja a velocidade configurada. Por isso, depois do primeiro quadro só os blocos de 16×16 pixels que mudaram são enviados, e a animação fica bem mais fluida. Em **Configurações › Geral › Estado da tela USB** aparece o ritmo real.
+- **Clima, frescor e personalização na tela Turing (v0.5.0):** além do relógio, temperatura, ícone de clima e LEDs por sala, é possível ocultar personagens ou cabeçalho, escolher 1, 2 ou 3 providers por tela, escalar o texto, filtrar providers e abrir o **Simulador Turing 3,5"** diretamente no computador.
 - **Poucas ferramentas:** com 1 ou 2 ferramentas ativas os cards ocupam a largura toda; com 1, a sala fica ao lado do card.
 
 ## Atalhos
 
 | Tecla | O que faz |
 |---|---|
-| `F5` | Atualiza todas as ferramentas agora |
+| `F5` | Atualiza todas as ferramentas agora (com anel de progresso no botão de atualizar na versão Tauri) |
 | `F11` | Alterna a resolução do painel (desktop ou mini monitor 480×320) |
