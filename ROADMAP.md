@@ -4,11 +4,11 @@
 
 Com a versão **0.5.0**, o QuotaDesk concluiu a migração da base em `.NET 10.0 WinForms` para **Tauri 2 + Rust** (`apps/desktop`), preservando o escritório voxel, os cards, a privacidade local e os conectores sem depender de código acoplado ao Windows. A edição anterior em `.NET 10.0` foi preservada na branch [`legacy/winforms-net10`](https://github.com/srbunnie/QuotaDesk/tree/legacy/winforms-net10) e não recebe mais novos recursos.
 
-O foco agora é consolidar o uso diário no Windows e levar os mesmos pacotes nativos para **Linux** e **macOS**.
+O foco agora é consolidar o uso diário no Windows e levar os mesmos pacotes nativos para **Linux** (Ubuntu Desktop primeiro) e **macOS** (experimental, sem assinatura paga).
 
 ## Estado da plataforma
 
-| Peça | Windows (v0.5.0 shipped) | Linux (planejado) | macOS (planejado) |
+| Peça | Windows (v0.5.1 publicado) | Linux (planejado) | macOS (planejado) |
 |---|---|---|---|
 | App desktop | Tauri 2 + WebView2 (`apps/desktop`) | Tauri 2 + WebKitGTK | Tauri 2 + WKWebView |
 | Ícone de status | Tray nativo dinâmico | StatusNotifierItem (tray) | Ícone na barra de menus |
@@ -17,7 +17,7 @@ O foco agora é consolidar o uso diário no Windows e levar os mesmos pacotes na
 | Pasta de dados | `%LOCALAPPDATA%\com.quotadesk.opensource.dev` | `~/.local/share/com.quotadesk.opensource.dev` | `~/Library/Application Support/com.quotadesk.opensource.dev` |
 | Notificações | Notificação nativa do Windows (`WinRT`) | `libnotify` / `notify-rust` | Central de Notificações |
 | statusLine do Claude Code | `claude-statusline.ps1` | Script `sh` | Script `sh` |
-| Instalação | `.exe` (NSIS), `.msi`, `.zip` portátil e `install.ps1` | `.AppImage` e `.deb` | `.dmg` assinado e notarizado |
+| Instalação | `.exe` (NSIS), `.msi`, `.zip` portátil e `install.ps1` | `.deb` (principal) e `.AppImage` | `.dmg` com assinatura ad-hoc (experimental) e compilação a partir do código |
 
 ## Próximas etapas
 
@@ -26,9 +26,37 @@ O foco agora é consolidar o uso diário no Windows e levar os mesmos pacotes na
 - **Acessibilidade e densidade dos cards:** ajustes finos de largura e quebra de selos (`↻ N resets`, selo de pendências) em larguras compactas.
 
 ### 2. Pacotes Linux e macOS
-- **Linux:** validar build Tauri em GNOME/KDE (X11 e Wayland), empacotar `.AppImage` e `.deb`, adaptar armazenamento seguro (`libsecret`) e `statusLine` em `sh`.
-- **macOS:** adaptar armazenamento seguro (Keychain), barra na borda e assinar/notarizar `.dmg` universal (Apple Silicon + Intel).
-- **CI multiplataforma:** rodar `cargo test` e `npm run test:ui` em Windows, Linux e macOS a cada PR.
+
+A ordem é: **Windows estável → Linux (Ubuntu Desktop) → macOS experimental.** Cada fase só começa quando a anterior tem CI verde e um roteiro de teste manual executado.
+
+**Fase 0 — Windows estável (em andamento)**
+- Corrigir os achados da revisão de segurança e estabilidade (hosts permitidos em Kimi/Cursor, `RefreshGate` em todos os leitores, ciclo de vida em segundo plano, provedores novos ligados à UI).
+- CI de pull request (`ci.yml`) e `release.yml` que gera a release **somente como rascunho**: a publicação continua manual.
+
+**Fase 1 — Linux, Ubuntu Desktop (22.04, 24.04 e mais novos)**
+- **Pacotes:** `.deb` como formato principal e `.AppImage` como alternativa (exige `libfuse2`; documentar). Build no runner `ubuntu-22.04` para manter a compatibilidade com glibc.
+- **Por que não Flatpak nem Snap agora:** o app lê credenciais de outras ferramentas em `~/.codex`, `~/.claude` e `~/.kimi`, e o isolamento desses formatos exige permissão ampla à home (ou confinamento clássico no Snap). Reavaliar depois.
+- **Código:** `libsecret` via `secret-tool` (já esboçado em `credential_store.rs`), leitor do Antigravity sem `powershell.exe`, `statusLine` em `sh`, dependência de `libayatana-appindicator3-1` no `.deb`.
+- **Wayland:** é a sessão padrão do Ubuntu e não deixa o app posicionar a própria janela nem mantê-la sempre no topo; a barra na borda e a posição do painel junto à bandeja precisam de teste real.
+- **Tela Turing:** grupo `dialout` e regra `udev` (o `brltty` do Ubuntu costuma capturar adaptadores CH340).
+- **Desenvolvimento no Windows:** `apps/desktop/scripts/linux-dev.ps1` usa o Docker Desktop (Linux real via WSL2) para compilar, testar, gerar o `.deb`/`.AppImage` e conferir o `apt install` em Ubuntu 22.04 e 24.04 limpos. Não cobre área de trabalho: bandeja, Wayland e barra na borda pedem uma VM Ubuntu Desktop.
+- **Futuro:** repositório apt próprio, assinado, para atualizar pelo Atualizador de Software do Ubuntu.
+
+**Fase 2 — macOS, experimental e sem assinatura paga**
+- Sem o Apple Developer Program não há notarização: o Gatekeeper bloqueia o `.dmg` baixado pelo navegador. O app só roda no Apple Silicon com assinatura ad-hoc (`"signingIdentity": "-"`), que é gratuita.
+- **Canais:** (1) compilar a partir do código, com script e fórmula Homebrew num tap próprio (o que se compila na máquina não recebe quarentena); (2) `.dmg` ad-hoc gerado no CI, com SHA-256, attestation e instruções de "Abrir mesmo assim". O cask do repositório oficial do Homebrew não deve ser tentado (confirmar a regra atual de Gatekeeper antes).
+- **Código:** Keychain via API nativa (`security-framework`) em vez do `security -w` (o segredo aparece na linha de comando), barra de menus e barra na borda.
+- **Testes:** no Mac Mini, incluindo baixar o `.dmg` pelo navegador de uma pré-release para ver a experiência real do Gatekeeper. Publicar só arm64 no início; Intel só se houver demanda e testador.
+- **Futuro:** reavaliar o Apple Developer Program se houver demanda real.
+
+**CI multiplataforma**
+- `cargo test` e `npm run test:ui` em Windows, Linux e macOS a cada PR. Como não haverá os três sistemas à mão, é o CI que pega um `cfg(windows)` esquecido antes do merge.
+- Só Windows e Linux entram na release estável; o macOS sai como pré-lançamento (`prerelease`).
+
+**Atualizações**
+- **Aviso de nova versão (variante simples):** o app consulta `releases/latest` no GitHub (no backend Rust, com CSP fechada), compara versões com SemVer, ignora rascunhos e pré-lançamentos, guarda o resultado em cache por 1 hora e pode ser desligado em Configurações. Mostra um ícone no cabeçalho e abre a página da release. Não baixa nem executa instaladores.
+- **Atualização automática:** só com `tauri-plugin-updater` e assinatura Ed25519 (chave fora do repositório). Vale para NSIS, AppImage e o `.app` do macOS. Instalações por `.deb` ou gerenciador de pacotes só mostram o aviso.
+- **Política de releases:** PR aprovado e com CI verde → merge na `main` → tag `vX.Y.Z` criada só sobre commit da `main` → `release.yml` gera o rascunho → publicação manual.
 
 ### 3. Leitores e conexões
 - **Configuração guiada do Claude Code no app:** aplicar e validar `statusLine` e `hooks` em `%USERPROFILE%\.claude\settings.json` com backup automático e um clique, evitando caminhos antigos após atualizações.

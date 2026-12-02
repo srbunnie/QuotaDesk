@@ -48,6 +48,8 @@ git diff --check
 powershell -ExecutionPolicy Bypass -File scripts/scan-leaks.ps1 -All
 ```
 
+Para compilar e testar no Linux a partir do Windows, use o Docker Desktop (Linux real via WSL2) com `scripts/linux-dev.ps1`: `image` (uma vez), `test`, `check`, `bundle` (gera `.deb` e `.AppImage` em `dist/linux-dev`), `verify-deb` e `shell`. O container não tem área de trabalho; bandeja, Wayland e barra na borda continuam pendentes de teste numa VM Ubuntu Desktop. Veja o roteiro em `ROADMAP.md`.
+
 O harness Windows é `scripts/test-windows.ps1`; evite substituir por `cargo test` direto, pois o script prepara o manifesto Common Controls v6 exigido pelos testes Windows.
 
 ## Critério de migração
