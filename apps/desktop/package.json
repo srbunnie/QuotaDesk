@@ -2,7 +2,7 @@
     "name":  "quotadesk-desktop",
     "description":  "Desktop monitor for AI provider quotas and activity",
     "private":  true,
-    "version":  "0.5.0",
+    "version":  "0.5.1",
     "type":  "module",
     "scripts":  {
                     "tauri":  "tauri",

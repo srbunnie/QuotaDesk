@@ -7,7 +7,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
 ![Tauri](https://img.shields.io/badge/Tauri-2%20%C2%B7%20Rust-24C8DB)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Version](https://img.shields.io/badge/version-0.5.0-orange)
+![Version](https://img.shields.io/badge/version-0.5.1-orange)
 
 **See how much of each AI you can still use, without opening any of them. An animated office sits in the corner of your screen: each AI has a character that works when the AI works, calls you when it needs you and warns you before the limit runs out.**
 
@@ -34,8 +34,8 @@ irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 It downloads the latest portable package from [Releases](../../releases/latest), installs into `%LOCALAPPDATA%\Programs\QuotaDesk`, creates Start menu and desktop shortcuts and opens the panel — no admin rights needed.
 
 Or pick your preferred format from [Releases](../../releases/latest):
-- **Windows Installer (`.exe` NSIS):** `QuotaDesk-0.5.0-win-x64-setup.exe` — per-user install (no admin required), bundled offline WebView2 runtime and optional Start with Windows.
-- **MSI Installer:** `QuotaDesk-0.5.0-win-x64.msi` — machine-wide (`perMachine`) installer.
+- **Windows Installer (`.exe` NSIS):** `QuotaDesk-0.5.1-win-x64-setup.exe` — per-user install (no admin required), bundled offline WebView2 runtime and optional Start with Windows.
+- **MSI Installer:** `QuotaDesk-0.5.1-win-x64.msi` — machine-wide (`perMachine`) installer.
 - **Portable (`.zip`):** [`QuotaDesk-win-x64.zip`](../../releases/latest/download/QuotaDesk-win-x64.zip) — extract and run `QuotaDesk.exe`.
 
 **Build and package from source.** Requires Node.js and Rust toolchain (`stable` + MSVC on Windows):
@@ -113,7 +113,7 @@ Step-by-step instructions for each tool, including what to do when something doe
 - **Weather (optional):** **Settings › Connections › Weather** (search your city or enter coordinates).
 - **Settings (6 tabs):** General, Connections, Monitors, Appearance, Alerts and Data.
 
-<p align="center"><img src="docs/assets/screens/settings.png" alt="QuotaDesk v0.5.0 six-tab Settings dialog" width="470"></p>
+<p align="center"><img src="docs/assets/screens/settings.png" alt="QuotaDesk v0.5.1 six-tab Settings dialog" width="470"></p>
 
 ## Privacy and security
 

@@ -1,11 +1,11 @@
 # Instalar
 
-Instale a versão desktop **0.5.0** (Tauri 2) pelo instalador Windows, pelo pacote portátil `.zip` ou com um comando no PowerShell — sem compilar e sem precisar de administrador.
+Instale a versão desktop **0.5.1** (Tauri 2) pelo instalador Windows, pelo pacote portátil `.zip` ou com um comando no PowerShell — sem compilar e sem precisar de administrador.
 
 ## Opções de instalação (Windows 10/11)
 
-- **Instalador Windows (`QuotaDesk-0.5.0-win-x64-setup.exe`):** baixe em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
-- **Instalador MSI (`QuotaDesk-0.5.0-win-x64.msi`):** pacote corporativo / por máquina (`perMachine`), também com WebView2 offline embutido.
+- **Instalador Windows (`QuotaDesk-0.5.1-win-x64-setup.exe`):** baixe em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
+- **Instalador MSI (`QuotaDesk-0.5.1-win-x64.msi`):** pacote corporativo / por máquina (`perMachine`), também com WebView2 offline embutido.
 - **Portátil (`.zip`):** baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`.
 
 ## Instalação em um clique (PowerShell)
