@@ -10,7 +10,7 @@ use tokio::{process::Command, time::timeout};
 use zeroize::Zeroize;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(10);
+const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 // A protected server without a discovery file rarely gains one within seconds; avoid spawning PowerShell every 10 s.
 const PROTECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);

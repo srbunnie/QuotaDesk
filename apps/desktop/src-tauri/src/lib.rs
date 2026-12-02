@@ -2392,7 +2392,7 @@ async fn refresh_weather(
     ) else {
         return Ok(None);
     };
-    weather::fetch_weather(&city, latitude, longitude)
+    weather::fetch_weather_cached(&city, latitude, longitude)
         .await
         .map(Some)
 }

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Mutex, MutexGuard},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -48,7 +48,7 @@ pub struct QuotaWindow {
 #[derive(Default)]
 pub struct CodexQuotaCache {
     snapshot: Mutex<QuotaSnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: crate::provider_core::RefreshGate,
 }
 
 impl CodexQuotaCache {
@@ -63,21 +63,9 @@ impl CodexQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < REFRESH_INTERVAL) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire(REFRESH_INTERVAL, force) else {
             return;
-        }
+        };
 
         let result = read_quota_snapshot_parts().await;
         let now = unix_now();
@@ -91,16 +79,19 @@ impl CodexQuotaCache {
                 snapshot.source_updated_at = Some(now);
                 snapshot.stale = false;
                 snapshot.error = None;
+                permit.mark_success();
             }
             Ok(_) => {
                 snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some("Nenhuma janela de cota disponível".into());
+                permit.mark_error();
             }
             Err(message) => {
                 snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
+                permit.mark_error();
             }
         }
     }
@@ -114,12 +105,19 @@ pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
 
 async fn read_quota_snapshot_parts() -> Result<(Vec<QuotaWindow>, Option<ResetCredits>), String> {
     let executable = resolve_executable().ok_or_else(|| "Codex CLI não encontrado".to_owned())?;
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    command
         .args(["app-server", "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
         .spawn()
         .map_err(|_| "Não foi possível iniciar o Codex CLI".to_owned())?;
 

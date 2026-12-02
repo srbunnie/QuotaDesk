@@ -1,24 +1,26 @@
 use crate::codex::{QuotaSnapshot, QuotaWindow};
+use crate::provider_core::{RefreshGate, parse_retry_after};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     path::PathBuf,
     sync::{Mutex, MutexGuard},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
 
 const CURSOR_API_ENDPOINT: &str = "https://api2.cursor.sh";
 const CURRENT_PERIOD_USAGE_PATH: &str = "/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 const PLAN_INFO_PATH: &str = "/aiserver.v1.DashboardService/GetPlanInfo";
-const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(180);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct CursorQuotaCache {
     snapshot: Mutex<QuotaSnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: RefreshGate,
+    cached_is_merged: Mutex<Option<bool>>,
 }
 
 impl CursorQuotaCache {
@@ -33,27 +35,19 @@ impl CursorQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < REFRESH_INTERVAL) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire(REFRESH_INTERVAL, force) else {
             return;
-        }
+        };
 
-        let result = read_quota().await;
+        let cached_merged = self.cached_is_merged.lock().ok().and_then(|guard| *guard);
+        let outcome = fetch_quota(cached_merged).await;
         let now = unix_now();
         let mut snapshot = self.snapshot_lock();
-        match result {
-            Ok(windows) => {
+        match outcome {
+            Ok((windows, merged)) => {
+                if let Ok(mut guard) = self.cached_is_merged.lock() {
+                    *guard = Some(merged);
+                }
                 *snapshot = QuotaSnapshot {
                     windows,
                     resets: None,
@@ -63,11 +57,22 @@ impl CursorQuotaCache {
                     stale: false,
                     error: None,
                 };
+                permit.mark_success();
             }
-            Err(message) => {
+            Err(CursorFetchError::RateLimited {
+                message,
+                retry_after,
+            }) => {
                 snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
+                permit.mark_rate_limited(retry_after);
+            }
+            Err(CursorFetchError::Other(message)) => {
+                snapshot.last_attempt_at = Some(now);
+                snapshot.stale = !snapshot.windows.is_empty();
+                snapshot.error = Some(message);
+                permit.mark_error();
             }
         }
     }
@@ -141,13 +146,34 @@ fn read_local_access_token() -> Result<Zeroizing<String>, String> {
     Err("Cursor sem token local ativo".into())
 }
 
+enum CursorFetchError {
+    RateLimited {
+        message: String,
+        retry_after: Option<Duration>,
+    },
+    Other(String),
+}
+
 pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
-    let token = read_local_access_token()?;
+    match fetch_quota(None).await {
+        Ok((windows, _)) => Ok(windows),
+        Err(CursorFetchError::RateLimited { message, .. } | CursorFetchError::Other(message)) => {
+            Err(message)
+        }
+    }
+}
+
+async fn fetch_quota(
+    cached_merged: Option<bool>,
+) -> Result<(Vec<QuotaWindow>, bool), CursorFetchError> {
+    let token = read_local_access_token().map_err(CursorFetchError::Other)?;
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| "Não foi possível preparar a consulta ao Cursor".to_owned())?;
+        .map_err(|_| {
+            CursorFetchError::Other("Não foi possível preparar a consulta ao Cursor".to_owned())
+        })?;
 
     let endpoint = std::env::var("CURSOR_API_ENDPOINT")
         .ok()
@@ -156,19 +182,22 @@ pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
         .unwrap_or_else(|| CURSOR_API_ENDPOINT.to_owned());
 
     let usage = post_dashboard(&client, &endpoint, CURRENT_PERIOD_USAGE_PATH, &token).await?;
-    let plan_info = post_dashboard(&client, &endpoint, PLAN_INFO_PATH, &token)
-        .await
-        .ok();
-    let merged = plan_info
-        .as_ref()
-        .and_then(|value| value.get("isMerged").and_then(Value::as_bool))
-        .unwrap_or(false);
+    let merged = match cached_merged {
+        Some(value) => value,
+        None => post_dashboard(&client, &endpoint, PLAN_INFO_PATH, &token)
+            .await
+            .ok()
+            .and_then(|value| value.get("isMerged").and_then(Value::as_bool))
+            .unwrap_or(false),
+    };
 
     let windows = parse_cursor_usage(&usage, merged);
     if windows.is_empty() {
-        return Err("Cursor não retornou janelas de cota reconhecidas".into());
+        return Err(CursorFetchError::Other(
+            "Cursor não retornou janelas de cota reconhecidas".into(),
+        ));
     }
-    Ok(windows)
+    Ok((windows, merged))
 }
 
 async fn post_dashboard(
@@ -176,7 +205,7 @@ async fn post_dashboard(
     endpoint: &str,
     path: &str,
     token: &str,
-) -> Result<Value, String> {
+) -> Result<Value, CursorFetchError> {
     let response = client
         .post(format!("{endpoint}{path}"))
         .bearer_auth(token)
@@ -184,25 +213,41 @@ async fn post_dashboard(
         .body("{}")
         .send()
         .await
-        .map_err(|_| "Falha ao consultar a cota do Cursor".to_owned())?;
+        .map_err(|_| CursorFetchError::Other("Falha ao consultar a cota do Cursor".to_owned()))?;
 
-    if response.status().as_u16() == 401 || response.status().as_u16() == 403 {
-        return Err("Sessão local do Cursor expirada ou não autorizada".into());
+    let status = response.status().as_u16();
+    if status == 401 || status == 403 {
+        return Err(CursorFetchError::Other(
+            "Sessão local do Cursor expirada ou não autorizada".into(),
+        ));
+    }
+    if status == 429 || status >= 500 {
+        let retry_after = parse_retry_after(response.headers());
+        return Err(CursorFetchError::RateLimited {
+            message: if status == 429 {
+                "Cursor limitou temporariamente as consultas; aguardando".into()
+            } else {
+                format!("Cursor retornou HTTP {status}")
+            },
+            retry_after,
+        });
     }
     if !response.status().is_success() {
-        return Err(format!(
-            "Cursor retornou HTTP {}",
-            response.status().as_u16()
-        ));
+        return Err(CursorFetchError::Other(format!(
+            "Cursor retornou HTTP {status}"
+        )));
     }
     let bytes = response
         .bytes()
         .await
-        .map_err(|_| "Resposta do Cursor interrompida".to_owned())?;
+        .map_err(|_| CursorFetchError::Other("Resposta do Cursor interrompida".to_owned()))?;
     if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err("Resposta do Cursor excedeu o limite seguro".into());
+        return Err(CursorFetchError::Other(
+            "Resposta do Cursor excedeu o limite seguro".into(),
+        ));
     }
-    serde_json::from_slice(&bytes).map_err(|_| "Resposta JSON do Cursor inválida".to_owned())
+    serde_json::from_slice(&bytes)
+        .map_err(|_| CursorFetchError::Other("Resposta JSON do Cursor inválida".to_owned()))
 }
 
 pub(crate) fn parse_cursor_usage(value: &Value, merged: bool) -> Vec<QuotaWindow> {

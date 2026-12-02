@@ -167,6 +167,51 @@ pub async fn search_places(query: &str, language: &str) -> Result<Vec<WeatherLoc
     Ok(places)
 }
 
+const WEATHER_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+struct CachedWeather {
+    lat_e2: i64,
+    lon_e2: i64,
+    fetched_at: std::time::Instant,
+    snapshot: WeatherSnapshot,
+}
+
+static WEATHER_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<CachedWeather>>> =
+    std::sync::OnceLock::new();
+
+pub async fn fetch_weather_cached(
+    city: &str,
+    latitude: f64,
+    longitude: f64,
+) -> Result<WeatherSnapshot, String> {
+    if !valid_coordinates(latitude, longitude) {
+        return Err("Coordenadas de clima inválidas.".into());
+    }
+    let lat_r = round_coordinate(latitude);
+    let lon_r = round_coordinate(longitude);
+    let lat_e2 = (lat_r * 100.0).round() as i64;
+    let lon_e2 = (lon_r * 100.0).round() as i64;
+    let cache = WEATHER_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(guard) = cache.lock()
+        && let Some(entry) = guard.as_ref()
+        && entry.lat_e2 == lat_e2
+        && entry.lon_e2 == lon_e2
+        && entry.fetched_at.elapsed() < WEATHER_CACHE_TTL
+    {
+        return Ok(entry.snapshot.clone());
+    }
+    let snapshot = fetch_weather(city, lat_r, lon_r).await?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CachedWeather {
+            lat_e2,
+            lon_e2,
+            fetched_at: std::time::Instant::now(),
+            snapshot: snapshot.clone(),
+        });
+    }
+    Ok(snapshot)
+}
+
 /// Reads the current weather for a saved place. Open-Meteo is tried twice (it answers 503 when
 /// overloaded); MET Norway is the fallback. Both are free, keyless and receive only the rounded
 /// coordinates.
