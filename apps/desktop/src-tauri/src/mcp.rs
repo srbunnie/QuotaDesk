@@ -18,7 +18,7 @@ use rmcp::{
 };
 use serde_json::Value;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::SocketAddr,
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -42,9 +42,17 @@ struct CachedQuota {
     snapshot: QuotaSnapshot,
 }
 
+#[derive(Clone, Copy)]
+struct ErrorCooldown {
+    until: Instant,
+    failures: u32,
+}
+
 #[derive(Default)]
 pub struct McpQuotaCache {
     snapshots: Mutex<HashMap<String, CachedQuota>>,
+    in_flight: Mutex<HashSet<String>>,
+    error_cooldowns: Mutex<HashMap<String, ErrorCooldown>>,
 }
 
 impl McpQuotaCache {
@@ -112,14 +120,43 @@ impl McpQuotaCache {
         let mut result = QuotaSnapshot::default();
         for connection in connections {
             let cached = self.lock().get(&connection.id).cloned();
+            let in_cooldown = self
+                .error_cooldowns
+                .lock()
+                .ok()
+                .and_then(|map| map.get(&connection.id).copied())
+                .is_some_and(|cooldown| Instant::now() < cooldown.until);
+            let is_busy = self
+                .in_flight
+                .lock()
+                .ok()
+                .is_some_and(|set| set.contains(&connection.id));
             let snapshot = if cached
                 .as_ref()
                 .is_some_and(|item| item.at.elapsed() < interval)
+                || in_cooldown
+                || is_busy
             {
-                cached.expect("cache checked").snapshot
+                cached.map(|item| item.snapshot).unwrap_or_else(|| {
+                    if in_cooldown {
+                        unavailable("Aguardando intervalo após falha anterior")
+                    } else {
+                        unavailable("Consulta em andamento")
+                    }
+                })
             } else {
-                match read_connection(db, &connection).await {
+                if let Ok(mut set) = self.in_flight.lock() {
+                    set.insert(connection.id.clone());
+                }
+                let read_result = read_connection(db, &connection).await;
+                if let Ok(mut set) = self.in_flight.lock() {
+                    set.remove(&connection.id);
+                }
+                match read_result {
                     Ok(snapshot) => {
+                        if let Ok(mut cooldowns) = self.error_cooldowns.lock() {
+                            cooldowns.remove(&connection.id);
+                        }
                         self.lock().insert(
                             connection.id.clone(),
                             CachedQuota {
@@ -130,6 +167,21 @@ impl McpQuotaCache {
                         snapshot
                     }
                     Err(message) => {
+                        if let Ok(mut cooldowns) = self.error_cooldowns.lock() {
+                            let prev = cooldowns
+                                .get(&connection.id)
+                                .map(|c| c.failures)
+                                .unwrap_or(0);
+                            let steps = [120u64, 300, 900, 1800];
+                            let delay = steps[(prev as usize).min(steps.len() - 1)];
+                            cooldowns.insert(
+                                connection.id.clone(),
+                                ErrorCooldown {
+                                    until: Instant::now() + Duration::from_secs(delay),
+                                    failures: prev.saturating_add(1),
+                                },
+                            );
+                        }
                         let mut last = cached.map(|item| item.snapshot).unwrap_or_default();
                         last.stale = !last.windows.is_empty();
                         last.error = Some(message);

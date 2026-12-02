@@ -1,23 +1,24 @@
 use crate::codex::{QuotaSnapshot, QuotaWindow};
+use crate::provider_core::{QuotaFetch, RefreshGate, parse_retry_after};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
 
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
-const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(180);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct OpenCodeQuotaCache {
     snapshot: Mutex<QuotaSnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: RefreshGate,
 }
 
 impl OpenCodeQuotaCache {
@@ -32,27 +33,15 @@ impl OpenCodeQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < REFRESH_INTERVAL) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire(REFRESH_INTERVAL, force) else {
             return;
-        }
+        };
 
-        let result = read_quota().await;
+        let result = fetch_quota().await;
         let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
-            Ok(windows) => {
+            QuotaFetch::Windows(windows) => {
                 *snapshot = QuotaSnapshot {
                     windows,
                     resets: None,
@@ -62,11 +51,22 @@ impl OpenCodeQuotaCache {
                     stale: false,
                     error: None,
                 };
+                permit.mark_success();
             }
-            Err(message) => {
+            QuotaFetch::RateLimited {
+                message,
+                retry_after,
+            } => {
                 snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
+                permit.mark_rate_limited(retry_after);
+            }
+            QuotaFetch::Error(message) => {
+                snapshot.last_attempt_at = Some(now);
+                snapshot.stale = !snapshot.windows.is_empty();
+                snapshot.error = Some(message);
+                permit.mark_error();
             }
         }
     }
@@ -181,56 +181,90 @@ fn read_local_keys() -> Vec<Zeroizing<String>> {
 }
 
 pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
+    match fetch_quota().await {
+        QuotaFetch::Windows(windows) => Ok(windows),
+        QuotaFetch::RateLimited { message, .. } | QuotaFetch::Error(message) => Err(message),
+    }
+}
+
+async fn fetch_quota() -> QuotaFetch {
     let keys = read_local_keys();
     if keys.is_empty() {
-        return Err("Sessão local do OpenCode não encontrada (auth.json / opencode.db)".into());
+        return QuotaFetch::Error(
+            "Sessão local do OpenCode não encontrada (auth.json / opencode.db)".into(),
+        );
     }
 
-    let client = reqwest::Client::builder()
+    let client = match reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| "Não foi possível preparar a consulta ao OpenCode".to_owned())?;
+    {
+        Ok(c) => c,
+        Err(_) => {
+            return QuotaFetch::Error(
+                "Não foi possível preparar a consulta ao OpenCode".to_owned(),
+            );
+        }
+    };
 
-    let mut last_error = "OpenCode não retornou janelas de cota reconhecidas".to_owned();
+    let mut last_error =
+        QuotaFetch::Error("OpenCode não retornou janelas de cota reconhecidas".to_owned());
     for key in keys {
         match fetch_go_usage(&client, &key).await {
-            Ok(windows) if !windows.is_empty() => return Ok(windows),
-            Ok(_) => {}
-            Err(err) => last_error = err,
+            QuotaFetch::Windows(windows) if !windows.is_empty() => {
+                return QuotaFetch::Windows(windows);
+            }
+            QuotaFetch::Windows(_) => {}
+            rate @ QuotaFetch::RateLimited { .. } => return rate,
+            err @ QuotaFetch::Error(_) => last_error = err,
         }
     }
-    Err(last_error)
+    last_error
 }
 
-async fn fetch_go_usage(client: &reqwest::Client, key: &str) -> Result<Vec<QuotaWindow>, String> {
-    let response = client
+async fn fetch_go_usage(client: &reqwest::Client, key: &str) -> QuotaFetch {
+    let response = match client
         .get(OPENCODE_GO_USAGE_URL)
         .bearer_auth(key)
         .header("Accept", "application/json")
         .send()
         .await
-        .map_err(|_| "Falha ao consultar a cota do OpenCode".to_owned())?;
+    {
+        Ok(r) => r,
+        Err(_) => return QuotaFetch::Error("Falha ao consultar a cota do OpenCode".to_owned()),
+    };
 
-    if response.status().as_u16() == 401 || response.status().as_u16() == 403 {
-        return Err("Sessão local do OpenCode expirada ou não autorizada".into());
+    let status = response.status().as_u16();
+    if status == 401 || status == 403 {
+        return QuotaFetch::Error("Sessão local do OpenCode expirada ou não autorizada".into());
+    }
+    if status == 429 || status >= 500 {
+        let retry_after = parse_retry_after(response.headers());
+        return QuotaFetch::RateLimited {
+            message: if status == 429 {
+                "OpenCode limitou temporariamente as consultas; aguardando".into()
+            } else {
+                format!("OpenCode retornou HTTP {status}")
+            },
+            retry_after,
+        };
     }
     if !response.status().is_success() {
-        return Err(format!(
-            "OpenCode retornou HTTP {}",
-            response.status().as_u16()
-        ));
+        return QuotaFetch::Error(format!("OpenCode retornou HTTP {status}"));
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|_| "Resposta do OpenCode interrompida".to_owned())?;
+    let bytes = match response.bytes().await {
+        Ok(b) => b,
+        Err(_) => return QuotaFetch::Error("Resposta do OpenCode interrompida".to_owned()),
+    };
     if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err("Resposta do OpenCode excedeu o limite seguro".into());
+        return QuotaFetch::Error("Resposta do OpenCode excedeu o limite seguro".into());
     }
-    let payload: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "Resposta JSON do OpenCode inválida".to_owned())?;
-    Ok(parse_opencode_usage(&payload))
+    let payload: Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return QuotaFetch::Error("Resposta JSON do OpenCode inválida".to_owned()),
+    };
+    QuotaFetch::Windows(parse_opencode_usage(&payload))
 }
 
 pub(crate) fn parse_opencode_usage(value: &Value) -> Vec<QuotaWindow> {

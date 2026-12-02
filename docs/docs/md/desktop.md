@@ -1,4 +1,4 @@
-# Nova geração desktop (Tauri 2 · v0.5.0)
+# Nova geração desktop (Tauri 2 · v0.5.1)
 
 O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), mantendo o escritório voxel, os cards e a privacidade da edição anterior, com configurações em 6 abas, visual Retrô, simulador Turing no PC e empacotamento dedicado para Windows.
 

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install · QuotaDesk Docs</title>
-<meta name="description" content="Install QuotaDesk 0.5.0 (Tauri 2) using the Windows installer, the portable .zip package or a single PowerShell command — nothing to build and no admin rights required.">
+<meta name="description" content="Install QuotaDesk 0.5.1 (Tauri 2) using the Windows installer, the portable .zip package or a single PowerShell command — nothing to build and no admin rights required.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/en/docs/install.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/install.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/install.html">
 <link rel="alternate" type="text/markdown" href="md/install.md">
 <meta property="og:title" content="Install · QuotaDesk Docs">
-<meta property="og:description" content="Install QuotaDesk 0.5.0 (Tauri 2) using the Windows installer, the portable .zip package or a single PowerShell command — nothing to build and no admin rights required.">
+<meta property="og:description" content="Install QuotaDesk 0.5.1 (Tauri 2) using the Windows installer, the portable .zip package or a single PowerShell command — nothing to build and no admin rights required.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/en/docs/install.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -42,7 +42,7 @@
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Documentation">
-<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html" aria-current="page">Install</a></li><li><a href="desktop.html">Desktop generation (Tauri 2 · v0.5.0)</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html" aria-current="page">Install</a></li><li><a href="desktop.html">Desktop generation (Tauri 2 · v0.5.1)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Connect</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Connect Codex</a></li><li><a href="connect-claude.html">Connect Claude Code</a></li><li><a href="connect-antigravity.html">Connect Antigravity</a></li><li><a href="connect-magnific.html">Connect Magnific</a></li><li><a href="connect-openrouter.html">Connect OpenRouter</a></li><li><a href="connect-figma.html">Connect Figma</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-use">Use</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Use the panel</a></li><li><a href="settings.html">Settings</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">More</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacy and security</a></li><li><a href="develop.html">Develop</a></li><li><a href="add-provider.html">Add a provider</a></li></ul></div>
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Get started</li><li><span aria-current="page">Install</span></li></ol></nav>
       <h1>Install</h1>
-      <p class="lead">Install QuotaDesk <strong>0.5.0</strong> (Tauri 2) using the Windows installer, the portable <code>.zip</code> package or a single PowerShell command — nothing to build and no admin rights required.</p>
+      <p class="lead">Install QuotaDesk <strong>0.5.1</strong> (Tauri 2) using the Windows installer, the portable <code>.zip</code> package or a single PowerShell command — nothing to build and no admin rights required.</p>
       <div class="page-actions" role="group" aria-label="Page actions">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Ask about this page</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -69,7 +69,7 @@
 </div>
       <div class="prose">
 <h2 id="install-options-windows-1011">Install options (Windows 10/11)<a class="anchor" href="#install-options-windows-1011" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul><li><strong>Windows Installer (<code>QuotaDesk-0.5.0-win-x64-setup.exe</code>):</strong> download from <a href="https://github.com/srbunnie/QuotaDesk/releases/latest" target="_blank" rel="noopener">Releases</a> and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.</li><li><strong>MSI Installer (<code>QuotaDesk-0.5.0-win-x64.msi</code>):</strong> machine-wide (<code>perMachine</code>) installer, also with offline WebView2 bundled.</li><li><strong>Portable (<code>.zip</code>):</strong> download <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip" target="_blank" rel="noopener"><code>QuotaDesk-win-x64.zip</code></a>, extract and run <code>QuotaDesk.exe</code>.</li></ul>
+<ul><li><strong>Windows Installer (<code>QuotaDesk-0.5.1-win-x64-setup.exe</code>):</strong> download from <a href="https://github.com/srbunnie/QuotaDesk/releases/latest" target="_blank" rel="noopener">Releases</a> and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.</li><li><strong>MSI Installer (<code>QuotaDesk-0.5.1-win-x64.msi</code>):</strong> machine-wide (<code>perMachine</code>) installer, also with offline WebView2 bundled.</li><li><strong>Portable (<code>.zip</code>):</strong> download <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip" target="_blank" rel="noopener"><code>QuotaDesk-win-x64.zip</code></a>, extract and run <code>QuotaDesk.exe</code>.</li></ul>
 <h2 id="one-click-install-powershell">One-click install (PowerShell)<a class="anchor" href="#one-click-install-powershell" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Open PowerShell and paste:</p>
 <pre data-lang="powershell"><code class="language-powershell">irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex</code></pre>
@@ -94,7 +94,7 @@ npm run package:windows  # build .exe, portable .zip, -setup.exe, .msi and SHA25
 <h2 id="next-step">Next step<a class="anchor" href="#next-step" aria-hidden="true" tabindex="-1">#</a></h2>
 <p><a href="connect-codex.html">Connect your first tool</a>. Codex, Antigravity and Figma work on their own; Claude Code needs a one-time setup.</p>
       </div>
-      <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="index.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Overview</span></a><a class="pager-next" href="desktop.html" rel="next"><span class="pager-label">Next <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Desktop generation (Tauri 2 · v0.5.0)</span></a></nav>
+      <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="index.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Overview</span></a><a class="pager-next" href="desktop.html" rel="next"><span class="pager-label">Next <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Desktop generation (Tauri 2 · v0.5.1)</span></a></nav>
     </article>
   </main>
 

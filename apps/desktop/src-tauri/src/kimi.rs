@@ -1,22 +1,23 @@
 use crate::codex::{QuotaSnapshot, QuotaWindow};
+use crate::provider_core::{QuotaFetch, RefreshGate, parse_retry_after};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
 
 const KIMI_CODE_BASE_URL: &str = "https://api.kimi.com/coding/v1";
-const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(180);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct KimiQuotaCache {
     snapshot: Mutex<QuotaSnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: RefreshGate,
 }
 
 impl KimiQuotaCache {
@@ -31,27 +32,15 @@ impl KimiQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < REFRESH_INTERVAL) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire(REFRESH_INTERVAL, force) else {
             return;
-        }
+        };
 
-        let result = read_quota().await;
+        let result = fetch_quota().await;
         let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
-            Ok(windows) => {
+            QuotaFetch::Windows(windows) => {
                 *snapshot = QuotaSnapshot {
                     windows,
                     resets: None,
@@ -61,11 +50,22 @@ impl KimiQuotaCache {
                     stale: false,
                     error: None,
                 };
+                permit.mark_success();
             }
-            Err(message) => {
+            QuotaFetch::RateLimited {
+                message,
+                retry_after,
+            } => {
                 snapshot.last_attempt_at = Some(now);
                 snapshot.stale = !snapshot.windows.is_empty();
                 snapshot.error = Some(message);
+                permit.mark_rate_limited(retry_after);
+            }
+            QuotaFetch::Error(message) => {
+                snapshot.last_attempt_at = Some(now);
+                snapshot.stale = !snapshot.windows.is_empty();
+                snapshot.error = Some(message);
+                permit.mark_error();
             }
         }
     }
@@ -203,41 +203,73 @@ fn read_local_kimi_sign_in() -> Result<(String, Zeroizing<String>), String> {
 }
 
 pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
-    let (api_url, token) = read_local_kimi_sign_in()?;
-    let client = reqwest::Client::builder()
+    match fetch_quota().await {
+        QuotaFetch::Windows(windows) => Ok(windows),
+        QuotaFetch::RateLimited { message, .. } | QuotaFetch::Error(message) => Err(message),
+    }
+}
+
+async fn fetch_quota() -> QuotaFetch {
+    let (api_url, token) = match read_local_kimi_sign_in() {
+        Ok(pair) => pair,
+        Err(err) => return QuotaFetch::Error(err),
+    };
+    let client = match reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| "Não foi possível preparar a consulta ao Kimi".to_owned())?;
+    {
+        Ok(c) => c,
+        Err(_) => {
+            return QuotaFetch::Error("Não foi possível preparar a consulta ao Kimi".to_owned());
+        }
+    };
 
-    let response = client
+    let response = match client
         .get(format!("{api_url}/usages"))
         .bearer_auth(&*token)
         .header("Accept", "application/json")
         .send()
         .await
-        .map_err(|_| "Falha ao consultar a cota do Kimi".to_owned())?;
+    {
+        Ok(r) => r,
+        Err(_) => return QuotaFetch::Error("Falha ao consultar a cota do Kimi".to_owned()),
+    };
 
-    if response.status().as_u16() == 401 || response.status().as_u16() == 403 {
-        return Err("Sessão local do Kimi expirada ou não autorizada".into());
+    let status = response.status().as_u16();
+    if status == 401 || status == 403 {
+        return QuotaFetch::Error("Sessão local do Kimi expirada ou não autorizada".into());
+    }
+    if status == 429 || status >= 500 {
+        let retry_after = parse_retry_after(response.headers());
+        return QuotaFetch::RateLimited {
+            message: if status == 429 {
+                "Kimi limitou temporariamente as consultas; aguardando".into()
+            } else {
+                format!("Kimi retornou HTTP {status}")
+            },
+            retry_after,
+        };
     }
     if !response.status().is_success() {
-        return Err(format!("Kimi retornou HTTP {}", response.status().as_u16()));
+        return QuotaFetch::Error(format!("Kimi retornou HTTP {status}"));
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|_| "Resposta do Kimi interrompida".to_owned())?;
+    let bytes = match response.bytes().await {
+        Ok(b) => b,
+        Err(_) => return QuotaFetch::Error("Resposta do Kimi interrompida".to_owned()),
+    };
     if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err("Resposta do Kimi excedeu o limite seguro".into());
+        return QuotaFetch::Error("Resposta do Kimi excedeu o limite seguro".into());
     }
-    let payload: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Resposta JSON do Kimi inválida".to_owned())?;
+    let payload: Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return QuotaFetch::Error("Resposta JSON do Kimi inválida".to_owned()),
+    };
     let windows = parse_kimi_usage(&payload);
     if windows.is_empty() {
-        return Err("Kimi não retornou janelas de cota reconhecidas".into());
+        return QuotaFetch::Error("Kimi não retornou janelas de cota reconhecidas".into());
     }
-    Ok(windows)
+    QuotaFetch::Windows(windows)
 }
 
 pub(crate) fn parse_kimi_usage(value: &Value) -> Vec<QuotaWindow> {

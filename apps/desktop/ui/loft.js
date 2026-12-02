@@ -2370,7 +2370,7 @@ function renderConnections() {
     enabled.checked = connection.enabled;
     enabled.setAttribute("aria-label", `Ativar ${connection.displayName}`);
     enabled.addEventListener("change", async () => {
-      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); void refreshAllProviders(true); }
+      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); void refreshAllProviders(false); }
       catch (error) { enabled.checked = connection.enabled; connectionStatus.textContent = String(error); }
     });
 
@@ -2500,7 +2500,7 @@ function renderConnections() {
           verificationResults.delete(connection.id);
           await loadConnections();
           connectionStatus.textContent = "Conexão e credencial local removidas.";
-          void refreshAllProviders(true);
+          void refreshAllProviders(false);
         } catch (error) { connectionStatus.textContent = String(error); }
       });
       const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Cancelar";
@@ -2541,7 +2541,7 @@ async function verifyAllConnections(statusTarget = connectionStatus, rerenderWel
   renderConnections();
   if (rerenderWelcome) renderWelcomeProviders();
   statusTarget.textContent = `Verificação concluída: ${okCount}/${active.length} provedor(es) respondendo.`;
-  void refreshAllProviders(true);
+  void refreshAllProviders(false);
 }
 
 async function reinstallConnection(connection, button, rerenderWelcome = false) {
@@ -2579,7 +2579,7 @@ async function reinstallConnection(connection, button, rerenderWelcome = false) 
     await loadConnections();
     if (rerenderWelcome) renderWelcomeProviders();
     statusTarget.textContent = `${connection.displayName} reinstalado: ${result.message}`;
-    void refreshAllProviders(true);
+    void refreshAllProviders(false);
   } catch (error) {
     statusTarget.textContent = String(error);
   } finally {
@@ -2735,7 +2735,7 @@ async function activateProviderConnection(provider, option, button, statusTarget
     await loadConnections();
     rerender();
     statusTarget.textContent = `${provider.label} conectado.`;
-    void refreshAllProviders(true);
+    void refreshAllProviders(false);
   } catch (error) {
     statusTarget.textContent = String(error);
     button.disabled = false;
@@ -2934,9 +2934,7 @@ loftAnimationReady = true;
 render();
 if (uiDemoMode) applyDemoData();
 else { await refreshStatuses(); await refreshPendingSessions(); }
-startLoftAnimation();
 if (!uiDemoMode) setInterval(() => { if (panelVisible && visibleProviders.includes("figma")) void refreshFigmaHealth(); }, 15 * 60 * 1000);
-scheduleProviderPolling(refreshIntervalSeconds);
 function scheduleTuringPaging(seconds = turingPageSeconds) {
   if (turingPageTimer) {
     window.clearInterval(turingPageTimer);

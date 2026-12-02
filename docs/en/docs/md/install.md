@@ -1,11 +1,11 @@
 # Install
 
-Install QuotaDesk **0.5.0** (Tauri 2) using the Windows installer, the portable `.zip` package or a single PowerShell command — nothing to build and no admin rights required.
+Install QuotaDesk **0.5.1** (Tauri 2) using the Windows installer, the portable `.zip` package or a single PowerShell command — nothing to build and no admin rights required.
 
 ## Install options (Windows 10/11)
 
-- **Windows Installer (`QuotaDesk-0.5.0-win-x64-setup.exe`):** download from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
-- **MSI Installer (`QuotaDesk-0.5.0-win-x64.msi`):** machine-wide (`perMachine`) installer, also with offline WebView2 bundled.
+- **Windows Installer (`QuotaDesk-0.5.1-win-x64-setup.exe`):** download from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
+- **MSI Installer (`QuotaDesk-0.5.1-win-x64.msi`):** machine-wide (`perMachine`) installer, also with offline WebView2 bundled.
 - **Portable (`.zip`):** download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract and run `QuotaDesk.exe`.
 
 ## One-click install (PowerShell)

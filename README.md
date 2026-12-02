@@ -7,7 +7,7 @@
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%2F11-0078D4)
 ![Tauri](https://img.shields.io/badge/Tauri-2%20%C2%B7%20Rust-24C8DB)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.5.0-orange)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-0.5.1-orange)
 
 **Saiba quanto ainda dá para usar das suas IAs, sem abrir nenhuma. Um escritório animado fica no canto da tela: cada IA tem um personagem, que trabalha quando ela trabalha, chama você quando ela precisa e avisa antes do limite acabar.**
 
@@ -34,8 +34,8 @@ irm https://raw.githubusercontent.com/srbunnie/QuotaDesk/main/install.ps1 | iex
 Baixa o pacote portátil mais recente em [Releases](../../releases/latest), instala em `%LOCALAPPDATA%\Programs\QuotaDesk`, cria atalhos no Menu Iniciar e na Área de Trabalho e abre o painel — sem precisar de administrador.
 
 Se preferir escolher o formato em [Releases](../../releases/latest):
-- **Instalador Windows (`.exe` NSIS):** `QuotaDesk-0.5.0-win-x64-setup.exe` — instala por usuário (sem administrador), com runtime WebView2 offline embutido e opção de iniciar com o Windows.
-- **Instalador MSI:** `QuotaDesk-0.5.0-win-x64.msi` — instalador corporativo/por máquina (`perMachine`).
+- **Instalador Windows (`.exe` NSIS):** `QuotaDesk-0.5.1-win-x64-setup.exe` — instala por usuário (sem administrador), com runtime WebView2 offline embutido e opção de iniciar com o Windows.
+- **Instalador MSI:** `QuotaDesk-0.5.1-win-x64.msi` — instalador corporativo/por máquina (`perMachine`).
 - **Portátil (`.zip`):** [`QuotaDesk-win-x64.zip`](../../releases/latest/download/QuotaDesk-win-x64.zip) — extraia e abra `QuotaDesk.exe`.
 
 **Compilar e empacotar a partir do repositório.** Requer Node.js e toolchain Rust (`stable` + MSVC no Windows):
@@ -113,7 +113,7 @@ O passo a passo de cada uma, com o que fazer quando algo não aparece, está em 
 - **Clima (opcional):** **Configurações › Conexões › Clima** (busque sua cidade ou digite coordenadas).
 - **Configurações (6 abas):** Geral, Conexões, Monitores, Aparência, Avisos e Dados.
 
-<p align="center"><img src="docs/assets/screens/settings.png" alt="Janela de configurações v0.5.0 com as seis abas" width="470"></p>
+<p align="center"><img src="docs/assets/screens/settings.png" alt="Janela de configurações v0.5.1 com as seis abas" width="470"></p>
 
 ## Privacidade e segurança
 
