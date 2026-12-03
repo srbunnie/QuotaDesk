@@ -355,6 +355,52 @@ async fn read_server_status() -> Result<AntigravitySnapshot, ReadError> {
 }
 
 async fn discover_local_servers() -> Result<Discovery, String> {
+    let mut rows = timeout(DISCOVERY_TIMEOUT, discovery_rows())
+        .await
+        .map_err(|_| "Descoberta do servidor Antigravity excedeu 10 segundos".to_owned())??;
+    let mut protected = 0;
+    let servers = rows
+        .drain(..)
+        .filter_map(|mut row| {
+            if !is_antigravity_path(&row.executable_path) {
+                return None;
+            }
+            if row.csrf_token.is_empty() {
+                if !row.host_bridge && !row.hub_discovery {
+                    return None;
+                }
+                // The hub writes its own discovery file; without it the token stays private when host-bridge is active.
+                return match read_hub_discovery(row.process_id, &row.ports) {
+                    Some((csrf, port)) => Some(LocalServer {
+                        pid: row.process_id,
+                        csrf,
+                        ports: vec![port],
+                    }),
+                    None => {
+                        if row.host_bridge {
+                            protected += 1;
+                        }
+                        None
+                    }
+                };
+            }
+            let csrf = std::mem::take(&mut row.csrf_token);
+            Some(LocalServer {
+                pid: row.process_id,
+                csrf,
+                ports: std::mem::take(&mut row.ports)
+                    .into_iter()
+                    .filter(|port| *port != 0)
+                    .collect(),
+            })
+        })
+        .collect();
+    Ok(Discovery { servers, protected })
+}
+
+/// Windows: Antigravity's `language_server` / `agy.exe` processes, their token and listening ports via CIM.
+#[cfg(not(target_os = "macos"))]
+async fn discovery_rows() -> Result<Vec<DiscoveryRow>, String> {
     let script = r#"
 $rows = @(Get-CimInstance Win32_Process -Filter "name like 'language_server%' or name = 'agy.exe'" | ForEach-Object {
     $path = $_.ExecutablePath
@@ -411,45 +457,116 @@ ConvertTo-Json -InputObject $rows -Compress
             _ => Err("Resposta de descoberta do Antigravity inválida".to_owned()),
         });
     stdout.zeroize();
-    let mut rows = rows?;
-    let mut protected = 0;
-    let servers = rows
-        .drain(..)
-        .filter_map(|mut row| {
-            if !is_antigravity_path(&row.executable_path) {
-                return None;
-            }
-            if row.csrf_token.is_empty() {
-                if !row.host_bridge && !row.hub_discovery {
-                    return None;
-                }
-                // The hub writes its own discovery file; without it the token stays private when host-bridge is active.
-                return match read_hub_discovery(row.process_id, &row.ports) {
-                    Some((csrf, port)) => Some(LocalServer {
-                        pid: row.process_id,
-                        csrf,
-                        ports: vec![port],
-                    }),
-                    None => {
-                        if row.host_bridge {
-                            protected += 1;
-                        }
-                        None
-                    }
-                };
-            }
-            let csrf = std::mem::take(&mut row.csrf_token);
-            Some(LocalServer {
-                pid: row.process_id,
-                csrf,
-                ports: std::mem::take(&mut row.ports)
-                    .into_iter()
-                    .filter(|port| *port != 0)
-                    .collect(),
-            })
-        })
+    rows
+}
+
+/// macOS: the `language_server` bundled in Antigravity.app, found with the system `ps`; its loopback ports come
+/// from `lsof`. The token is taken from the command line or, failing that, from the hub discovery file.
+#[cfg(target_os = "macos")]
+async fn discovery_rows() -> Result<Vec<DiscoveryRow>, String> {
+    let listing = run_tool("/bin/ps", &["-axww", "-o", "pid=,comm="], true)
+        .await
+        .ok_or_else(|| {
+            "Não foi possível consultar os processos locais do Antigravity".to_owned()
+        })?;
+    let candidates: Vec<(u32, String)> = parse_process_listing(&listing)
+        .into_iter()
+        .filter(|(_, path)| is_antigravity_path(path))
+        .take(8)
         .collect();
-    Ok(Discovery { servers, protected })
+    let mut rows = Vec::new();
+    for (pid, path) in candidates {
+        let pid_text = pid.to_string();
+        let mut command_line =
+            run_tool("/bin/ps", &["-ww", "-o", "command=", "-p", &pid_text], true)
+                .await
+                .unwrap_or_default();
+        let csrf_token = csrf_from_command_line(&command_line).unwrap_or_default();
+        let host_bridge = command_line.contains("--read_host_bridge_token_from_stdin");
+        command_line.zeroize();
+        // lsof exits with 1 when the process has no listening socket; its output is still meaningful.
+        let ports = run_tool(
+            "/usr/sbin/lsof",
+            &["-nP", "-a", "-p", &pid_text, "-iTCP", "-sTCP:LISTEN", "-Fn"],
+            false,
+        )
+        .await
+        .map(|text| parse_lsof_listening_ports(&text))
+        .unwrap_or_default();
+        rows.push(DiscoveryRow {
+            process_id: pid,
+            executable_path: path,
+            csrf_token,
+            host_bridge,
+            hub_discovery: true,
+            ports,
+        });
+    }
+    Ok(rows)
+}
+
+#[cfg(target_os = "macos")]
+async fn run_tool(program: &str, args: &[&str], require_success: bool) -> Option<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .ok()?;
+    if (require_success && !output.status.success()) || output.stdout.len() > 1024 * 1024 {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+/// `ps -o pid=,comm=` lines: the pid, then the full executable path (which may contain spaces).
+#[cfg(any(target_os = "macos", test))]
+fn parse_process_listing(text: &str) -> Vec<(u32, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let (pid, path) = line.trim_start().split_once(char::is_whitespace)?;
+            Some((pid.parse().ok()?, path.trim().to_owned()))
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn csrf_from_command_line(command_line: &str) -> Option<String> {
+    let mut parts = command_line.split_whitespace();
+    while let Some(part) = parts.next() {
+        let value = if part == "--csrf_token" {
+            parts.next()?
+        } else if let Some(value) = part.strip_prefix("--csrf_token=") {
+            value
+        } else {
+            continue;
+        };
+        let value = value.trim_matches('"');
+        return (!value.is_empty() && value.len() <= 256).then(|| value.to_owned());
+    }
+    None
+}
+
+/// Ports from `lsof -Fn` name lines (`n127.0.0.1:65217`), loopback only.
+#[cfg(any(target_os = "macos", test))]
+fn parse_lsof_listening_ports(text: &str) -> Vec<u16> {
+    let mut ports: Vec<u16> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix('n'))
+        .filter_map(|name| {
+            let (host, port) = name.rsplit_once(':')?;
+            matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+                .then(|| port.parse().ok())
+                .flatten()
+        })
+        .filter(|port| *port != 0)
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
 }
 
 const MAX_HUB_FILE_BYTES: u64 = 16 * 1024;
@@ -523,6 +640,23 @@ fn parse_hub_file(bytes: &[u8], pid: u32, listening: &[u16]) -> Option<(String, 
     Some((std::mem::take(&mut hub.csrf_token), hub.http_port))
 }
 
+#[cfg(target_os = "macos")]
+fn is_antigravity_path(path: &str) -> bool {
+    let home = std::env::var("HOME").unwrap_or_default();
+    is_antigravity_macos_path(path, &home)
+}
+
+/// The server bundled in Antigravity.app, in /Applications or ~/Applications, or the `agy` CLI in ~/.gemini/bin.
+#[cfg(any(target_os = "macos", test))]
+fn is_antigravity_macos_path(path: &str, home: &str) -> bool {
+    let bundled = path.ends_with("/Antigravity.app/Contents/Resources/bin/language_server")
+        && (path.starts_with("/Applications/")
+            || (!home.is_empty() && path.starts_with(&format!("{home}/Applications/"))));
+    let gemini = !home.is_empty() && path.starts_with(&format!("{home}/.gemini/bin/"));
+    bundled || gemini
+}
+
+#[cfg(not(target_os = "macos"))]
 fn is_antigravity_path(path: &str) -> bool {
     let path = path.to_ascii_lowercase().replace('/', "\\");
     let local_programs = std::env::var("LOCALAPPDATA")
@@ -898,6 +1032,51 @@ mod tests {
     }
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn macos_discovery_helpers_find_the_bundled_server_its_token_and_loopback_ports() {
+        let listing = "  101 /sbin/launchd\n 6269 /Applications/Antigravity.app/Contents/Resources/bin/language_server\n 6300 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)\n";
+        let rows = parse_process_listing(listing);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows[2].1,
+            "/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)"
+        );
+        let home = "/Users/someone";
+        assert!(is_antigravity_macos_path(&rows[1].1, home));
+        assert!(!is_antigravity_macos_path(&rows[2].1, home));
+        assert!(is_antigravity_macos_path(
+            &format!("{home}/Applications/Antigravity.app/Contents/Resources/bin/language_server"),
+            home
+        ));
+        assert!(is_antigravity_macos_path(
+            &format!("{home}/.gemini/bin/agy"),
+            home
+        ));
+        assert!(!is_antigravity_macos_path(
+            "/tmp/Antigravity.app/Contents/Resources/bin/language_server",
+            home
+        ));
+
+        assert_eq!(
+            csrf_from_command_line(
+                "language_server --standalone --csrf_token abc-123 --app_data_dir antigravity"
+            )
+            .as_deref(),
+            Some("abc-123")
+        );
+        assert_eq!(
+            csrf_from_command_line("agy --csrf_token=\"xyz\"").as_deref(),
+            Some("xyz")
+        );
+        assert_eq!(
+            csrf_from_command_line("language_server --read_host_bridge_token_from_stdin"),
+            None
+        );
+
+        let lsof = "p6269\nf14\nn127.0.0.1:65217\nf15\nn127.0.0.1:65216\nf16\nn*:7000\nf17\nn[::1]:65217\n";
+        assert_eq!(parse_lsof_listening_ports(lsof), vec![65216, 65217]);
+    }
 
     #[test]
     fn parses_grouped_limits_and_ignores_amount_buckets() {
