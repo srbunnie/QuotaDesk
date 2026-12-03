@@ -7,7 +7,7 @@ Uma configuração única no `settings.json` do Claude Code liga a cota exata e 
 ## As fontes de leitura
 
 1. **statusLine do Claude Code no terminal (exata):** após cada resposta no terminal, o Claude Code entrega os limites exatos da assinatura ao script do QuotaDesk, com validade de 30 minutos para leitura exata.
-2. **Histórico do app Claude (desktop):** quando o `statusLine` ainda não foi configurado ou tem mais de 30 min sem rodar, o QuotaDesk usa o histórico local como reserva e marca os valores com `~` (estimado).
+2. **Histórico do app Claude (desktop):** quando o `statusLine` ainda não foi configurado ou tem mais de 30 min sem rodar, o QuotaDesk usa o histórico local como reserva e marca os valores com `~` (estimado). Ele fica em `%APPDATA%\Claude\plan-usage-history.json` no Windows e em `~/Library/Application Support/Claude/plan-usage-history.json` no macOS, e só recebe amostras enquanto o app Claude está aberto.
 3. **Hooks locais:** dizem em tempo real se a sessão está trabalhando, esperando você ou parada.
 4. **Anthropic API (opcional):** cadastrada em **Configurações › Conexões › + Adicionar** com uma chave Admin/Analytics própria para acompanhar gasto mensal em USD separadamente.
 

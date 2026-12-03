@@ -108,6 +108,10 @@ fn history_path() -> Option<PathBuf> {
             );
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(macos_history_path(std::path::Path::new(&home)));
+    }
     candidates
         .into_iter()
         .filter(|path| path.is_file())
@@ -116,6 +120,12 @@ fn history_path() -> Option<PathBuf> {
                 .and_then(|metadata| metadata.modified())
                 .ok()
         })
+}
+
+/// The Claude desktop app keeps its Electron profile under Application Support on macOS.
+#[cfg(any(target_os = "macos", test))]
+fn macos_history_path(home: &std::path::Path) -> PathBuf {
+    home.join("Library/Application Support/Claude/plan-usage-history.json")
 }
 
 fn parse_plan_history(document: &Value, now: SystemTime) -> QuotaSnapshot {
@@ -357,6 +367,16 @@ fn unavailable(message: &str) -> QuotaSnapshot {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn macos_history_lives_in_the_claude_app_profile() {
+        assert_eq!(
+            macos_history_path(std::path::Path::new("/Users/someone")),
+            PathBuf::from(
+                "/Users/someone/Library/Application Support/Claude/plan-usage-history.json"
+            )
+        );
+    }
 
     fn temp_file(name: &str, contents: &str) -> PathBuf {
         let path =

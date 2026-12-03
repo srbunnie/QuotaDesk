@@ -99,6 +99,8 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
   - Ao publicar o Tauri, a página de privacidade e a lista de destinos de rede do README precisam incluir `api.met.no`.
 - Frescor das leituras: os snapshots trazem `last_attempt_at` e `source_updated_at` além de `checked_at`. O cartão marca a leitura como atual, desatualizada (`stale`) ou sem sinal, e o tooltip mostra fonte, última leitura válida e última tentativa. A tela Turing usa um LED por sala, apaga o monitor das salas sem leitura e mostra relógio, clima e estado geral da página. O botão de atualizar ganhou um anel com a contagem até a próxima consulta (cinza com o painel oculto). F11 alterna o modo compacto, e o cartão mostra até três janelas de cota, ordenadas por 5 h, semanal e mensal.
 
+- Cota de assinatura Claude no macOS (2026-12-02): o histórico `plan-usage-history.json` do app Claude também é procurado em `~/Library/Application Support/Claude/`; antes só os caminhos do Windows eram lidos e o card ficava sem leitura. Validado no `tauri dev` em macOS: 5 h e semanal iguais à última amostra do arquivo, marcadas como desatualizadas quando a amostra tem mais de 40 minutos. O statusLine do Claude Code (limites exatos e horário de renovação) continua só em PowerShell.
+
 ## Ainda falta no Windows
 
 

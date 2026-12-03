@@ -51,7 +51,7 @@ Where to find the actions mentioned below:
 Claude Code has three sources, from most to least accurate:
 
 1. **Claude Code statusLine in the terminal:** exact percentages and reset times.
-2. **Claude app (desktop) history:** samples every ~15 min. QuotaDesk uses it on its own when there is no statusLine and marks the values with `~` (estimated).
+2. **Claude app (desktop) history:** samples every ~15 min. QuotaDesk uses it on its own when there is no statusLine and marks the values with `~` (estimated). The file is the Claude app's `plan-usage-history.json`: in `%APPDATA%\Claude\` on Windows and in `~/Library/Application Support/Claude/` on macOS. The Claude app only records samples while it is open.
 3. **Hooks:** tell you in real time whether a session is working, waiting for you or idle.
 
 The steps below turn on sources 1 and 3.
