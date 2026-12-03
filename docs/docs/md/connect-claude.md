@@ -25,6 +25,7 @@ Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente na 
 
 - Substitua `<seu-usuario>` pelo seu usuário do Windows ao montar o caminho completo (`C:\Users\<seu-usuario>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`).
 - Ao atualizar de uma versão anterior (como `.NET 10.0` / `0.4.0`), confira se o seu `settings.json` **não ficou apontando** para pastas antigas (`Desktop\Git Projects\...` ou `%LOCALAPPDATA%\Programs\QuotaDesk`), pois nesse caso o novo app não receberá as leituras exatas.
+- No macOS, o script é em `sh`, lê o JSON com o `plutil` do sistema e fica em `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`.
 
 ## 2. Edite o `settings.json` do Claude Code
 
@@ -39,23 +40,32 @@ Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente na 
 }
 ```
 
+No macOS, edite `~/.claude/settings.json`:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 Se também quiser os avisos instantâneos de permissão/pergunta e animação em tempo real, mescle o bloco `hooks` de `claude-settings-additions.template.json` (porta local `127.0.0.1:32871`) sem apagar seus hooks existentes. O Claude Code aceita apenas um `statusLine`.
 
 ## 3. Confira
 
 1. Com o QuotaDesk aberto, abra o Claude Code **no terminal** e envie qualquer mensagem.
-2. O card do Claude passa a exibir as cotas sem `~` (e sem sufixo antigo), gravando apenas timestamp, percentual e renovação em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. O card do Claude passa a exibir as cotas sem `~` (e sem sufixo antigo), gravando apenas timestamp, percentual e renovação em `claude-limits.json` na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` no Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` no macOS).
 3. Quando o Claude pede permissão ou faz uma pergunta, o ícone de sino no topo exibe a contagem de pendências e o Windows mostra a notificação.
 
 ## Se não aparecer
 
 | Sintoma | O que fazer |
 |---|---|
-| *Sem dados de cota* ou valores com `~` | Confira se `statusLine` em `%USERPROFILE%\.claude\settings.json` aponta exatamente para `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` e envie uma mensagem no Claude Code de terminal. |
+| *Sem dados de cota* ou valores com `~` | Confira se `statusLine` em `%USERPROFILE%\.claude\settings.json` aponta exatamente para `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` e envie uma mensagem no Claude Code de terminal. No macOS, o caminho é `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. |
 | Caminho antigo após atualizar | Se você usava a versão `.NET 10.0` / pasta de código-fonte, troque o caminho antigo no `settings.json` do Claude pelo caminho em `com.quotadesk.opensource.dev`. |
 | *Porta local 32871 ocupada* | Outro processo usa a porta dos hooks ou há outra instância aberta. Feche a cópia duplicada e reabra. |
 | Estado de atividade nunca muda | Confirme se `hooks` está no `settings.json` e reinicie a sessão do Claude Code. |
 
 ## Privacidade
 
-O script `claude-statusline.ps1` grava apenas o horário, o percentual usado e o reset das janelas de 5 horas e semanal. Dos hooks, o QuotaDesk usa apenas id de sessão, nome de ferramenta, tipo de notificação e nome da pasta — nunca lê credenciais de login do Claude nem prompts/respostas.
+O script `claude-statusline.ps1` (ou `claude-statusline.sh`, no macOS) grava apenas o horário, o percentual usado e o reset das janelas de 5 horas e semanal. Dos hooks, o QuotaDesk usa apenas id de sessão, nome de ferramenta, tipo de notificação e nome da pasta — nunca lê credenciais de login do Claude nem prompts/respostas.

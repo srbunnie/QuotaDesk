@@ -14,7 +14,13 @@ A cota do Claude por assinatura vem de duas fontes locais, combinadas como no Wi
    "statusLine": { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<seu-usuario>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\"" }
    ```
 
-   Troque `<seu-usuario>` pelo seu usuário do Windows; o JSON não expande `%LOCALAPPDATA%`. A leitura vale como atual por 30 minutos.
+   Troque `<seu-usuario>` pelo seu usuário do Windows; o JSON não expande `%LOCALAPPDATA%`. No macOS, o app mantém `claude-statusline.sh` (lê o JSON com o `plutil` do sistema) e a chave fica:
+
+   ```json
+   "statusLine": { "type": "command", "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\"" }
+   ```
+
+   A leitura vale como atual por 30 minutos.
 2. **Histórico do app Claude de desktop:** amostras a cada ~15 minutos, gravadas só enquanto o app está aberto, sem horário de renovação. Serve de reserva.
 
 Vence a leitura mais recente. Quando o histórico é mais novo, ele é mostrado, mas mantém o horário de renovação exato que a linha de status conhece. Uma janela já renovada é descartada até a próxima leitura. Os percentuais ficam só em memória, com cache de 45 segundos. O botão **Verificar** consulta localmente Codex, Claude por assinatura e Antigravity. No Windows, credenciais Anthropic são protegidas com DPAPI; o teste dessa API só ocorre quando acionado pelo usuário.
