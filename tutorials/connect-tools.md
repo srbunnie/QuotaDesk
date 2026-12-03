@@ -75,6 +75,8 @@ When you launch QuotaDesk **v0.5.0**, it creates and maintains the script automa
 
 Note the full path with your Windows username, for example `C:\Users\<your-user>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
 
+On macOS the script is written in `sh` and lives at `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. It reads the JSON with `plutil`, which ships with macOS: no `jq` or Python needed.
+
 > If you upgraded from `.NET 10.0` (`0.4.0`), make sure `settings.json` does not still point to legacy folders (`Desktop\Git Projects\...` or `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edit Claude Code's `settings.json`
@@ -90,12 +92,21 @@ Note the full path with your Windows username, for example `C:\Users\<your-user>
 }
 ```
 
+On macOS the file is `~/.claude/settings.json` and the entry looks like this (the shell expands `$HOME`):
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 If you also want real-time pending alerts and animations, merge the `hooks` section from `claude-settings-additions.template.json` without overwriting your existing hooks. Claude Code accepts one `statusLine`.
 
 ### 3. Check it
 
 1. With QuotaDesk running, open Claude Code **in the terminal** and send any message.
-2. The Claude card displays limits without `~` and writes `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. The Claude card displays limits without `~` and writes `claude-limits.json` to the profile folder (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` on Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` on macOS). The terminal status line shows `Claude 5h: N% restante`.
 3. While Claude works, the character types; when it asks for permission, the bell icon lights up with the pending counter and Windows notifies you.
 
 ### Keep the limit up to date without opening the terminal

@@ -13,8 +13,15 @@ const CACHE_FOR: Duration = Duration::from_secs(45);
 const STATUS_LINE_FRESH_FOR: Duration = Duration::from_secs(30 * 60);
 const MAX_STATUS_LINE_BYTES: u64 = 64 * 1024;
 /// The script Claude Code runs as its statusLine; written to the profile folder so its path never moves.
+/// Windows runs it with PowerShell; macOS with `sh`, reading JSON through the bundled `plutil`.
+#[cfg(windows)]
 pub const STATUS_LINE_SCRIPT: &str = include_str!("../../claude-statusline.ps1");
+#[cfg(windows)]
 pub const STATUS_LINE_SCRIPT_NAME: &str = "claude-statusline.ps1";
+#[cfg(not(windows))]
+pub const STATUS_LINE_SCRIPT: &str = include_str!("../../claude-statusline.sh");
+#[cfg(not(windows))]
+pub const STATUS_LINE_SCRIPT_NAME: &str = "claude-statusline.sh";
 const STATUS_LINE_CACHE_NAME: &str = "claude-limits.json";
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -24,20 +31,37 @@ pub fn set_data_dir(path: PathBuf) {
     let _ = DATA_DIR.set(path);
 }
 
-/// Keeps an up-to-date copy of the statusLine script in the profile folder (UTF-8 with BOM, CRLF, as Windows
-/// PowerShell 5.1 needs), rewriting it only when its content changed.
+/// Keeps an up-to-date copy of the statusLine script in the profile folder, rewriting it only when its content
+/// changed. Windows PowerShell 5.1 needs UTF-8 with BOM and CRLF; `sh` needs LF and the executable bit.
+/// Other systems get no script: the `sh` version depends on macOS's `plutil`.
 pub fn install_status_line_script(data_dir: &std::path::Path) -> std::io::Result<PathBuf> {
+    if !cfg!(any(windows, target_os = "macos")) {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
     let path = data_dir.join(STATUS_LINE_SCRIPT_NAME);
-    let body = STATUS_LINE_SCRIPT
-        .trim_start_matches('\u{feff}')
-        .replace("\r\n", "\n")
-        .replace('\n', "\r\n");
-    let mut bytes = vec![0xEF, 0xBB, 0xBF];
-    bytes.extend_from_slice(body.as_bytes());
+    let bytes = status_line_script_bytes(STATUS_LINE_SCRIPT, cfg!(windows));
     if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-        std::fs::write(&path, bytes)?;
+        std::fs::write(&path, &bytes)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)?.permissions().mode();
+        if mode & 0o777 != 0o755 {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+        }
     }
     Ok(path)
+}
+
+fn status_line_script_bytes(script: &str, windows: bool) -> Vec<u8> {
+    let body = script.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    if !windows {
+        return body.into_bytes();
+    }
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(body.replace('\n', "\r\n").as_bytes());
+    bytes
 }
 
 pub fn cached_plan_history(force: bool) -> QuotaSnapshot {
@@ -357,6 +381,32 @@ fn unavailable(message: &str) -> QuotaSnapshot {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn status_line_script_uses_each_shells_line_endings() {
+        let windows = status_line_script_bytes("\u{feff}a\r\nb\n", true);
+        assert_eq!(windows, b"\xEF\xBB\xBFa\r\nb\r\n");
+        let unix = status_line_script_bytes("#!/bin/sh\r\necho ok\n", false);
+        assert_eq!(unix, b"#!/bin/sh\necho ok\n");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installs_an_executable_sh_status_line_on_macos() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("quotadesk-statusline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = install_status_line_script(&dir).unwrap();
+        assert_eq!(path.file_name().unwrap(), "claude-statusline.sh");
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"#!/bin/sh\n"));
+        assert!(!bytes.contains(&b'\r'));
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn temp_file(name: &str, contents: &str) -> PathBuf {
         let path =
