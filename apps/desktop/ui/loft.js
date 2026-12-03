@@ -3880,9 +3880,51 @@ exitConfirmButton.addEventListener("click", async () => {
   }
   await window.__TAURI__.core.invoke("exit_application");
 });
+// macOS ignores startDragging here: the request reaches tao after the mouse-down was handled, so
+// NSApp has no current event to drag with. Follow the pointer and move the window ourselves instead.
+const isMacPlatform = /Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
+let manualDrag = null;
+async function startManualDrag(event) {
+  const current = window.__TAURI__?.window?.getCurrentWindow?.();
+  const PhysicalPosition = window.__TAURI__?.dpi?.PhysicalPosition;
+  if (!current || !PhysicalPosition) return;
+  const drag = { startX: event.screenX, startY: event.screenY, lastX: event.screenX, lastY: event.screenY, origin: null, scale: 1, frame: 0 };
+  manualDrag = drag;
+  try {
+    const [origin, scale] = await Promise.all([current.outerPosition(), current.scaleFactor()]);
+    drag.origin = origin;
+    drag.scale = scale;
+  } catch {
+    if (manualDrag === drag) manualDrag = null;
+    return;
+  }
+  const move = () => {
+    drag.frame = 0;
+    if (manualDrag !== drag || !drag.origin) return;
+    const x = Math.round(drag.origin.x + (drag.lastX - drag.startX) * drag.scale);
+    const y = Math.round(drag.origin.y + (drag.lastY - drag.startY) * drag.scale);
+    void current.setPosition(new PhysicalPosition(x, y)).catch(() => {});
+  };
+  drag.schedule = () => { if (!drag.frame) drag.frame = requestAnimationFrame(move); };
+  drag.schedule();
+}
+window.addEventListener("mousemove", (event) => {
+  if (!manualDrag) return;
+  if ((event.buttons & 1) === 0) { manualDrag = null; return; }
+  manualDrag.lastX = event.screenX;
+  manualDrag.lastY = event.screenY;
+  manualDrag.schedule?.();
+});
+window.addEventListener("mouseup", () => { manualDrag = null; });
+window.addEventListener("blur", () => { manualDrag = null; });
 document.querySelector(".titlebar")?.addEventListener("mousedown", (event) => {
   if (event.button !== 0 || positionLocked) return;
   if (event.target.closest("button, a, input, select")) return;
+  if (isMacPlatform) {
+    event.preventDefault();
+    void startManualDrag(event);
+    return;
+  }
   void window.__TAURI__?.window?.getCurrentWindow?.().startDragging?.();
 });
 
