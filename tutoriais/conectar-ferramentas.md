@@ -120,9 +120,9 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 **Mostra:** cota por grupo de modelos (por exemplo Gemini, e Claude e GPT).
 
 1. Abra o Google Antigravity e entre na sua conta.
-2. Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota a cada 30 segundos.
+2. Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota e o estado a cada minuto (com o Antigravity fechado, tenta de novo a cada 30 segundos).
 
-**De onde vem:** o QuotaDesk só aceita o processo `language_server` da pasta de instalação do Antigravity, e só conversa com ele pelo `127.0.0.1`. O token dessa sessão local fica na memória e nunca é gravado.
+**De onde vem:** o QuotaDesk só aceita o processo `language_server` da pasta de instalação do Antigravity, e só conversa com ele pelo `127.0.0.1`. O token dessa sessão local fica na memória e nunca é gravado. No macOS, ele procura o `language_server` de `Antigravity.app` (em `/Applications` ou `~/Applications`) com o `ps` do sistema e as portas locais com o `lsof`; os arquivos de descoberta citados abaixo ficam em `~/.gemini/antigravity/daemon/`.
 
 **Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
 
