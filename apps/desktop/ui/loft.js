@@ -1042,6 +1042,7 @@ function openCardMenu(id, button) {
   const quota = card?.lastQuota;
   const hasReading = Boolean(quota?.windows?.length) && !quota?.error;
   const items = [menuItem("Atualizar consumo", () => refreshOneProvider(id))];
+  if (id !== "figma") items.push(menuItem("Histórico de uso…", () => openHistoryDialog(id)));
   if (id === "claude") items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
     { hint: "O app Claude só registra a cota a cada ~15 min e enquanto está aberto; o Claude Code no terminal informa a cota exata." }));
   if (id === "magnific" || id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
@@ -3884,6 +3885,324 @@ $("#position-lock-toggle").addEventListener("click", async () => {
     $("#settings-status").textContent = `Não foi possível alterar o bloqueio da posição: ${error}`;
   } finally { button.disabled = false; }
 });
+
+const HISTORY_COLORS = ["#24e5c9","#249eff","#ff6b16","#a78bfa","#f59e0b","#ef4444","#22c55e","#e879f9"];
+let historyProvider = null;
+let historyHours = 168;
+
+function openHistoryDialog(providerId) {
+  historyProvider = providerId;
+  const name = labels[providerId] || providerId;
+  $("#history-title").textContent = `Histórico de uso · ${name}`;
+  $("#history-provider-label").textContent = name;
+  $("#history-status").textContent = "Carregando…";
+  const codexBox = $("#history-codex-tokens");
+  codexBox.hidden = providerId !== "codex";
+  codexBox.replaceChildren();
+  for (const btn of document.querySelectorAll(".history-range")) {
+    btn.classList.toggle("active", Number(btn.dataset.hours) === historyHours);
+  }
+  $("#history-dialog").showModal();
+  void loadHistoryChart();
+}
+
+async function loadHistoryChart() {
+  if (!historyProvider) return;
+  const providerId = historyProvider;
+  $("#history-status").textContent = "Carregando…";
+  try {
+    const points = await window.__TAURI__.core.invoke("usage_history", { providerId, rangeHours: historyHours });
+    if (historyProvider !== providerId) return;
+    drawHistoryChart(points || []);
+    const n = (points || []).length;
+    $("#history-status").textContent = n ? `${n} amostras · dados locais · sem telemetria` : "Sem dados ainda · dados locais · sem telemetria";
+  } catch (err) {
+    $("#history-status").textContent = `Erro ao carregar histórico: ${err}`;
+    drawHistoryChart([]);
+  }
+  if (providerId === "codex") void loadCodexTokenUsage(providerId);
+}
+
+function fmtTokens(n) {
+  const v = Number(n || 0);
+  if (v >= 1000000) return (v/1000000).toLocaleString('pt-BR', {maximumFractionDigits:2}) + 'M';
+  if (v >= 1000) return (v/1000).toLocaleString('pt-BR', {maximumFractionDigits:1}) + 'k';
+  return v.toLocaleString('pt-BR');
+}
+function fmtTs(ts) {
+  if (!ts) return '—';
+  const d = new Date(Number(ts) * 1000);
+  return d.toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+}
+
+async function loadCodexTokenUsage(providerId) {
+  const box = $("#history-codex-tokens");
+  if (providerId !== "codex" || historyProvider !== "codex") { box.hidden = true; return; }
+  box.hidden = false;
+  box.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = 'Consumo de tokens (Codex local · só metadados)';
+  const meta = document.createElement('div');
+  meta.className = 'token-meta';
+  meta.textContent = 'Lendo ~/.codex/state_*.sqlite (somente leitura, sem títulos/prompts/caminhos)…';
+  box.append(title, meta);
+  try {
+    const report = await window.__TAURI__.core.invoke('codex_token_usage', { rangeHours: historyHours });
+    if (historyProvider !== 'codex') return;
+    box.replaceChildren();
+    box.append(title);
+    const meta2 = document.createElement('div');
+    meta2.className = 'token-meta';
+    const src = report.source_db ? ` · fonte: ${report.source_db}` : '';
+    meta2.textContent = `Total no período: ${fmtTokens(report.total_tokens)} tokens${src} · sem telemetria`;
+    box.append(meta2);
+
+    const grid = document.createElement('div');
+    grid.className = 'history-token-grid';
+
+    const left = document.createElement('div');
+    const h1 = document.createElement('h3'); h1.textContent = 'Por modelo';
+    left.append(h1);
+    const t1 = document.createElement('table'); t1.className = 'history-token-table';
+    t1.innerHTML = '<thead><tr><th>Modelo</th><th>Provider</th><th class="num">Tokens</th><th class="num">Threads</th></tr></thead>';
+    const tb1 = document.createElement('tbody');
+    for (const m of (report.by_model || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${(m.model||'—')}</td><td>${(m.model_provider||'—')}</td><td class="num">${fmtTokens(m.tokens_used)}</td><td class="num">${Number(m.thread_count||0).toLocaleString('pt-BR')}</td>`;
+      tb1.append(tr);
+    }
+    if (!tb1.children.length) { const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Sem dados no período.</td>'; tb1.append(tr); }
+    t1.append(tb1); left.append(t1);
+
+    const right = document.createElement('div');
+    const h2 = document.createElement('h3'); h2.textContent = 'Threads com maior consumo';
+    right.append(h2);
+    const t2 = document.createElement('table'); t2.className = 'history-token-table';
+    t2.innerHTML = '<thead><tr><th>Modelo</th><th class="num">Tokens</th><th>Atualizado</th><th>Origem</th></tr></thead>';
+    const tb2 = document.createElement('tbody');
+    for (const th of (report.top_threads || [])) {
+      const tr = document.createElement('tr');
+      const srcLabel = (th.source || '—');
+      tr.innerHTML = `<td>${(th.model||'—')}</td><td class="num">${fmtTokens(th.tokens_used)}</td><td>${fmtTs(th.updated_at || th.created_at)}</td><td>${srcLabel}</td>`;
+      tb2.append(tr);
+    }
+    if (!tb2.children.length) { const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Sem threads com tokens no período.</td>'; tb2.append(tr); }
+    t2.append(tb2); right.append(t2);
+
+    grid.append(left,right);
+    box.append(grid);
+  } catch (err) {
+    meta.textContent = `Não foi possível ler tokens locais do Codex: ${err}`;
+  }
+}
+
+function parseAmountValue(amount, label) {
+  if (!amount) return null;
+  const s = String(amount);
+  const norm = (v) => {
+    // pt-BR: 1.234,56 or 12,50 ; en: 1234.56
+    v = String(v).trim();
+    if (/,\d{1,2}$/.test(v)) return parseFloat(v.replace(/\./g, '').replace(',', '.'));
+    return parseFloat(v.replace(/,/g, ''));
+  };
+  let m = s.match(/US\$\s*([\d.,]+)\s*de\s*US\$\s*([\d.,]+)/i);
+  if (m) {
+    const remaining = norm(m[1]);
+    const total = norm(m[2]);
+    if (!Number.isFinite(remaining) || !Number.isFinite(total)) return null;
+    const isBalance = /saldo|balance|cr[eé]dit/i.test(label || '');
+    return { value: isBalance ? remaining : Math.max(0, total - remaining), unit: 'USD', kind: isBalance ? 'balance' : 'used' };
+  }
+  m = s.match(/US\$\s*([\d.,]+)\s*(gastos|spent|used)/i);
+  if (m) {
+    const v = norm(m[1]); if (!Number.isFinite(v)) return null;
+    return { value: v, unit: 'USD', kind: 'spent' };
+  }
+  m = s.match(/([\d.,]+)\s*de\s*([\d.,]+)\s*cr[eé]ditos?/i);
+  if (m) {
+    const remaining = norm(m[1]); const total = norm(m[2]);
+    if (!Number.isFinite(remaining) || !Number.isFinite(total)) return null;
+    const isBalance = /saldo|balance|cr[eé]dit/i.test(label || '');
+    return { value: isBalance ? remaining : Math.max(0, total - remaining), unit: 'créditos', kind: isBalance ? 'balance' : 'used' };
+  }
+  m = s.match(/([\d.,]+)\s*cr[eé]ditos?\s*(usados|used)/i);
+  if (m) {
+    const v = norm(m[1]); if (!Number.isFinite(v)) return null;
+    return { value: v, unit: 'créditos', kind: 'spent' };
+  }
+  return null;
+}
+
+function drawHistoryChart(points) {
+  const canvas = $("#history-chart");
+  const empty = $("#history-empty");
+  const legend = $("#history-legend");
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 760;
+  const cssH = 280;
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  legend.replaceChildren();
+  if (!points.length) { empty.hidden = false; return; }
+  empty.hidden = true;
+
+  const groups = new Map();
+  for (const p of points) {
+    const key = `${p.windowGroup || ""}::${p.windowLabel}`;
+    if (!groups.has(key)) groups.set(key, { label: p.windowGroup ? `${p.windowGroup} · ${p.windowLabel}` : p.windowLabel, points: [], mode: null });
+    groups.get(key).points.push(p);
+  }
+
+  // Decide mode per group: absolute (USD/credits) when amount is parseable, else percent.
+  for (const [, g] of groups) {
+    let absCount = 0;
+    for (const p of g.points) {
+      const parsed = parseAmountValue(p.amount, g.label);
+      p._abs = parsed;
+      if (parsed) absCount++;
+    }
+    g.mode = absCount >= Math.max(1, g.points.length * 0.5) ? 'abs' : 'pct';
+    // keep unit for abs groups
+    const firstAbs = g.points.find(p => p._abs);
+    g.unit = firstAbs?._abs?.unit || '';
+  }
+
+  const hasAbs = [...groups.values()].some(g => g.mode === 'abs');
+  const hasPct = [...groups.values()].some(g => g.mode === 'pct');
+  const pad = { l: hasAbs ? 56 : 44, r: hasPct && hasAbs ? 44 : 16, t: 14, b: 28 };
+  const W = cssW - pad.l - pad.r;
+  const H = cssH - pad.t - pad.b;
+  const minT = Math.min(...points.map(p => p.ts));
+  const maxT = Math.max(...points.map(p => p.ts));
+  const spanT = Math.max(1, maxT - minT);
+  const xFor = (ts) => pad.l + ((ts - minT) / spanT) * W;
+
+  const absValues = [];
+  for (const [, g] of groups) if (g.mode === 'abs') for (const p of g.points) if (p._abs) absValues.push(p._abs.value);
+  let absMax = absValues.length ? Math.max(...absValues) : 1;
+  if (absMax <= 0) absMax = 1;
+  // nice ceiling
+  const niceMax = (v) => {
+    const pow = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / pow;
+    const nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return nice * pow;
+  };
+  absMax = niceMax(absMax * 1.1);
+
+  const yForPct = (pct) => pad.t + H - (Math.max(0, Math.min(100, pct)) / 100) * H;
+  const yForAbs = (v) => pad.t + H - (Math.max(0, Math.min(absMax, v)) / absMax) * H;
+
+  // grid (use percent grid if mixed/pct, else absolute grid)
+  ctx.strokeStyle = "#1d2738";
+  ctx.lineWidth = 1;
+  if (hasPct || !hasAbs) {
+    for (let pct = 0; pct <= 100; pct += 25) {
+      const y = yForPct(pct);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
+      ctx.fillStyle = "#7f8ca3";
+      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.textAlign = hasAbs ? "right" : "right";
+      if (!(hasAbs && hasPct)) { ctx.fillText(`${pct}%`, pad.l - 6, y + 3); }
+      else { ctx.fillText(`${pct}%`, pad.l + W + 6, y + 3); ctx.textAlign = "left"; }
+    }
+  }
+  if (hasAbs) {
+    const absTicks = 4;
+    for (let i = 0; i <= absTicks; i++) {
+      const v = (absMax * i / absTicks);
+      const y = yForAbs(v);
+      if (!hasPct) {
+        ctx.strokeStyle = "#1d2738";
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
+      }
+      ctx.fillStyle = "#7f8ca3";
+      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.textAlign = "right";
+      const unit = [...groups.values()].find(g=>g.mode==='abs')?.unit || '';
+      const label = unit === 'USD' ? `US$ ${v.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2})}` : `${v.toLocaleString('pt-BR',{maximumFractionDigits:0})}`;
+      ctx.fillText(label, pad.l - 6, y + 3);
+    }
+  }
+  if (hasAbs && hasPct) {
+    // right axis label hint
+    ctx.fillStyle = "#7f8ca3"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left";
+    ctx.fillText('%', pad.l + W + 6, pad.t - 2);
+  }
+
+  // x labels
+  ctx.fillStyle = "#7f8ca3";
+  ctx.font = "10px JetBrains Mono, monospace";
+  ctx.textAlign = "center";
+  const tickCount = 5;
+  for (let i = 0; i <= tickCount; i++) {
+    const ts = minT + (spanT * i / tickCount);
+    const x = xFor(ts);
+    const d = new Date(ts * 1000);
+    const label = spanT > 2 * 24 * 3600
+      ? d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
+      : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    ctx.fillText(label, x, pad.t + H + 18);
+  }
+
+  let colorIdx = 0;
+  for (const [, g] of groups) {
+    const color = HISTORY_COLORS[colorIdx % HISTORY_COLORS.length];
+    colorIdx++;
+    const pts = g.points.slice().sort((a, b) => a.ts - b.ts);
+    if (!pts.length) continue;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let started = false;
+    for (const p of pts) {
+      const x = xFor(p.ts);
+      const y = g.mode === 'abs' ? (p._abs ? yForAbs(p._abs.value) : null) : yForPct(p.used_percent);
+      if (y == null) { started = false; continue; }
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    // last point dot
+    const last = [...pts].reverse().find(p => g.mode === 'abs' ? p._abs : true) || pts[pts.length - 1];
+    const lastY = g.mode === 'abs' ? (last._abs ? yForAbs(last._abs.value) : null) : yForPct(last.used_percent);
+    if (lastY != null) {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(xFor(last.ts), lastY, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const item = document.createElement("span");
+    item.className = "history-legend-item";
+    const sw = document.createElement("span");
+    sw.className = "history-legend-swatch";
+    sw.style.background = color;
+    const txt = document.createElement("span");
+    let valLabel;
+    if (g.mode === 'abs' && last._abs) {
+      const u = last._abs.unit === 'USD' ? 'US$' : last._abs.unit;
+      const v = last._abs.value.toLocaleString('pt-BR', {minimumFractionDigits: last._abs.unit === 'USD' ? 2 : 0, maximumFractionDigits: 2});
+      valLabel = `${u} ${v}`;
+    } else {
+      const amt = last.amount ? ` · ${last.amount}` : '';
+      valLabel = `${Math.round(last.used_percent)}%${amt}`;
+    }
+    txt.textContent = `${g.label} (${valLabel})`;
+    item.append(sw, txt);
+    legend.append(item);
+  }
+}
+
+$("#close-history").addEventListener("click", () => $("#history-dialog").close());
+for (const btn of document.querySelectorAll(".history-range")) {
+  btn.addEventListener("click", () => {
+    historyHours = Number(btn.dataset.hours) || 168;
+    for (const b of document.querySelectorAll(".history-range")) b.classList.toggle("active", b === btn);
+    void loadHistoryChart();
+  });
+}
 
 async function refreshStartupSetting(available) {
   const button = $("#startup-toggle"), note = $("#startup-note");

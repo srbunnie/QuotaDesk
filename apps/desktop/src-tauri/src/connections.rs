@@ -149,8 +149,24 @@ impl LocalDatabase {
             );
             CREATE INDEX IF NOT EXISTS provider_connections_order
                 ON provider_connections(provider_id, created_at);
-            INSERT INTO app_metadata (key, value) VALUES ('schema_version', '2')
-                ON CONFLICT(key) DO UPDATE SET value = '2';",
+            CREATE TABLE IF NOT EXISTS usage_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts INTEGER NOT NULL,
+                provider_id TEXT NOT NULL,
+                connection_id TEXT,
+                window_label TEXT NOT NULL,
+                window_group TEXT,
+                used_percent REAL NOT NULL,
+                amount TEXT,
+                resets_at INTEGER,
+                stale INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS usage_history_lookup
+                ON usage_history(provider_id, ts DESC);
+            CREATE INDEX IF NOT EXISTS usage_history_ts
+                ON usage_history(ts);
+            INSERT INTO app_metadata (key, value) VALUES ('schema_version', '3')
+                ON CONFLICT(key) DO UPDATE SET value = '3';",
         )?;
         Ok(Self {
             connection: std::sync::Arc::new(Mutex::new(connection)),
@@ -158,7 +174,7 @@ impl LocalDatabase {
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
