@@ -204,6 +204,34 @@
       </div>
     </div>
   </dialog>
+  <dialog id="history-dialog" aria-labelledby="history-title">
+    <div class="connections-shell history-shell">
+      <header class="connections-header">
+        <div>
+          <p class="eyebrow">QUOTADESK · HISTÓRICO</p>
+          <h2 id="history-title">Histórico de uso</h2>
+        </div>
+        <button id="close-history" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <div class="history-controls">
+        <span id="history-provider-label" class="history-provider-label"></span>
+        <div class="history-ranges" role="group" aria-label="Período">
+          <button type="button" class="setting-button history-range" data-hours="24">24h</button>
+          <button type="button" class="setting-button history-range active" data-hours="168">7d</button>
+          <button type="button" class="setting-button history-range" data-hours="720">30d</button>
+        </div>
+      </div>
+      <div class="history-chart-wrap">
+        <canvas id="history-chart" width="760" height="280" aria-label="Gráfico de histórico de uso"></canvas>
+        <div id="history-empty" class="history-empty" hidden>Sem dados de histórico ainda. O QuotaDesk passa a gravar amostras conforme consulta os providers.</div>
+      </div>
+      <div id="history-legend" class="history-legend"></div>
+      <div id="history-codex-tokens" class="history-codex-tokens" hidden></div>
+      <div class="connections-footer">
+        <span id="history-status" class="connections-note">Dados locais · sem telemetria</span>
+      </div>
+    </div>
+  </dialog>
   <script type="module" src="loft.js"></script>
 </body>
 </html>
