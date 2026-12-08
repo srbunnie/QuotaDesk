@@ -20,6 +20,8 @@ internal sealed class AntigravityAgent : IAgentSource
     private ActivityState _state = ActivityState.Unknown;
     private string _detail = L.T("Antigravity fechado ou sem sinal local.", "Antigravity closed or no local signal.");
     private DateTimeOffset _lastQuota;
+    private DateTimeOffset _lastCliAttempt;
+    private bool _usingCli;
     private int _port, _pid;
     private string? _csrf; // Ephemeral loopback session token, never persisted or logged.
     private bool _tokenProtected;
@@ -70,6 +72,28 @@ internal sealed class AntigravityAgent : IAgentSource
             if (_port == 0 || !Alive()) await DiscoverAsync();
             if (_port == 0)
             {
+                if (!force && DateTimeOffset.UtcNow - _lastCliAttempt < TimeSpan.FromMinutes(1) && _usingCli)
+                    return;
+                _usingCli = false;
+                if (force || DateTimeOffset.UtcNow - _lastCliAttempt >= TimeSpan.FromMinutes(1))
+                {
+                    _lastCliAttempt = DateTimeOffset.UtcNow;
+                    var cliWindows = await ReadCliQuotaAsync();
+                    if (cliWindows.Count > 0)
+                    {
+                        FollowActiveGroup(cliWindows);
+                        lock (_sync)
+                        {
+                            _quota = new("Antigravity", cliWindows, DateTimeOffset.Now,
+                                Source: L.T("Antigravity · CLI oficial", "Antigravity · official CLI"), Note: GroupsSummary(cliWindows));
+                            _state = ActivityState.Unknown;
+                            _detail = L.T("Cota da CLI; atividade sem sinal local.", "CLI limits available; no local activity signal.");
+                        }
+                        _usingCli = true;
+                        SaveCache();
+                        return;
+                    }
+                }
                 if (_tokenProtected)
                 {
                     throw new IOException(L.T(
@@ -78,6 +102,8 @@ internal sealed class AntigravityAgent : IAgentSource
                 }
                 throw new IOException(L.T("Antigravity fechado. Abra o aplicativo para atualizar a cota.", "Antigravity closed. Open the app to update the limit."));
             }
+            if (_usingCli) _lastQuota = default;
+            _usingCli = false;
             if (force || DateTimeOffset.UtcNow - _lastQuota >= TimeSpan.FromSeconds(30))
             {
                 // Groups with separate 5-hour and weekly windows (the Settings screen). Older versions only report
@@ -373,29 +399,86 @@ internal sealed class AntigravityAgent : IAgentSource
         return windows.OrderByDescending(w => w.Label.StartsWith("Gemini", StringComparison.OrdinalIgnoreCase)).ThenBy(w => w.Label, StringComparer.Ordinal).ToList();
     }
 
-    internal static List<LimitWindow> ParseQuotaSummary(JsonElement root)
+    private async Task<List<LimitWindow>> ReadCliQuotaAsync()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(profile)) return [];
+        var executable = Path.Combine(profile, ".gemini", "bin", "agy.exe");
+        if (!File.Exists(executable)) return [];
+
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profile,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
+        };
+        start.ArgumentList.Add("usage");
+        start.ArgumentList.Add("--json");
+        using var process = Process.Start(start);
+        if (process is null) return [];
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = deadline.Token;
+        var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+        byte[] bytes = new byte[256 * 1024 + 1];
+        try
+        {
+            process.StandardInput.Close();
+            int length = await process.StandardOutput.BaseStream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
+            if (length == bytes.Length) return [];
+            await process.WaitForExitAsync(token);
+            await stderr;
+            if (process.ExitCode != 0) return [];
+            using var document = JsonDocument.Parse(bytes.AsMemory(0, length));
+            return ParseCliQuota(document.RootElement);
+        }
+        catch (OperationCanceledException) { return []; }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
+            deadline.Cancel();
+            try { await stderr; } catch (OperationCanceledException) { }
+            Array.Clear(bytes);
+        }
+    }
+
+    internal static List<LimitWindow> ParseCliQuota(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("command", out var command) &&
+        command.ValueKind == JsonValueKind.Object && command.TryGetProperty("data", out var data)
+            ? ParseGroups(data, cli: true)
+            : [];
+
+    internal static List<LimitWindow> ParseQuotaSummary(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("response", out var response)
+            ? ParseGroups(response, cli: false)
+            : [];
+
+    private static List<LimitWindow> ParseGroups(JsonElement root, bool cli)
     {
         var windows = new List<LimitWindow>();
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object ||
-            !response.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array) return windows;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array) return windows;
         foreach (var group in groups.EnumerateArray())
         {
-            if (group.ValueKind != JsonValueKind.Object || !group.TryGetProperty("displayName", out var name) || name.ValueKind != JsonValueKind.String ||
+            if (group.ValueKind != JsonValueKind.Object || !group.TryGetProperty(cli ? "name" : "displayName", out var name) || name.ValueKind != JsonValueKind.String ||
                 !group.TryGetProperty("buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array) continue;
             var groupName = GroupName(name.GetString()!);
             foreach (var bucket in buckets.EnumerateArray())
             {
                 // Buckets measured as an amount instead of a fraction are skipped rather than guessed.
-                if (bucket.ValueKind != JsonValueKind.Object || !bucket.TryGetProperty("remainingFraction", out var fraction) ||
+                if (bucket.ValueKind != JsonValueKind.Object || !bucket.TryGetProperty(cli ? "remaining_fraction" : "remainingFraction", out var fraction) ||
                     fraction.ValueKind != JsonValueKind.Number || !fraction.TryGetDouble(out var remaining) || !double.IsFinite(remaining) || remaining is < 0 or > 1) continue;
                 var window = bucket.TryGetProperty("window", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
                 var kind = window switch { "5h" => WindowKind.FiveHour, "weekly" => WindowKind.Weekly, _ => WindowKind.Other };
+                if (cli && kind == WindowKind.Other) continue;
                 var label = kind switch
                 {
                     WindowKind.FiveHour => L.T("5 horas", "5 hours"), WindowKind.Weekly => L.T("Semanal", "Weekly"),
                     _ => bucket.TryGetProperty("displayName", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : window ?? L.T("Limite", "Limit")
                 };
-                DateTimeOffset? reset = bucket.TryGetProperty("resetTime", out var time) ? LimitParsing.Epoch(time) : null;
+                DateTimeOffset? reset = bucket.TryGetProperty(cli ? "reset_time" : "resetTime", out var time) ? LimitParsing.Epoch(time) : null;
                 windows.Add(new LimitWindow(label, (1 - remaining) * 100, reset, kind) { Group = groupName });
             }
         }

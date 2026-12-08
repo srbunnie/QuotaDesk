@@ -66,6 +66,16 @@ internal static class AntigravityChecks
             "porta diferente da lista em listen é ignorada");
         Check(AntigravityAgent.ParseHubFile(hubBytes, 42, []) == ("abc", 53972),
             "sem lista de portas, PID exato continua válido");
+        using var cli = JsonDocument.Parse("""
+            {"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[
+              {"window":"5h","remaining_fraction":0.25,"reset_time":"2030-01-01T00:00:00Z"},
+              {"window":"weekly","remaining_fraction":0},
+              {"window":"weekly","remaining_count":10}
+            ]}]}}}
+            """);
+        var cliWindows = AntigravityAgent.ParseCliQuota(cli.RootElement);
+        Check(cliWindows.Count == 2 && cliWindows[0].UsedRounded == 75 && cliWindows[1].UsedRounded == 100,
+            "CLI preserva as duas janelas percentuais e ignora contagem sem percentual");
         return string.Join(Environment.NewLine, checks);
     }
 }
