@@ -179,6 +179,116 @@ struct Discovery {
 }
 
 pub async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
+    match read_server_status().await {
+        Ok(snapshot) => Ok(snapshot),
+        Err(error) => {
+            #[cfg(windows)]
+            if let Some(snapshot) = read_cli_quota().await {
+                return Ok(snapshot);
+            }
+            Err(error)
+        }
+    }
+}
+
+#[cfg(windows)]
+async fn read_cli_quota() -> Option<AntigravitySnapshot> {
+    use tokio::io::AsyncReadExt;
+    const MAX_CLI_BYTES: usize = 256 * 1024;
+
+    let profile = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?);
+    let executable = profile.join(".gemini/bin/agy.exe");
+    if !executable.is_file() {
+        return None;
+    }
+    let mut child = Command::new(executable)
+        .current_dir(profile)
+        .args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?.take((MAX_CLI_BYTES + 1) as u64);
+    let mut bytes = zeroize::Zeroizing::new(Vec::new());
+    timeout(DISCOVERY_TIMEOUT, async {
+        stdout.read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() > MAX_CLI_BYTES || !child.wait().await.ok()?.success() {
+            return None;
+        }
+        let document = serde_json::from_slice(&bytes).ok()?;
+        let windows = parse_cli_quota(&document);
+        if windows.is_empty() {
+            return None;
+        }
+        let now = unix_now();
+        Some(AntigravitySnapshot {
+            quota: QuotaSnapshot {
+                windows,
+                checked_at: Some(now),
+                last_attempt_at: Some(now),
+                source_updated_at: Some(now),
+                ..Default::default()
+            },
+            activity_state: "unknown".into(),
+            activity_detail: "Cotas da CLI do Antigravity; atividade sem sinal local".into(),
+            source_state: SOURCE_OK.into(),
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[cfg(windows)]
+fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
+    let mut windows = Vec::new();
+    let Some(groups) = root
+        .pointer("/command/data/groups")
+        .and_then(Value::as_array)
+    else {
+        return windows;
+    };
+    for group in groups {
+        let Some(name) = group
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
+        let Some(buckets) = group.get("buckets").and_then(Value::as_array) else {
+            continue;
+        };
+        let name = normalize_group_name(name);
+        for bucket in buckets {
+            let label = match bucket.get("window").and_then(Value::as_str) {
+                Some("5h") => "5 horas",
+                Some("weekly") => "Semanal",
+                _ => continue,
+            };
+            let Some(remaining) = bucket
+                .get("remaining_fraction")
+                .and_then(Value::as_f64)
+                .filter(|value| (0.0..=1.0).contains(value))
+            else {
+                continue;
+            };
+            windows.push(QuotaWindow {
+                label: label.into(),
+                group: Some(name.clone()),
+                amount: None,
+                used_percent: (1.0 - remaining) * 100.0,
+                resets_at: bucket.get("reset_time").and_then(parse_epoch),
+            });
+        }
+    }
+    windows
+}
+
+async fn read_server_status() -> Result<AntigravitySnapshot, ReadError> {
     let Discovery {
         mut servers,
         protected,
@@ -767,6 +877,25 @@ fn unix_now() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn cli_quota_accepts_percentages_and_keeps_an_unknown_reset() {
+        let sample = serde_json::json!({"command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"window": "5h", "remaining_fraction": 0.25, "reset_time": "2030-01-01T00:00:00Z"},
+                {"window": "weekly", "remaining_fraction": 0, "reset_time": null},
+                {"window": "weekly", "remaining_fraction": 2},
+                {"window": "weekly", "remaining_count": 5}
+            ]}
+        ]}}});
+        let windows = super::parse_cli_quota(&sample);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].group.as_deref(), Some("Gemini"));
+        assert_eq!(windows[0].used_percent, 75.0);
+        assert_eq!(windows[0].resets_at, Some(1_893_456_000));
+        assert_eq!(windows[1].used_percent, 100.0);
+        assert_eq!(windows[1].resets_at, None);
+    }
     use super::*;
     use serde_json::json;
 

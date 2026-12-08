@@ -37,7 +37,8 @@ It holds the process (`pid`), the local ports and the session token. QuotaDesk r
 
 > **⚠️ Warning:** the `hub_<port>.json` file is **not documented** by Google. It can move, change format or disappear in any Antigravity update. That file holds Antigravity's local session token: QuotaDesk uses it only to read the limit over `127.0.0.1`.
 >
-> - If the file is missing, the card shows *Antigravity aberto · servidor local não encontrado* (Antigravity open · local server not found), never a made-up number.
+> - If the local server does not report limits, QuotaDesk on Windows tries `agy usage --json` with the official CLI in `%USERPROFILE%\.gemini\bin`. Use version 1.5.22 or newer and sign in to the Google account you want to monitor. The CLI reports limits and resets but does not report activity.
+> - If neither source responds, the card shows that the reading is unavailable.
 > - If you already had a reading, it stays on the card, marked as old.
 > - The official way to see the limit is still Antigravity's **Settings** screen or the `/usage` (or `/quota`) command in `agy`.
 

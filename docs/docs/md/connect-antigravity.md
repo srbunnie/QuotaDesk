@@ -37,7 +37,8 @@ Ele traz o processo (`pid`), as portas locais e o token da sessão. O QuotaDesk 
 
 > **⚠️ Aviso:** o arquivo `hub_<porta>.json` **não é documentado** pelo Google. Ele pode mudar de lugar, de formato ou deixar de existir em qualquer atualização do Antigravity. Esse arquivo contém o token da sessão local do Antigravity: o QuotaDesk o usa só para ler a cota em `127.0.0.1`.
 >
-> - Se o arquivo faltar, o card mostra *Antigravity aberto · servidor local não encontrado*, nunca um número inventado.
+> - Se o servidor local não informar a cota, no Windows o QuotaDesk tenta `agy usage --json` com a CLI oficial em `%USERPROFILE%\.gemini\bin`. Use a versão 1.5.22 ou mais recente e entre na conta Google que deseja acompanhar. A CLI informa cotas e renovações, mas não o estado de atividade.
+> - Quando nenhuma fonte responder, o card mostra a indisponibilidade da leitura.
 > - Se você já tinha uma leitura, ela continua no card, marcada como antiga.
 > - A forma oficial de ver a cota continua sendo a tela **Configurações** do Antigravity ou o comando `/usage` (ou `/quota`) no `agy`.
 
