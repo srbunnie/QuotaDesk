@@ -27,6 +27,9 @@ body.position-locked .brand, body.position-locked .brand:active { cursor: defaul
 .provider[data-freshness="live"] .provider-pill::before { box-shadow: 0 0 6px var(--provider-accent); }
 .provider[data-freshness="stale"] .provider-pill::before { background: transparent; border: 2px solid #ffbd60; box-sizing: border-box; }
 .provider[data-freshness="offline"] .provider-pill::before { background: #64748b; box-shadow: none; }
+/* Stale reading: "Ocioso"/"Aguardando" are only a guess, so mute the pill (the amber "desatualizado" notes stay). */
+.provider[data-freshness="stale"]:is([data-state="idle"], [data-state="waiting"]) .provider-pill { border-color: #4a5468; color: #7f8ca3; }
+.provider[data-freshness="stale"]:is([data-state="idle"], [data-state="waiting"]) .provider-pill::before { background: transparent; border: 2px solid #64748b; box-shadow: none; }
 .refresh-toggle:disabled { opacity: .6; cursor: default; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .pin-toggle.is-pinned { color: #8ee3c0; background: #13231f; border-color: #2d6b57; } .compact-toggle.is-compact { color: #a9c7ff; border-color: #536b91; }

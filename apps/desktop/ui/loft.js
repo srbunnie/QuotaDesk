@@ -2037,7 +2037,9 @@ function drawTuringCard(target, id, r, typography, now) {
     return;
   }
 
-  const dotColor = stale ? "#ffbe46" : state === "working" ? "#3cffaa" : state === "waiting" ? "#ffbe46" : state === "idle" ? accent : "#7a86a8";
+  // Stale + idle/waiting is only a guess: draw the state in muted grey; the "ANTIGO" tag still flags the old reading.
+  const mutedState = stale && (state === "idle" || state === "waiting");
+  const dotColor = mutedState ? "#64748b" : stale ? "#ffbe46" : state === "working" ? "#3cffaa" : state === "waiting" ? "#ffbe46" : state === "idle" ? accent : "#7a86a8";
   const resetInfo = formatResetCredits(quota?.resets, now);
   const resetTag = resetInfo && resetInfo.available > 0
     ? (r.w >= 270 ? `↻ ${resetInfo.available} RESET${resetInfo.available > 1 ? "S" : ""}` : `↻ ${resetInfo.available}`)
@@ -2061,7 +2063,7 @@ function drawTuringCard(target, id, r, typography, now) {
       rightEdge -= rw + 10;
     }
     const statusW = target.measureText(stateStr).width;
-    target.fillStyle = stale ? "#ffd078" : "#dce6f8";
+    target.fillStyle = mutedState ? "#7f8ca3" : stale ? "#ffd078" : "#dce6f8";
     target.fillText(stateStr, rightEdge, headerMidY);
     target.fillStyle = dotColor;
     target.beginPath();
@@ -2094,7 +2096,7 @@ function drawTuringCard(target, id, r, typography, now) {
       availRight -= rw + 6;
     }
     target.textAlign = "left";
-    target.fillStyle = stale ? "#ffd078" : "#dce6f8";
+    target.fillStyle = mutedState ? "#7f8ca3" : stale ? "#ffd078" : "#dce6f8";
     target.fillText(stateStr, textX + 10, statusY, Math.max(30, availRight - (textX + 10)));
   }
 
