@@ -27,6 +27,9 @@ body.position-locked .brand, body.position-locked .brand:active { cursor: defaul
 .provider[data-freshness="live"] .provider-pill::before { box-shadow: 0 0 6px var(--provider-accent); }
 .provider[data-freshness="stale"] .provider-pill::before { background: transparent; border: 2px solid #ffbd60; box-sizing: border-box; }
 .provider[data-freshness="offline"] .provider-pill::before { background: #64748b; box-shadow: none; }
+/* Stale reading: "Ocioso"/"Aguardando" are only a guess, so mute the pill (the amber "desatualizado" notes stay). */
+.provider[data-freshness="stale"]:is([data-state="idle"], [data-state="waiting"]) .provider-pill { border-color: #4a5468; color: #7f8ca3; }
+.provider[data-freshness="stale"]:is([data-state="idle"], [data-state="waiting"]) .provider-pill::before { background: transparent; border: 2px solid #64748b; box-shadow: none; }
 .refresh-toggle:disabled { opacity: .6; cursor: default; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .pin-toggle.is-pinned { color: #8ee3c0; background: #13231f; border-color: #2d6b57; } .compact-toggle.is-compact { color: #a9c7ff; border-color: #536b91; }
@@ -101,6 +104,7 @@ body.is-compact .provider { min-height: 58px; }
 .connection-info strong, .connection-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-info strong { font-size: 13px; color: #eef2fb; }
 .connection-info small { margin-top: 2px; color: #8b98ae; font-size: 11px; }
+.connection-info .connection-reading { white-space: normal; overflow-wrap: anywhere; }
 .connection-billing-badge { flex-shrink: 0; padding: 2px 6px; border: 1px solid #2c3a52; border-radius: 5px; background: #121b2b; color: #9ab2d4; font: 600 9px/1.2 var(--font-text); letter-spacing: .04em; text-transform: uppercase; }
 .connection-status-pill { flex-shrink: 0; padding: 3px 8px; border: 1px solid #2e3b52; border-radius: 999px; background: #111824; color: #95a4bd; font: 600 10px/1.2 var(--font-text); white-space: nowrap; }
 .connection-status-pill.is-ok { border-color: #216e54; background: #0f261e; color: #5ce0a8; }
@@ -202,6 +206,20 @@ body.position-locked .titlebar, body.position-locked .titlebar:active { cursor: 
 .compact-toggle.is-compact { color: #d8e3f6; border-color: #7588a9; }
 .pending-header { overflow: visible; }
 .pending-count { position: absolute; right: -5px; top: -6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 10px; color: #10151e; background: #ffbd60; font: 700 9px/15px var(--font-text); }
+@media (max-width: 460px) {
+  .titlebar { gap: 6px; padding-inline: 6px; }
+  .panel-clock { display: none; }
+  .brand { gap: 4px; }
+  .brand > div { min-width: 0; }
+  .brand-mark { flex: 0 0 22px; height: 22px; padding: 3px; }
+  .brand h1, .brand .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand h1 { font-size: 12px; }
+  .brand .eyebrow { font-size: 7px; }
+  .window-actions { margin-left: auto; gap: 2px; }
+  .panel-action { flex: 0 0 23px; width: 23px; height: 25px; }
+  .panel-action .panel-icon { width: 13px; height: 13px; }
+  .refresh-ring { width: 23px; height: 25px; }
+}
 .window-body { flex: 1; min-height: 0; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; padding: 7px 0 0; }
 .scene-panel { position: relative; flex: 0 0 184px; width: auto; min-height: 0; overflow: hidden; padding: 7px 12px; border: 2px solid #263750; border-radius: 10px; background: #05090f; box-shadow: inset 0 0 0 1px #111c2d; }
 #loft { width: 100%; height: 166px; border: 1px solid #202b3d; border-radius: 4px; }

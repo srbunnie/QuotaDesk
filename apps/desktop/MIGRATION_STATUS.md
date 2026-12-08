@@ -27,10 +27,10 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Preferência local “Fixar a posição”, que remove a região de arraste da janela flutuante e persiste entre aberturas.
 - Menu e configurações simplificados (2026-11-30). O menu ⋯ saiu. O cabeçalho mostra sempre som, fixar posição e sempre no topo, e a engrenagem abre as Configurações com seis abas:
   - **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior e minimizar para a bandeja (também no botão "–" do cabeçalho).
-  - **Conexões:** liga/desliga, ordem e estado de cada ferramenta, com "Conectar" quando falta conexão; clima; e a tela avançada de conexões (verificar, reinstalar, editar, remover e ver o guia).
+  - **Conexões:** visibilidade, ordem e estado de cada ferramenta, com acesso à leitura de consumo por conexão. A tela avançada permite verificar consumo, atualizar a leitura das assinaturas, editar, remover e abrir os guias oficiais de atualização do Codex, Claude Code, Antigravity e OpenCode.
   - **Monitores:** resolução, segunda tela USB e barra lateral.
   - **Aparência:** visual do painel, animações, estilo da barra lateral, escala, brilho das bordas e fontes.
-  - **Avisos** e **Dados:** atualização automática, atualizar agora e última atualização.
+  - **Geral** reúne o intervalo de atualização dos dados, a consulta manual e a hora da última consulta. **Sobre** mostra a versão, o alvo e a hora da compilação em UTC. A busca manual por atualização consulta a versão estável no GitHub.
 
   Escala, brilho, fontes e menu superior ficam no perfil (schema 12). A escala usa o zoom nativo do WebView e redimensiona a janela. "Ver guia" abre só páginas fixas da documentação publicada. Do WinForms ainda faltam o idioma (a interface Tauri só existe em português) e as falas reais dos agentes.
 - Empacotamento Windows agora gera `QuotaDesk.exe`; o pacote Rust/Node não usa mais o nome interno `tauri-benchmark`. O identificador Tauri e o nome de produto de desenvolvimento foram preservados para manter isolados e estáveis os dados e a identidade do instalador durante a migração.
@@ -98,6 +98,8 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
   - A unidade °C/°F fica salva no perfil.
   - Ao publicar o Tauri, a página de privacidade e a lista de destinos de rede do README precisam incluir `api.met.no`.
 - Frescor das leituras: os snapshots trazem `last_attempt_at` e `source_updated_at` além de `checked_at`. O cartão marca a leitura como atual, desatualizada (`stale`) ou sem sinal, e o tooltip mostra fonte, última leitura válida e última tentativa. A tela Turing usa um LED por sala, apaga o monitor das salas sem leitura e mostra relógio, clima e estado geral da página. O botão de atualizar ganhou um anel com a contagem até a próxima consulta (cinza com o painel oculto). F11 alterna o modo compacto, e o cartão mostra até três janelas de cota, ordenadas por 5 h, semanal e mensal.
+
+- Atividade do Codex em turnos longos (2026-12-02): o `task_started` sai dos últimos 96 KiB do log em segundos quando as ferramentas geram saída, e o card caía para ocioso enquanto o Codex trabalhava. Um log gravado nos últimos 3 minutos sem marcador de início nem de fim no trecho lido agora conta como tarefa em andamento. Encontrado em macOS com uma sessão real do Codex (o log da sessão tinha 365 KiB); a regra vale para todas as plataformas.
 
 ## Ainda falta no Windows
 

@@ -418,237 +418,83 @@ pub async fn verify_provider_connection(
             message: "Verificador local não disponível para este método".into(),
         });
     }
-    match (
+    let result = match (
         connection.provider_id.as_str(),
         connection.option_id.as_str(),
     ) {
-        ("codex", "subscription") => {
-            return Ok(match crate::codex::read_quota().await {
-                Ok(windows) if !windows.is_empty() => ConnectionVerification {
-                    connected: true,
-                    message: format!(
-                        "Codex local respondeu com {} janela(s) de cota",
-                        windows.len()
-                    ),
-                },
-                Ok(_) => ConnectionVerification {
-                    connected: false,
-                    message: "Codex respondeu sem janelas de cota".into(),
-                },
-                Err(message) => ConnectionVerification {
-                    connected: false,
-                    message,
-                },
-            });
-        }
+        ("codex", "subscription") => crate::codex::read_quota()
+            .await
+            .map(|windows| (windows, false)),
         ("claude", "subscription") => {
-            let snapshot = crate::claude::read_plan_history();
-            return Ok(if !snapshot.windows.is_empty() {
-                ConnectionVerification {
-                    connected: true,
-                    message: if snapshot.stale {
-                        "HistÃ³rico local encontrado, mas a amostra estÃ¡ desatualizada".into()
-                    } else {
-                        format!(
-                            "HistÃ³rico local do Claude encontrado com {} janela(s)",
-                            snapshot.windows.len()
-                        )
-                    },
-                }
-            } else {
-                ConnectionVerification {
-                    connected: false,
-                    message: snapshot
-                        .error
-                        .unwrap_or_else(|| "HistÃ³rico local do Claude sem dados de cota".into()),
-                }
-            });
+            quota_for_verification(crate::claude::cached_plan_history(true))
         }
-        ("antigravity", "subscription") => {
-            return Ok(match crate::antigravity::read_local_status().await {
-                Ok(snapshot) if !snapshot.quota.windows.is_empty() => ConnectionVerification {
-                    connected: true,
-                    message: format!(
-                        "Servidor local do Antigravity respondeu com {} janela(s) de cota",
-                        snapshot.quota.windows.len()
-                    ),
-                },
-                Ok(_) => ConnectionVerification {
-                    connected: false,
-                    message: "Servidor local do Antigravity respondeu sem janelas de cota".into(),
-                },
-                Err(error) => ConnectionVerification {
-                    connected: false,
-                    message: error.message(),
-                },
-            });
-        }
-        ("magnific", "credits") | ("openrouter", "credits") => {
-            return Ok(match mcp_cache.verify_connection(&db, &connection).await {
-                Ok(snapshot) if !snapshot.windows.is_empty() => ConnectionVerification {
-                    connected: true,
-                    message: format!(
-                        "Saldo MCP confirmado em {} janela(s)",
-                        snapshot.windows.len()
-                    ),
-                },
-                Ok(_) => ConnectionVerification {
-                    connected: false,
-                    message: "O provider respondeu sem dados de saldo reconhecidos".into(),
-                },
-                Err(message) => ConnectionVerification {
-                    connected: false,
-                    message,
-                },
-            });
-        }
-        ("cursor", "subscription") => {
-            return Ok(match crate::cursor::read_quota().await {
-                Ok(windows) => ConnectionVerification {
-                    connected: true,
-                    message: format!("Cursor respondeu com {} janela(s) de cota", windows.len()),
-                },
-                Err(message) => ConnectionVerification {
-                    connected: false,
-                    message,
-                },
-            });
-        }
-        ("kimi", "subscription") => {
-            return Ok(match crate::kimi::read_quota().await {
-                Ok(windows) => ConnectionVerification {
-                    connected: true,
-                    message: format!("Kimi respondeu com {} janela(s) de cota", windows.len()),
-                },
-                Err(message) => ConnectionVerification {
-                    connected: false,
-                    message,
-                },
-            });
-        }
-        ("opencode", "subscription") => {
-            return Ok(match crate::opencode::read_quota().await {
-                Ok(windows) => ConnectionVerification {
-                    connected: true,
-                    message: format!("OpenCode respondeu com {} janela(s) de cota", windows.len()),
-                },
-                Err(message) => ConnectionVerification {
-                    connected: false,
-                    message,
-                },
-            });
-        }
-        _ => {}
-    }
-    if connection.provider_id != "claude" || connection.option_id != "api" {
-        return Ok(ConnectionVerification {
-            connected: false,
-            message: "O verificador deste método ainda está sendo migrado".into(),
-        });
-    }
-    let Some(secret) = db.credential(&id)? else {
-        return Ok(ConnectionVerification {
-            connected: false,
-            message: "Chave Admin/Analytics não configurada".into(),
-        });
+        ("antigravity", "subscription") => crate::antigravity::read_local_status()
+            .await
+            .map_err(crate::antigravity::ReadError::message)
+            .and_then(|snapshot| quota_for_verification(snapshot.quota)),
+        ("magnific", "credits") | ("openrouter", "credits") => mcp_cache
+            .verify_connection(&db, &connection)
+            .await
+            .and_then(quota_for_verification),
+        ("cursor", "subscription") => crate::cursor::read_quota()
+            .await
+            .map(|windows| (windows, false)),
+        ("kimi", "subscription") => crate::kimi::read_quota()
+            .await
+            .map(|windows| (windows, false)),
+        ("opencode", "subscription") => crate::opencode::read_quota()
+            .await
+            .map(|windows| (windows, false)),
+        ("claude", "api") => fetch_anthropic_cost(&db, &connection)
+            .await
+            .and_then(quota_for_verification),
+        _ => Err("O verificador deste método ainda está sendo migrado".into()),
     };
-    let api_key = reqwest::header::HeaderValue::from_bytes(secret.expose())
-        .map_err(|_| "A chave armazenada não é válida para o cabeçalho Anthropic".to_owned())?;
-    let now = time::OffsetDateTime::now_utc();
-    let end = now.date().with_time(time::Time::MIDNIGHT).assume_utc();
-    let earliest = time::Date::from_calendar_date(2026, time::Month::January, 1)
-        .map_err(|_| "Data local inválida".to_owned())?;
-    let mut start_date = end.date().previous_day().unwrap_or_else(|| end.date());
-    if start_date < earliest {
-        start_date = earliest;
-    }
-    let start = start_date
-        .with_time(time::Time::MIDNIGHT)
-        .assume_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|_| "Não foi possível preparar a consulta Analytics".to_owned())?;
-    let end = end
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|_| "Não foi possível preparar a consulta Analytics".to_owned())?;
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(25))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "Não foi possível preparar a conexão HTTPS".to_owned())?;
-    let mut request = client
-        .get("https://api.anthropic.com/v1/organizations/analytics/usage")
-        .header("x-api-key", api_key)
-        .header("anthropic-version", "2026-10-21")
-        .header("anthropic-beta", "analytics-usage-cost-2026-08-24")
-        .query(&[
-            ("starting_at", start.as_str()),
-            ("ending_at", end.as_str()),
-            ("time_bucket_width", "1d"),
-            ("group_by[]", "model"),
-            ("order_by", "time"),
-            ("order", "asc"),
-            ("limit", "1000"),
-        ]);
-    if let Some(workspace) = connection.workspace_id.as_deref() {
-        request = request.query(&[("workspace_ids[]", workspace)]);
-    }
-    let response = match request.send().await {
-        Ok(response) => response,
-        Err(_) => {
-            return Ok(ConnectionVerification {
-                connected: false,
-                message: "Não foi possível alcançar a Anthropic Analytics API".into(),
-            });
+    Ok(match result {
+        Ok((windows, stale)) if !windows.is_empty() => {
+            let readings = windows
+                .iter()
+                .take(8)
+                .map(|window| {
+                    let label = match &window.group {
+                        Some(group) => format!("{group} · {}", window.label),
+                        None => window.label.clone(),
+                    };
+                    let value = window
+                        .amount
+                        .clone()
+                        .unwrap_or_else(|| format!("{:.0}% usado", window.used_percent));
+                    format!("{label}: {value}")
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            ConnectionVerification {
+                connected: !stale,
+                message: if stale {
+                    format!("Leitura desatualizada · {readings}")
+                } else {
+                    readings
+                },
+            }
         }
-    };
-    let status = response.status();
-    if !status.is_success() {
-        let message = match status.as_u16() {
-            401 | 403 => "Chave recusada ou sem escopo de Analytics".to_owned(),
-            429 => "Anthropic limitou temporariamente as consultas".to_owned(),
-            code => format!("Anthropic respondeu HTTP {code}"),
-        };
-        return Ok(ConnectionVerification {
+        Ok(_) => ConnectionVerification {
+            connected: false,
+            message: "A fonte respondeu sem dados de consumo.".into(),
+        },
+        Err(message) => ConnectionVerification {
             connected: false,
             message,
-        });
-    }
-    if response
-        .content_length()
-        .is_some_and(|size| size > 2_000_000)
-    {
-        return Ok(ConnectionVerification {
-            connected: false,
-            message: "A resposta ultrapassou o limite de segurança local".into(),
-        });
-    }
-    let body = match response.bytes().await {
-        Ok(body) if body.len() <= 2_000_000 => body,
-        _ => {
-            return Ok(ConnectionVerification {
-                connected: false,
-                message: "Resposta da Anthropic inválida ou acima do limite local".into(),
-            });
-        }
-    };
-    let valid = serde_json::from_slice::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|document| {
-            document
-                .get("data")
-                .and_then(|data| data.as_array())
-                .map(|_| ())
-        })
-        .is_some();
-    Ok(ConnectionVerification {
-        connected: valid,
-        message: if valid {
-            "Analytics API acessível; os dados podem ter até 24 h de atraso".into()
-        } else {
-            "A Anthropic respondeu em formato inesperado".into()
         },
     })
+}
+
+fn quota_for_verification(
+    snapshot: crate::codex::QuotaSnapshot,
+) -> Result<(Vec<crate::codex::QuotaWindow>, bool), String> {
+    match snapshot.error {
+        Some(error) if snapshot.windows.is_empty() => Err(error),
+        _ => Ok((snapshot.windows, snapshot.stale)),
+    }
 }
 
 const ANTHROPIC_COST_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);

@@ -4,6 +4,15 @@ updates:
     directory: /src/QuotaDesk
     schedule:
       interval: weekly
+  # App Tauri (apps/desktop): a cadeia GTK/glib do Linux vem pelo Cargo.lock.
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /apps/desktop
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

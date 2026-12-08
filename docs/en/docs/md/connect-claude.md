@@ -6,12 +6,16 @@ A one-time setup in Claude Code's `settings.json` turns on exact limits and real
 
 ## Reading sources
 
+**If you use Claude through T3 Code:** in **Settings › Connections › Consumption**, select **Use T3 Code limits**. QuotaDesk reads the default profile's local cache and shows the timestamp from T3 Code. QuotaDesk's refresh interval only controls how often the file is read. If you use a separate account or profile in T3 Code, check the profile before enabling this source.
+
 1. **Claude Code `statusLine` in the terminal (exact):** after each terminal reply, Claude Code passes exact account limits to QuotaDesk's script, valid as exact for 30 minutes.
 2. **Claude desktop app history:** when `statusLine` is unconfigured or over 30 minutes old, QuotaDesk uses local desktop history as a fallback and marks numbers with `~` (estimated).
 3. **Local hooks:** report in real time whether a session is working, waiting for you or idle.
 4. **Anthropic API (optional):** configured in **Settings › Connections › + Add** with your own Admin/Analytics key to track 30-day USD spend separately.
 
 ## 1. Locate QuotaDesk's `statusLine` script
+
+On Windows, open **Settings › Connections › Consumption** on the Claude subscription and select **Configure status line**. If Claude already has a custom status line, follow the manual steps below. Open a new interactive Claude Code session after setup. **Check consumption** reads the latest sample Claude has provided.
 
 When you launch QuotaDesk **v0.5.0**, it automatically writes and maintains the script inside its local profile folder:
 

@@ -118,7 +118,7 @@ test("settings tabs expose only the controls assigned to the selected tab", () =
   assert.equal(isSettingsPageVisible("monitores", "geral"), false);
   assert.equal(isSettingsPageVisible("conexoes", "conexoes"), true);
   assert.equal(isSettingsPageVisible("ferramentas", "ferramentas"), false);
-  assert.equal(isSettingsPageVisible("dados", "dados"), true);
+  assert.equal(isSettingsPageVisible("sobre", "sobre"), true);
   assert.equal(isSettingsPageVisible("desconhecida", "desconhecida"), false);
 });
 

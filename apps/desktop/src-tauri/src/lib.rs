@@ -32,6 +32,7 @@ mod provider_core;
 mod renewals;
 mod startup;
 mod turing;
+mod updates;
 mod weather;
 
 #[cfg(all(windows, not(debug_assertions), feature = "windows-autostart"))]
@@ -2080,16 +2081,7 @@ fn codex_status(now: std::time::SystemTime) -> ProviderStatus {
         let Some(markers) = inspect_codex_tail(&path) else {
             continue;
         };
-        let (state, detail) =
-            if markers.approval > markers.started && markers.approval > markers.ended {
-                ("waiting", "Aguardando sua aprovação")
-            } else if markers.started > markers.ended && age < Duration::from_secs(15 * 60) {
-                ("working", "Executando tarefa")
-            } else if markers.ended > 0 && age < Duration::from_secs(15 * 60) {
-                ("waiting", "Tarefa concluída · aguardando você")
-            } else {
-                ("idle", "Sem atividade recente")
-            };
+        let (state, detail) = codex_state(&markers, age);
         let timestamp = modified
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -2121,6 +2113,25 @@ fn codex_status(now: std::time::SystemTime) -> ProviderStatus {
         },
     }
 }
+
+fn codex_state(markers: &CodexMarkers, age: Duration) -> (&'static str, &'static str) {
+    if markers.approval > markers.started && markers.approval > markers.ended {
+        ("waiting", "Aguardando sua aprovação")
+    } else if markers.started > markers.ended && age < Duration::from_secs(15 * 60) {
+        ("working", "Executando tarefa")
+    } else if markers.ended > 0 && age < Duration::from_secs(15 * 60) {
+        ("waiting", "Tarefa concluída · aguardando você")
+    } else if markers.started == 0 && age < CODEX_ACTIVE_WRITE {
+        // A long turn pushes its task_started marker out of the 96 KiB tail within seconds; a file still
+        // being written with no start or end marker in view is a task in progress.
+        ("working", "Executando tarefa")
+    } else {
+        ("idle", "Sem atividade recente")
+    }
+}
+
+/// How recently a session file must have been written to count as an ongoing turn without markers in view.
+const CODEX_ACTIVE_WRITE: Duration = Duration::from_secs(3 * 60);
 
 struct CodexMarkers {
     started: usize,
@@ -2769,6 +2780,38 @@ fn position_near_tray(
 }
 
 #[cfg(test)]
+mod codex_activity_tests {
+    use super::{CodexMarkers, codex_state};
+    use std::time::Duration;
+
+    fn markers(started: usize, ended: usize, approval: usize) -> CodexMarkers {
+        CodexMarkers {
+            started,
+            ended,
+            approval,
+        }
+    }
+
+    #[test]
+    fn a_long_turn_stays_working_after_its_start_marker_leaves_the_tail() {
+        let recent = Duration::from_secs(5);
+        assert_eq!(codex_state(&markers(0, 0, 0), recent).0, "working");
+        assert_eq!(
+            codex_state(&markers(0, 0, 0), Duration::from_secs(10 * 60)).0,
+            "idle"
+        );
+        assert_eq!(codex_state(&markers(10, 0, 0), recent).0, "working");
+        assert_eq!(codex_state(&markers(10, 20, 0), recent).0, "waiting");
+        assert_eq!(codex_state(&markers(10, 0, 30), recent).0, "waiting");
+        assert_eq!(codex_state(&markers(0, 20, 0), recent).0, "waiting");
+        assert_eq!(
+            codex_state(&markers(10, 20, 0), Duration::from_secs(20 * 60)).0,
+            "idle"
+        );
+    }
+}
+
+#[cfg(test)]
 mod preference_tests {
     use super::{
         LEGACY_DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER, WindowPreferences, WindowPreferencesState,
@@ -3207,6 +3250,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             local_profile,
             app_build_info,
+            updates::check_app_update,
+            updates::open_app_releases,
+            updates::open_provider_update_guide,
             provider_statuses,
             refresh_figma_health,
             mcp_quota,
@@ -3216,6 +3262,9 @@ pub fn run() {
             kimi_quota,
             opencode_quota,
             claude_quota,
+            claude::configure_claude_status_line,
+            claude::claude_t3_source_enabled,
+            claude::set_claude_t3_source,
             claude_pending_sessions,
             antigravity_quota,
             connections::connection_catalog,

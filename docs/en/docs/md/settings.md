@@ -1,10 +1,10 @@
 # Settings
 
-What each option in QuotaDesk's six settings tabs does: **General**, **Connections**, **Monitors**, **Appearance**, **Alerts** and **Data**.
+What each option in QuotaDesk's six settings tabs does: **General**, **Connections**, **Monitors**, **Appearance**, **Alerts** and **About**.
 
 Open them via the gear button at the top of the panel.
 
-![QuotaDesk v0.5.0 Settings window showing the six tabs: General, Connections, Monitors, Appearance, Alerts and Data (Portuguese UI)](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
+![QuotaDesk v0.5.0 Settings window showing the six tabs: General, Connections, Monitors, Appearance, Alerts and About (Portuguese UI)](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
 
 ## General
 
@@ -15,10 +15,13 @@ Open them via the gear button at the top of the panel.
 | **Start with system** (`Iniciar com o sistema`) | Launches QuotaDesk when you sign in to Windows (available in packaged builds). |
 | **Show top menu** (`Exibir menu superior`) | Keeps the top button bar visible; when off, it folds into a thin strip and reveals on hover. |
 | **Minimize to tray** (`Minimizar para a bandeja`) | Hides the panel while keeping monitoring active in the tray icon. |
+| **Auto refresh** (`Atualização automática`) | **15 seconds**, **30 seconds** or **60 seconds**. |
+| **Refresh now** (`Atualizar agora`) | Polls every enabled tool immediately (`F5`) and shows when the last reading happened. |
 
 ## Connections (`Conexões`)
 
 - **Tool list:** toggle any AI tool on/off and **drag the handle** to reorder rooms and cards.
+- **Consumption and updates on each connection:** **Check consumption** (`Verificar consumo`) re-reads the source and shows the values it returned, flagging when the sample is stale; **Refresh reading** (`Atualizar leitura`, subscriptions) asks the source for a fresh reading; **Update installation** (`Atualizar instalação`) opens the official instructions to update Codex, Claude Code, Antigravity or OpenCode. Claude also has **Configure status line** and **Use T3 Code limits** (see [Connect Claude Code](connect-claude.md)).
 - **Add provider / connection:** click **`+ Adicionar`** to connect an account (OAuth or DPAPI-protected API key) or **Gerenciar** to verify, edit, enable/disable or remove advanced connections. See also [Add a provider](add-provider.md).
 - **Weather (`Clima`):**
   - **Real weather in the window:** when on, windows show live clouds, drizzle, rain, storms, snow, fog and sun/moon phases; when off, sky follows your local clock.
@@ -64,13 +67,12 @@ Open them via the gear button at the top of the panel.
 | **Notify pending requests** | Sends a Windows notification when Claude Code is waiting for you. |
 | **Notify quota resets** | Sends a notification when an exhausted quota window resets. |
 
-## Data (`Dados`)
+## About (`Sobre`)
 
 | Option | What it does |
 |---|---|
-| **Auto refresh** | **15 seconds**, **30 seconds** or **60 seconds**. |
-| **Refresh now** | Polls every enabled tool immediately (`F5`). |
-| **Last refresh** | Timestamp of the latest reading and installed build info. |
+| **Installed version** | Shows the version, platform and build date and time (UTC), for example *Version 0.5.1 · Windows x64 · built 12/03/2026, 18:37:00 UTC*. |
+| **Check for QuotaDesk updates** (`Verificar atualização do QuotaDesk`) | Asks GitHub for the latest public release (only when you click) and offers the download link when a newer version exists. |
 
 ## Where preferences live
 

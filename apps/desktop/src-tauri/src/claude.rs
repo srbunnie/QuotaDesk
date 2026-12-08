@@ -16,8 +16,150 @@ const MAX_STATUS_LINE_BYTES: u64 = 64 * 1024;
 pub const STATUS_LINE_SCRIPT: &str = include_str!("../../claude-statusline.ps1");
 pub const STATUS_LINE_SCRIPT_NAME: &str = "claude-statusline.ps1";
 const STATUS_LINE_CACHE_NAME: &str = "claude-limits.json";
+const T3_SOURCE_SETTING: &str = "claude-use-t3-cache";
+const MAX_T3_CACHE_BYTES: u64 = 1024 * 1024;
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[tauri::command]
+pub fn claude_t3_source_enabled() -> bool {
+    DATA_DIR
+        .get()
+        .is_some_and(|dir| dir.join(T3_SOURCE_SETTING).is_file())
+}
+
+#[tauri::command]
+pub fn set_claude_t3_source(enabled: bool) -> Result<(), String> {
+    let dir = DATA_DIR
+        .get()
+        .ok_or("O perfil local do QuotaDesk não está disponível.")?;
+    let setting = dir.join(T3_SOURCE_SETTING);
+    if enabled {
+        if read_t3_quota(SystemTime::now()).is_none() {
+            return Err("O cache do perfil padrão do T3 Code ainda não tem cotas do Claude. Confira Uso › Limites no T3 Code.".into());
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&setting)
+            .map(|_| ())
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists && setting.is_file() {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|_| "Não foi possível ativar a leitura do T3 Code.".to_owned())
+    } else {
+        std::fs::remove_file(setting)
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|_| "Não foi possível desativar a leitura do T3 Code.".to_owned())
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeCache {
+    usage_limits: T3ClaudeLimits,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeLimits {
+    checked_at: String,
+    windows: Vec<T3ClaudeWindow>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeWindow {
+    kind: String,
+    used_percent: f64,
+    resets_at: Option<String>,
+}
+
+fn read_t3_quota(now: SystemTime) -> Option<QuotaSnapshot> {
+    use std::io::Read;
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())?;
+    let path = home.join(".t3/caches/claudeAgent.json");
+    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_T3_CACHE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_T3_CACHE_BYTES {
+        return None;
+    }
+    parse_t3_quota(&bytes, now)
+}
+
+fn parse_t3_quota(bytes: &[u8], now: SystemTime) -> Option<QuotaSnapshot> {
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    // Deserialize only the limits. Ignore sign-in metadata and all other provider fields.
+    let limits = serde_json::from_slice::<T3ClaudeCache>(bytes)
+        .ok()?
+        .usage_limits;
+    let now = unix_seconds(now);
+    let captured = OffsetDateTime::parse(&limits.checked_at, &Rfc3339)
+        .ok()?
+        .unix_timestamp();
+    if captured <= 0 || captured > now.saturating_add(60) {
+        return None;
+    }
+    let mut windows = Vec::new();
+    for (kind, label) in [("session", "5 horas"), ("weekly", "Semanal")] {
+        let mut matching = limits.windows.iter().filter(|window| window.kind == kind);
+        let Some(window) = matching.next() else {
+            continue;
+        };
+        if matching.next().is_some() || !(0.0..=100.0).contains(&window.used_percent) {
+            continue;
+        }
+        let resets_at = match &window.resets_at {
+            Some(value) => {
+                let Ok(reset) = OffsetDateTime::parse(value, &Rfc3339) else {
+                    continue;
+                };
+                Some(reset.unix_timestamp())
+            }
+            None => None,
+        };
+        if resets_at.is_some_and(|reset| reset <= now) {
+            continue;
+        }
+        windows.push(QuotaWindow {
+            label: label.into(),
+            group: None,
+            amount: None,
+            used_percent: window.used_percent,
+            resets_at,
+        });
+    }
+    if windows.is_empty() {
+        return None;
+    }
+    Some(QuotaSnapshot {
+        windows,
+        checked_at: Some(captured),
+        source_updated_at: Some(captured),
+        last_attempt_at: Some(now),
+        stale: now - captured >= STATUS_LINE_FRESH_FOR.as_secs() as i64,
+        ..QuotaSnapshot::default()
+    })
+}
 
 /// Profile folder where the statusLine script writes `claude-limits.json`; set once at startup.
 pub fn set_data_dir(path: PathBuf) {
@@ -40,7 +182,167 @@ pub fn install_status_line_script(data_dir: &std::path::Path) -> std::io::Result
     Ok(path)
 }
 
+#[tauri::command]
+pub fn configure_claude_status_line() -> Result<String, String> {
+    #[cfg(not(windows))]
+    return Err("A configuração automática da linha de status está disponível no Windows.".into());
+
+    #[cfg(windows)]
+    {
+        let profile = std::env::var_os("CLAUDE_CONFIG_DIR")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".claude"))
+            })
+            .filter(|path| path.is_absolute())
+            .ok_or("Não foi possível localizar a pasta de configuração do Claude Code.")?;
+        let data = DATA_DIR
+            .get()
+            .ok_or("O perfil local do QuotaDesk não está disponível.")?;
+        configure_status_line(&profile, data)?;
+        Ok("Linha de status configurada no perfil do usuário. Abra uma nova sessão interativa do Claude Code, envie uma mensagem e volte para Verificar consumo.".into())
+    }
+}
+
+#[cfg(windows)]
+fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::os::windows::fs::MetadataExt;
+    const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+    let settings = profile.join("settings.json");
+    let check_settings_file = || match std::fs::symlink_metadata(&settings) {
+        Ok(metadata)
+            if !metadata.is_file()
+                || metadata.file_attributes() & 0x400 != 0
+                || metadata.permissions().readonly() =>
+        {
+            Err("O settings.json é um link ou está protegido. Use o guia de configuração manual.")
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Não foi possível acessar o settings.json do Claude Code."),
+    };
+    check_settings_file()?;
+    let script = data.join(STATUS_LINE_SCRIPT_NAME);
+    let script_path = script
+        .to_str()
+        .filter(|path| !path.contains(['"', '$', '%', '`', '!', '\r', '\n']))
+        .ok_or("O caminho do QuotaDesk requer configuração manual.")?
+        .replace('\\', "/");
+    let mut original = Vec::new();
+    let exists = match std::fs::File::open(&settings) {
+        Ok(file) => {
+            file.take(MAX_SETTINGS_BYTES + 1)
+                .read_to_end(&mut original)
+                .map_err(|_| "Não foi possível ler o settings.json do Claude Code.")?;
+            if original.len() as u64 > MAX_SETTINGS_BYTES {
+                return Err("O settings.json do Claude Code requer configuração manual.".into());
+            }
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err("Não foi possível abrir o settings.json do Claude Code.".into()),
+    };
+    let document: Value = if exists {
+        serde_json::from_slice(original.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&original))
+            .map_err(|_| "O settings.json do Claude Code não pôde ser interpretado. Confira o guia de configuração manual.")?
+    } else {
+        serde_json::json!({})
+    };
+    let object = document
+        .as_object()
+        .ok_or("O settings.json do Claude Code precisa conter um objeto JSON.")?;
+    if let Some(line) = object.get("statusLine") {
+        let command = line
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let points_to_our_script =
+            command
+                .to_ascii_lowercase()
+                .rfind(" -file ")
+                .is_some_and(|index| {
+                    let existing =
+                        std::path::Path::new(command[index + 7..].trim().trim_matches('"'));
+                    existing
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                        .eq_ignore_ascii_case(&script_path)
+                        || std::fs::canonicalize(existing)
+                            .ok()
+                            .zip(std::fs::canonicalize(&script).ok())
+                            .is_some_and(|(old, current)| old == current)
+                });
+        if line.get("type").and_then(Value::as_str) != Some("command") || !points_to_our_script {
+            return Err("O Claude Code já tem outra linha de status. Ela foi preservada. Abra o guia para ajustar a configuração manualmente.".into());
+        }
+        install_status_line_script(data)
+            .map_err(|_| "Não foi possível reparar o script da linha de status do QuotaDesk.")?;
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(profile)
+        .map_err(|_| "Não foi possível criar a pasta do Claude Code.")?;
+    install_status_line_script(data)
+        .map_err(|_| "Não foi possível instalar o script da linha de status do QuotaDesk.")?;
+    let entry = serde_json::json!({
+        "type": "command",
+        "command": format!("powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script_path}\""),
+    });
+    let mut temporary = tempfile::NamedTempFile::new_in(profile)
+        .map_err(|_| "Não foi possível preparar a configuração do Claude Code.")?;
+    let original_text = if exists {
+        original.as_slice()
+    } else {
+        b"{\n}\n"
+    };
+    // Insert one member without re-serializing any existing settings, including hooks.
+    let close = original_text
+        .iter()
+        .rposition(|&byte| byte == b'}')
+        .ok_or("Objeto JSON incompleto.")?;
+    let offset = original_text[..close]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_whitespace())
+        .ok_or("Objeto JSON vazio.")?
+        + 1;
+    let separator = if object.is_empty() { "" } else { "," };
+    let newline = if original_text.windows(2).any(|bytes| bytes == b"\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let content = format!("{separator}{newline}  \"statusLine\": {entry}");
+    temporary
+        .write_all(&original_text[..offset])
+        .and_then(|_| temporary.write_all(content.as_bytes()))
+        .and_then(|_| temporary.write_all(&original_text[offset..]))
+        .map_err(|_| "Não foi possível gravar a configuração do Claude Code.")?;
+    let save_error =
+        "O settings.json mudou durante a instalação ou não pôde ser salvo. Tente novamente.";
+    if exists {
+        check_settings_file()?;
+        if std::fs::read(&settings).map_err(|_| save_error)? != original {
+            return Err(save_error.into());
+        }
+        temporary.persist(&settings).map_err(|_| save_error)?;
+    } else {
+        temporary
+            .persist_noclobber(&settings)
+            .map_err(|_| save_error)?;
+    }
+    Ok(())
+}
+
 pub fn cached_plan_history(force: bool) -> QuotaSnapshot {
+    if claude_t3_source_enabled() {
+        return read_t3_quota(SystemTime::now()).unwrap_or_else(|| {
+            unavailable(
+                "Aguardando cotas do perfil padrão do T3 Code. Confira Uso › Limites no T3 Code.",
+            )
+        });
+    }
     static CACHE: OnceLock<Mutex<Option<(Instant, QuotaSnapshot)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     let mut cache = cache
@@ -358,6 +660,36 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn t3_limits_use_original_timestamp_and_skip_expired_or_scoped_windows() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_893_456_000);
+        let mut sample = json!({
+            "auth": {"unrelated": true},
+            "usageLimits": {
+                "checkedAt": "2029-12-31T23:59:00.000Z",
+                "windows": [
+                    {"kind":"session", "usedPercent":100, "resetsAt":"2029-12-31T23:00:00Z"},
+                    {"kind":"weekly", "usedPercent":0, "resetsAt":"2030-01-03T00:00:00Z"},
+                    {"kind":"weekly_scoped", "usedPercent":99}
+                ]
+            }
+        });
+        let snapshot = parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now).unwrap();
+        assert_eq!(snapshot.checked_at, Some(1_893_455_940));
+        assert!(!snapshot.stale);
+        assert_eq!(snapshot.windows.len(), 1);
+        assert_eq!(snapshot.windows[0].label, "Semanal");
+        assert_eq!(snapshot.windows[0].used_percent, 0.0);
+        sample["usageLimits"]["checkedAt"] = json!("2029-12-31T22:00:00Z");
+        assert!(
+            parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now)
+                .unwrap()
+                .stale
+        );
+        sample["usageLimits"]["windows"][1]["usedPercent"] = json!(120);
+        assert!(parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now).is_none());
+    }
+
     fn temp_file(name: &str, contents: &str) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("quotadesk-{name}-{}.json", std::process::id()));
@@ -475,4 +807,33 @@ mod tests {
         assert!(parse_plan_history(&old, now).stale);
         assert!(parse_plan_history(&json!({}), now).windows.is_empty());
     }
+}
+#[cfg(windows)]
+#[test]
+fn setup_preserves_hooks_and_does_not_replace_custom_status_line() {
+    let profile = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let settings = profile.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        br#"{"hooks":{"SessionStart":[]},"language":"pt-BR"}"#,
+    )
+    .unwrap();
+    configure_status_line(profile.path(), data.path()).unwrap();
+    let configured = std::fs::read(&settings).unwrap();
+    let document: Value = serde_json::from_slice(&configured).unwrap();
+    assert_eq!(
+        document.pointer("/hooks/SessionStart"),
+        Some(&serde_json::json!([]))
+    );
+    assert_eq!(document["language"], "pt-BR");
+    assert_eq!(document["statusLine"]["type"], "command");
+    assert!(data.path().join(STATUS_LINE_SCRIPT_NAME).is_file());
+    configure_status_line(profile.path(), data.path()).unwrap();
+    assert_eq!(std::fs::read(&settings).unwrap(), configured);
+
+    let custom = br#"{"statusLine":{"type":"command","command":"custom-status-line"}}"#;
+    std::fs::write(&settings, custom).unwrap();
+    assert!(configure_status_line(profile.path(), data.path()).is_err());
+    assert_eq!(std::fs::read(&settings).unwrap(), custom);
 }
