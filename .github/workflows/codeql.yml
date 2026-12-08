@@ -1,0 +1,36 @@
+name: codeql
+
+# Static analysis for the .NET 10.0 edition. Results show up in
+# Security › Code scanning; nothing here builds or publishes anything.
+on:
+  push:
+    branches: [main, legacy/winforms-net10]
+  pull_request:
+    branches: [main, legacy/winforms-net10]
+  schedule:
+    - cron: "41 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze (csharp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # actions/checkout v7.0.1, fixado por commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # github/codeql-action v4.39.5, fixado por commit
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          languages: csharp
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          category: "/language:csharp"

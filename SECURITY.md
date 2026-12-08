@@ -10,7 +10,7 @@ O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 
 - o receptor local de hooks em `127.0.0.1:32871`;
 - o retorno do login OAuth (porta local temporária) e os tokens da Magnific e da OpenRouter, guardados com DPAPI em `%LOCALAPPDATA%\AIUsageMonitor`;
-- a leitura do servidor local do Antigravity.
+- a leitura do servidor local do Antigravity e, como reserva quando ele não responde, o comando oficial `agy usage --json` (somente leitura, sem prompts e sem credenciais suas).
 
 ## Nunca publique credenciais
 
@@ -58,7 +58,7 @@ QuotaDesk runs only on the user's machine. The most sensitive parts are:
 
 - the local hook receiver on `127.0.0.1:32871`;
 - the OAuth login callback (temporary local port) and the Magnific and OpenRouter tokens, stored with DPAPI in `%LOCALAPPDATA%\AIUsageMonitor`;
-- reading Antigravity's local server.
+- reading Antigravity's local server and, as a fallback when it does not answer, the official `agy usage --json` command (read-only, no prompts, none of your credentials).
 
 ### Never publish credentials
 

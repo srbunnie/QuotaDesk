@@ -6,7 +6,7 @@ Everything runs on your machine: QuotaDesk doesn't send prompts, doesn't call mo
 
 - **Codex:** the account limits through `codex app-server` and the event types in the session logs. Message content is never read.
 - **Claude Code:** the statusLine cache, the Claude app history and the hooks. From the hooks it only uses the session id, the tool name, the notification type and the folder name; nothing is saved.
-- **Antigravity:** its local server, only over `127.0.0.1`. The token for this local session stays in memory only.
+- **Antigravity:** its local server, only over `127.0.0.1`. The token for this local session stays in memory only. If the local server does not answer, the app may run the official `agy usage --json` command (read-only, no prompts sent, none of your credentials used).
 - **Magnific and OpenRouter:** only the balance-reading tools of their official MCPs.
 - **Figma:** the public status page.
 
