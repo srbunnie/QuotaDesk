@@ -16,8 +16,150 @@ const MAX_STATUS_LINE_BYTES: u64 = 64 * 1024;
 pub const STATUS_LINE_SCRIPT: &str = include_str!("../../claude-statusline.ps1");
 pub const STATUS_LINE_SCRIPT_NAME: &str = "claude-statusline.ps1";
 const STATUS_LINE_CACHE_NAME: &str = "claude-limits.json";
+const T3_SOURCE_SETTING: &str = "claude-use-t3-cache";
+const MAX_T3_CACHE_BYTES: u64 = 1024 * 1024;
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[tauri::command]
+pub fn claude_t3_source_enabled() -> bool {
+    DATA_DIR
+        .get()
+        .is_some_and(|dir| dir.join(T3_SOURCE_SETTING).is_file())
+}
+
+#[tauri::command]
+pub fn set_claude_t3_source(enabled: bool) -> Result<(), String> {
+    let dir = DATA_DIR
+        .get()
+        .ok_or("O perfil local do QuotaDesk não está disponível.")?;
+    let setting = dir.join(T3_SOURCE_SETTING);
+    if enabled {
+        if read_t3_quota(SystemTime::now()).is_none() {
+            return Err("O cache do perfil padrão do T3 Code ainda não tem cotas do Claude. Confira Uso › Limites no T3 Code.".into());
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&setting)
+            .map(|_| ())
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists && setting.is_file() {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|_| "Não foi possível ativar a leitura do T3 Code.".to_owned())
+    } else {
+        std::fs::remove_file(setting)
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|_| "Não foi possível desativar a leitura do T3 Code.".to_owned())
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeCache {
+    usage_limits: T3ClaudeLimits,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeLimits {
+    checked_at: String,
+    windows: Vec<T3ClaudeWindow>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct T3ClaudeWindow {
+    kind: String,
+    used_percent: f64,
+    resets_at: Option<String>,
+}
+
+fn read_t3_quota(now: SystemTime) -> Option<QuotaSnapshot> {
+    use std::io::Read;
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())?;
+    let path = home.join(".t3/caches/claudeAgent.json");
+    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_T3_CACHE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_T3_CACHE_BYTES {
+        return None;
+    }
+    parse_t3_quota(&bytes, now)
+}
+
+fn parse_t3_quota(bytes: &[u8], now: SystemTime) -> Option<QuotaSnapshot> {
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    // Deserialize only the limits. Ignore sign-in metadata and all other provider fields.
+    let limits = serde_json::from_slice::<T3ClaudeCache>(bytes)
+        .ok()?
+        .usage_limits;
+    let now = unix_seconds(now);
+    let captured = OffsetDateTime::parse(&limits.checked_at, &Rfc3339)
+        .ok()?
+        .unix_timestamp();
+    if captured <= 0 || captured > now.saturating_add(60) {
+        return None;
+    }
+    let mut windows = Vec::new();
+    for (kind, label) in [("session", "5 horas"), ("weekly", "Semanal")] {
+        let mut matching = limits.windows.iter().filter(|window| window.kind == kind);
+        let Some(window) = matching.next() else {
+            continue;
+        };
+        if matching.next().is_some() || !(0.0..=100.0).contains(&window.used_percent) {
+            continue;
+        }
+        let resets_at = match &window.resets_at {
+            Some(value) => {
+                let Ok(reset) = OffsetDateTime::parse(value, &Rfc3339) else {
+                    continue;
+                };
+                Some(reset.unix_timestamp())
+            }
+            None => None,
+        };
+        if resets_at.is_some_and(|reset| reset <= now) {
+            continue;
+        }
+        windows.push(QuotaWindow {
+            label: label.into(),
+            group: None,
+            amount: None,
+            used_percent: window.used_percent,
+            resets_at,
+        });
+    }
+    if windows.is_empty() {
+        return None;
+    }
+    Some(QuotaSnapshot {
+        windows,
+        checked_at: Some(captured),
+        source_updated_at: Some(captured),
+        last_attempt_at: Some(now),
+        stale: now - captured >= STATUS_LINE_FRESH_FOR.as_secs() as i64,
+        ..QuotaSnapshot::default()
+    })
+}
 
 /// Profile folder where the statusLine script writes `claude-limits.json`; set once at startup.
 pub fn set_data_dir(path: PathBuf) {
@@ -194,6 +336,13 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
 }
 
 pub fn cached_plan_history(force: bool) -> QuotaSnapshot {
+    if claude_t3_source_enabled() {
+        return read_t3_quota(SystemTime::now()).unwrap_or_else(|| {
+            unavailable(
+                "Aguardando cotas do perfil padrão do T3 Code. Confira Uso › Limites no T3 Code.",
+            )
+        });
+    }
     static CACHE: OnceLock<Mutex<Option<(Instant, QuotaSnapshot)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     let mut cache = cache
@@ -510,6 +659,36 @@ fn unavailable(message: &str) -> QuotaSnapshot {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn t3_limits_use_original_timestamp_and_skip_expired_or_scoped_windows() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_893_456_000);
+        let mut sample = json!({
+            "auth": {"unrelated": true},
+            "usageLimits": {
+                "checkedAt": "2029-12-31T23:59:00.000Z",
+                "windows": [
+                    {"kind":"session", "usedPercent":100, "resetsAt":"2029-12-31T23:00:00Z"},
+                    {"kind":"weekly", "usedPercent":0, "resetsAt":"2030-01-03T00:00:00Z"},
+                    {"kind":"weekly_scoped", "usedPercent":99}
+                ]
+            }
+        });
+        let snapshot = parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now).unwrap();
+        assert_eq!(snapshot.checked_at, Some(1_893_455_940));
+        assert!(!snapshot.stale);
+        assert_eq!(snapshot.windows.len(), 1);
+        assert_eq!(snapshot.windows[0].label, "Semanal");
+        assert_eq!(snapshot.windows[0].used_percent, 0.0);
+        sample["usageLimits"]["checkedAt"] = json!("2029-12-31T22:00:00Z");
+        assert!(
+            parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now)
+                .unwrap()
+                .stale
+        );
+        sample["usageLimits"]["windows"][1]["usedPercent"] = json!(120);
+        assert!(parse_t3_quota(&serde_json::to_vec(&sample).unwrap(), now).is_none());
+    }
 
     fn temp_file(name: &str, contents: &str) -> PathBuf {
         let path =

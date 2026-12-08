@@ -6,6 +6,8 @@ Uma configuração única no `settings.json` do Claude Code liga a cota exata e 
 
 ## As fontes de leitura
 
+**Se você usa o Claude pelo T3 Code:** em **Configurações › Conexões › Consumo**, selecione **Usar cota do T3 Code**. O QuotaDesk lê o cache local do perfil padrão, mostrando a hora da amostra registrada pelo T3 Code. O intervalo de atualização do QuotaDesk só controla a leitura do arquivo. Se você usa outra conta ou outro perfil no T3 Code, confira o perfil antes de ativar.
+
 1. **statusLine do Claude Code no terminal (exata):** após cada resposta no terminal, o Claude Code entrega os limites exatos da assinatura ao script do QuotaDesk, com validade de 30 minutos para leitura exata.
 2. **Histórico do app Claude (desktop):** quando o `statusLine` ainda não foi configurado ou tem mais de 30 min sem rodar, o QuotaDesk usa o histórico local como reserva e marca os valores com `~` (estimado).
 3. **Hooks locais:** dizem em tempo real se a sessão está trabalhando, esperando você ou parada.

@@ -3263,6 +3263,8 @@ pub fn run() {
             opencode_quota,
             claude_quota,
             claude::configure_claude_status_line,
+            claude::claude_t3_source_enabled,
+            claude::set_claude_t3_source,
             claude_pending_sessions,
             antigravity_quota,
             connections::connection_catalog,

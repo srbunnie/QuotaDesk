@@ -2340,14 +2340,16 @@ const connectionEditor = $("#connection-editor");
 const connectionStatus = $("#connections-status");
 const updatableProviders = new Set(["codex", "claude", "antigravity", "opencode"]);
 const checkingConnections = new Set();
+let claudeT3SourceEnabled = false;
 const connectionProvider = $("#connection-provider");
 const connectionOption = $("#connection-option");
 function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "API / Tokens", credits: "Créditos" })[mode] ?? mode; }
 let confirmingRemoveId = null, nameEditedManually = false;
 async function loadConnections() {
-  [connectionCatalog, connections] = await Promise.all([
+  [connectionCatalog, connections, claudeT3SourceEnabled] = await Promise.all([
     window.__TAURI__.core.invoke("connection_catalog"),
-    window.__TAURI__.core.invoke("provider_connections")
+    window.__TAURI__.core.invoke("provider_connections"),
+    window.__TAURI__.core.invoke("claude_t3_source_enabled")
   ]);
   renderConnections();
 }
@@ -2424,6 +2426,29 @@ function renderConnections() {
 
     const actions = document.createElement("div");
     actions.className = "connection-actions";
+    if (connection.providerId === "claude" && connection.optionId === "subscription") {
+      const source = element("button", "", claudeT3SourceEnabled ? "Usando T3 Code" : "Usar cota do T3 Code");
+      source.type = "button";
+      source.setAttribute("aria-pressed", String(claudeT3SourceEnabled));
+      source.title = "Alterna a leitura pelo perfil padrão do T3 Code neste computador.";
+      source.addEventListener("click", async () => {
+        source.disabled = true;
+        const enabled = !claudeT3SourceEnabled;
+        try {
+          await window.__TAURI__.core.invoke("set_claude_t3_source", { enabled });
+          claudeT3SourceEnabled = enabled;
+          verificationResults.delete(connection.id);
+          renderConnections();
+          connectionStatus.textContent = enabled
+            ? "Lendo as cotas que o perfil padrão do T3 Code salva neste computador."
+            : "Voltamos a usar as fontes locais do Claude Code e do Claude Desktop.";
+          await refreshOneProvider("claude");
+        } catch (error) {
+          connectionStatus.textContent = String(error);
+        } finally { source.disabled = false; }
+      });
+      actions.append(source);
+    }
     if (connection.providerId === "claude" && connection.optionId === "subscription" &&
         /Win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
       const setup = element("button", "", "Configurar linha de status");

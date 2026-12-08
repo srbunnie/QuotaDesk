@@ -6,6 +6,8 @@ A one-time setup in Claude Code's `settings.json` turns on exact limits and real
 
 ## Reading sources
 
+**If you use Claude through T3 Code:** in **Settings › Connections › Consumption**, select **Use T3 Code limits**. QuotaDesk reads the default profile's local cache and shows the timestamp from T3 Code. QuotaDesk's refresh interval only controls how often the file is read. If you use a separate account or profile in T3 Code, check the profile before enabling this source.
+
 1. **Claude Code `statusLine` in the terminal (exact):** after each terminal reply, Claude Code passes exact account limits to QuotaDesk's script, valid as exact for 30 minutes.
 2. **Claude desktop app history:** when `statusLine` is unconfigured or over 30 minutes old, QuotaDesk uses local desktop history as a fallback and marks numbers with `~` (estimated).
 3. **Local hooks:** report in real time whether a session is working, waiting for you or idle.
