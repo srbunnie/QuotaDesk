@@ -22,8 +22,8 @@
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <EmbeddedResource Include="assets\antigravity-logo.png" />
     <EmbeddedResource Include="assets\codex-logo.png" />
     <EmbeddedResource Include="assets\claude-logo.png" />
