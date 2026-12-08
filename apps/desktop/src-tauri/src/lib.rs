@@ -3262,6 +3262,7 @@ pub fn run() {
             kimi_quota,
             opencode_quota,
             claude_quota,
+            claude::configure_claude_status_line,
             claude_pending_sessions,
             antigravity_quota,
             connections::connection_catalog,

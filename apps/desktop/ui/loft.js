@@ -2424,11 +2424,28 @@ function renderConnections() {
 
     const actions = document.createElement("div");
     actions.className = "connection-actions";
+    if (connection.providerId === "claude" && connection.optionId === "subscription" &&
+        /Win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
+      const setup = element("button", "", "Configurar linha de status");
+      setup.type = "button";
+      setup.addEventListener("click", async () => {
+        setup.disabled = true;
+        try {
+          connectionStatus.textContent = await window.__TAURI__.core.invoke("configure_claude_status_line");
+        } catch (error) {
+          connectionStatus.textContent = String(error);
+        } finally {
+          setup.disabled = false;
+        }
+      });
+      actions.append(setup);
+    }
     const canReadConsumption = connection.optionId === "subscription" ||
       ((connection.optionId === "api" || connection.optionId === "credits") && connection.hasSecret);
     if (canReadConsumption) {
       const verify = element("button", "", "Verificar consumo");
       verify.type = "button";
+      verify.dataset.verifyConsumption = "";
       verify.disabled = !connection.enabled || checkingConnections.has(connection.id);
       verify.addEventListener("click", () => void checkConnectionConsumption(connection, verify));
       actions.append(verify);
@@ -2528,7 +2545,7 @@ async function checkConnectionConsumption(connection, button) {
     if (connectionDialog.open) {
       renderConnections();
       const row = [...connectionList.children].find((item) => item.dataset.connectionId === connection.id);
-      row?.querySelector(".connection-actions button")?.focus();
+      row?.querySelector("[data-verify-consumption]")?.focus();
     }
     renderProviderSettings();
   }

@@ -42,6 +42,7 @@ tauri-plugin-notification = { version = "2", optional = true }
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
+tempfile = "3"
 auto-launch = { version = "0.6", optional = true }
 winreg = { version = "0.56", optional = true }
 serialport = { version = "4", default-features = false }

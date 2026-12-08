@@ -13,6 +13,8 @@ Uma configuração única no `settings.json` do Claude Code liga a cota exata e 
 
 ## 1. Localize o script `statusLine` do QuotaDesk
 
+No Windows, abra **Configurações › Conexões › Consumo** na assinatura do Claude e clique em **Configurar linha de status**. Se o Claude já tiver uma linha de status personalizada, siga os passos manuais abaixo. Abra uma nova sessão interativa do Claude Code depois de configurar. O botão **Verificar consumo** lê a última amostra entregue pelo Claude.
+
 Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente na pasta de perfil local:
 
 ```text

@@ -40,6 +40,159 @@ pub fn install_status_line_script(data_dir: &std::path::Path) -> std::io::Result
     Ok(path)
 }
 
+#[tauri::command]
+pub fn configure_claude_status_line() -> Result<String, String> {
+    #[cfg(not(windows))]
+    return Err("A configuração automática da linha de status está disponível no Windows.".into());
+
+    #[cfg(windows)]
+    {
+        let profile = std::env::var_os("CLAUDE_CONFIG_DIR")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".claude"))
+            })
+            .filter(|path| path.is_absolute())
+            .ok_or("Não foi possível localizar a pasta de configuração do Claude Code.")?;
+        let data = DATA_DIR
+            .get()
+            .ok_or("O perfil local do QuotaDesk não está disponível.")?;
+        configure_status_line(&profile, data)?;
+        Ok("Linha de status configurada no perfil do usuário. Abra uma nova sessão interativa do Claude Code, envie uma mensagem e volte para Verificar consumo.".into())
+    }
+}
+
+#[cfg(windows)]
+fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::os::windows::fs::MetadataExt;
+    const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+    let settings = profile.join("settings.json");
+    let check_settings_file = || match std::fs::symlink_metadata(&settings) {
+        Ok(metadata)
+            if !metadata.is_file()
+                || metadata.file_attributes() & 0x400 != 0
+                || metadata.permissions().readonly() =>
+        {
+            Err("O settings.json é um link ou está protegido. Use o guia de configuração manual.")
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Não foi possível acessar o settings.json do Claude Code."),
+    };
+    check_settings_file()?;
+    let script = data.join(STATUS_LINE_SCRIPT_NAME);
+    let script_path = script
+        .to_str()
+        .filter(|path| !path.contains(['"', '$', '%', '`', '!', '\r', '\n']))
+        .ok_or("O caminho do QuotaDesk requer configuração manual.")?
+        .replace('\\', "/");
+    let mut original = Vec::new();
+    let exists = match std::fs::File::open(&settings) {
+        Ok(file) => {
+            file.take(MAX_SETTINGS_BYTES + 1)
+                .read_to_end(&mut original)
+                .map_err(|_| "Não foi possível ler o settings.json do Claude Code.")?;
+            if original.len() as u64 > MAX_SETTINGS_BYTES {
+                return Err("O settings.json do Claude Code requer configuração manual.".into());
+            }
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err("Não foi possível abrir o settings.json do Claude Code.".into()),
+    };
+    let document: Value = if exists {
+        serde_json::from_slice(original.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&original))
+            .map_err(|_| "O settings.json do Claude Code não pôde ser interpretado. Confira o guia de configuração manual.")?
+    } else {
+        serde_json::json!({})
+    };
+    let object = document
+        .as_object()
+        .ok_or("O settings.json do Claude Code precisa conter um objeto JSON.")?;
+    if let Some(line) = object.get("statusLine") {
+        let command = line
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let points_to_our_script =
+            command
+                .to_ascii_lowercase()
+                .rfind(" -file ")
+                .is_some_and(|index| {
+                    let existing =
+                        std::path::Path::new(command[index + 7..].trim().trim_matches('"'));
+                    existing
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                        .eq_ignore_ascii_case(&script_path)
+                        || std::fs::canonicalize(existing)
+                            .ok()
+                            .zip(std::fs::canonicalize(&script).ok())
+                            .is_some_and(|(old, current)| old == current)
+                });
+        if line.get("type").and_then(Value::as_str) != Some("command") || !points_to_our_script {
+            return Err("O Claude Code já tem outra linha de status. Ela foi preservada. Abra o guia para ajustar a configuração manualmente.".into());
+        }
+        install_status_line_script(data)
+            .map_err(|_| "Não foi possível reparar o script da linha de status do QuotaDesk.")?;
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(profile)
+        .map_err(|_| "Não foi possível criar a pasta do Claude Code.")?;
+    install_status_line_script(data)
+        .map_err(|_| "Não foi possível instalar o script da linha de status do QuotaDesk.")?;
+    let entry = serde_json::json!({
+        "type": "command",
+        "command": format!("powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script_path}\""),
+    });
+    let mut temporary = tempfile::NamedTempFile::new_in(profile)
+        .map_err(|_| "Não foi possível preparar a configuração do Claude Code.")?;
+    let original_text = if exists {
+        original.as_slice()
+    } else {
+        b"{\n}\n"
+    };
+    // Insert one member without re-serializing any existing settings, including hooks.
+    let close = original_text
+        .iter()
+        .rposition(|&byte| byte == b'}')
+        .ok_or("Objeto JSON incompleto.")?;
+    let offset = original_text[..close]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_whitespace())
+        .ok_or("Objeto JSON vazio.")?
+        + 1;
+    let separator = if object.is_empty() { "" } else { "," };
+    let newline = if original_text.windows(2).any(|bytes| bytes == b"\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let content = format!("{separator}{newline}  \"statusLine\": {entry}");
+    temporary
+        .write_all(&original_text[..offset])
+        .and_then(|_| temporary.write_all(content.as_bytes()))
+        .and_then(|_| temporary.write_all(&original_text[offset..]))
+        .map_err(|_| "Não foi possível gravar a configuração do Claude Code.")?;
+    let save_error =
+        "O settings.json mudou durante a instalação ou não pôde ser salvo. Tente novamente.";
+    if exists {
+        check_settings_file()?;
+        if std::fs::read(&settings).map_err(|_| save_error)? != original {
+            return Err(save_error.into());
+        }
+        temporary.persist(&settings).map_err(|_| save_error)?;
+    } else {
+        temporary
+            .persist_noclobber(&settings)
+            .map_err(|_| save_error)?;
+    }
+    Ok(())
+}
+
 pub fn cached_plan_history(force: bool) -> QuotaSnapshot {
     static CACHE: OnceLock<Mutex<Option<(Instant, QuotaSnapshot)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
@@ -475,4 +628,33 @@ mod tests {
         assert!(parse_plan_history(&old, now).stale);
         assert!(parse_plan_history(&json!({}), now).windows.is_empty());
     }
+}
+#[cfg(windows)]
+#[test]
+fn setup_preserves_hooks_and_does_not_replace_custom_status_line() {
+    let profile = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let settings = profile.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        br#"{"hooks":{"SessionStart":[]},"language":"pt-BR"}"#,
+    )
+    .unwrap();
+    configure_status_line(profile.path(), data.path()).unwrap();
+    let configured = std::fs::read(&settings).unwrap();
+    let document: Value = serde_json::from_slice(&configured).unwrap();
+    assert_eq!(
+        document.pointer("/hooks/SessionStart"),
+        Some(&serde_json::json!([]))
+    );
+    assert_eq!(document["language"], "pt-BR");
+    assert_eq!(document["statusLine"]["type"], "command");
+    assert!(data.path().join(STATUS_LINE_SCRIPT_NAME).is_file());
+    configure_status_line(profile.path(), data.path()).unwrap();
+    assert_eq!(std::fs::read(&settings).unwrap(), configured);
+
+    let custom = br#"{"statusLine":{"type":"command","command":"custom-status-line"}}"#;
+    std::fs::write(&settings, custom).unwrap();
+    assert!(configure_status_line(profile.path(), data.path()).is_err());
+    assert_eq!(std::fs::read(&settings).unwrap(), custom);
 }

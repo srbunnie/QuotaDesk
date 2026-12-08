@@ -13,6 +13,8 @@ A one-time setup in Claude Code's `settings.json` turns on exact limits and real
 
 ## 1. Locate QuotaDesk's `statusLine` script
 
+On Windows, open **Settings › Connections › Consumption** on the Claude subscription and select **Configure status line**. If Claude already has a custom status line, follow the manual steps below. Open a new interactive Claude Code session after setup. **Check consumption** reads the latest sample Claude has provided.
+
 When you launch QuotaDesk **v0.5.0**, it automatically writes and maintains the script inside its local profile folder:
 
 ```text
