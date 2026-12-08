@@ -245,7 +245,10 @@ pub async fn turing_send_frame(
             {
                 return Err("O quadro Turing precisa ser PNG RGBA 320×480".into());
             }
-            let mut rgba = vec![0; reader.output_buffer_size()];
+            let buffer_size = reader
+                .output_buffer_size()
+                .ok_or_else(|| "Tamanho de quadro Turing inválido".to_string())?;
+            let mut rgba = vec![0; buffer_size];
             let info = reader
                 .next_frame(&mut rgba)
                 .map_err(|error| error.to_string())?;
