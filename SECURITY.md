@@ -11,7 +11,17 @@ O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 - o receptor local de hooks em `127.0.0.1:32871`;
 - o retorno do login OAuth (porta local temporária) e tokens da Magnific, OpenRouter e chave Admin/Analytics da Anthropic protegidos com **Windows DPAPI** no banco local em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (ou `%LOCALAPPDATA%\AIUsageMonitor` em versões legadas `.NET 10.0`);
 - o histórico agregado local em `quotadesk.sqlite3` (datas, IDs de conexão/provedor/modelo, métricas e limites normalizados — nunca recebe prompts, respostas ou payloads brutos);
-- a leitura do servidor local do Antigravity (via processo ou arquivos de descoberta `daemon/*.json`, token mantido somente em memória).
+- a leitura do servidor local do Antigravity (via processo ou arquivos de descoberta `daemon/*.json`, token mantido somente em memória) e, como reserva, o comando oficial `agy usage --json` (somente leitura);
+- a leitura opcional do cache local do T3 Code (`%USERPROFILE%\.t3\caches\claudeAgent.json`), ativada pelo usuário: só a seção de limites é lida, o resto do arquivo é ignorado e nada é escrito lá;
+- o botão **Configurar linha de status**, que altera `%USERPROFILE%\.claude\settings.json` somente por ação do usuário, preserva os hooks e não substitui uma linha de status personalizada;
+- a verificação de atualização (**Configurações › Sobre**), que consulta a última release pública em `api.github.com` só quando o usuário clica, sem enviar identificador.
+
+## Dependências e análise de código
+
+- **Dependabot** acompanha NuGet (versão .NET 10.0), Cargo e npm (app Tauri) e GitHub Actions toda semana; alertas de segurança viram PR automático quando há correção.
+- **CodeQL** (`.github/workflows/codeql.yml`) analisa C#, JavaScript/TypeScript e Rust em todo push e PR para a `main` e uma vez por semana, com resultado em **Security › Code scanning**. As ações do workflow são fixadas por commit.
+- **Secret scanning** e **push protection** ficam ligados no repositório; o `leak-scan` completa com regras próprias (veja abaixo).
+- Alerta conhecido: `glib` (GHSA-wrw7-89jp-8q8g, `glib::VariantStrIter`) vem da cadeia GTK do Tauri, usada só no Linux; não faz parte do build do Windows. Foi resolvido com a atualização para o Tauri 2.13, que traz `glib` 0.22.
 
 ## Nunca publique credenciais
 
@@ -61,7 +71,17 @@ QuotaDesk runs only on the user's machine. The most sensitive parts are:
 
 - the local hook receiver on `127.0.0.1:32871`;
 - the OAuth login callback (temporary local port) and Magnific, OpenRouter and Anthropic API credentials, encrypted with **Windows DPAPI** in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (or legacy `%LOCALAPPDATA%\AIUsageMonitor` on older `.NET 10.0` builds);
-- reading Antigravity's local server (discovery files in memory only, never saved to disk or logs).
+- reading Antigravity's local server (discovery files in memory only, never saved to disk or logs) and, as a fallback, the official `agy usage --json` command (read-only);
+- the optional read of T3 Code's local cache (`%USERPROFILE%\.t3\caches\claudeAgent.json`), turned on by the user: only the limits section is read, the rest of the file is ignored and nothing is written there;
+- the **Configure status line** button, which edits `%USERPROFILE%\.claude\settings.json` only on user action, keeps hooks and never replaces a custom status line;
+- the update check (**Settings › About**), which asks `api.github.com` for the latest public release only when the user clicks, sending no identifier.
+
+### Dependencies and code analysis
+
+- **Dependabot** watches NuGet (.NET 10.0 edition), Cargo and npm (Tauri app) and GitHub Actions every week; security alerts become automatic PRs when a fix exists.
+- **CodeQL** (`.github/workflows/codeql.yml`) analyses C#, JavaScript/TypeScript and Rust on every push and PR to `main` and once a week, with results in **Security › Code scanning**. The workflow actions are pinned by commit.
+- **Secret scanning** and **push protection** are on for the repository; `leak-scan` adds its own rules (see below).
+- Known alert: `glib` (GHSA-wrw7-89jp-8q8g, `glib::VariantStrIter`) comes from Tauri's GTK chain, used on Linux only, and is not part of the Windows build. It was resolved by upgrading to Tauri 2.13, which brings `glib` 0.22.
 
 ### Never publish credentials
 

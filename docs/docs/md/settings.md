@@ -1,10 +1,10 @@
 # Configurações
 
-O que cada opção das seis abas de configurações do QuotaDesk faz: **Geral**, **Conexões**, **Monitores**, **Aparência**, **Avisos** e **Dados**.
+O que cada opção das seis abas de configurações do QuotaDesk faz: **Geral**, **Conexões**, **Monitores**, **Aparência**, **Avisos** e **Sobre**.
 
 Abra pelo ícone de engrenagem no topo do painel.
 
-![Janela de configurações v0.5.0 com as seis abas: Geral, Conexões, Monitores, Aparência, Avisos e Dados](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
+![Janela de configurações v0.5.0 com as seis abas: Geral, Conexões, Monitores, Aparência, Avisos e Sobre](https://srbunnie.github.io/QuotaDesk/assets/screens/settings.png)
 
 ## Geral
 
@@ -15,10 +15,13 @@ Abra pelo ícone de engrenagem no topo do painel.
 | **Iniciar com o sistema** | Abre o QuotaDesk quando você entra no Windows (disponível na versão instalada). |
 | **Exibir menu superior** | Ligado, deixa a barra de ações fixa no topo; desligado, o menu recolhe em uma faixa discreta e abre ao passar o mouse. |
 | **Minimizar para a bandeja** | Esconde o painel; ele continua rodando no ícone da bandeja. |
+| **Atualização automática** | **15 segundos**, **30 segundos** ou **60 segundos**. |
+| **Atualizar agora** | Lê todas as ferramentas imediatamente (atalho `F5`) e mostra o horário da última consulta. |
 
 ## Conexões
 
 - **Lista de ferramentas:** ligue ou desligue cada IA e **arraste pela alça** para escolher a ordem dos cards e salas.
+- **Consumo e atualização em cada conexão:** **Verificar consumo** relê a fonte e mostra os valores que ela devolveu, indicando quando a amostra está desatualizada; **Atualizar leitura** (assinaturas) pede uma leitura nova à fonte; **Atualizar instalação** abre as instruções oficiais para atualizar o Codex, o Claude Code, o Antigravity ou o OpenCode. Para o Claude, também há **Configurar linha de status** e **Usar cota do T3 Code** (veja [Conectar o Claude Code](connect-claude.md)).
 - **Adicionar provedor / conexão:** clique em **`+ Adicionar`** para conectar uma conta (OAuth ou chave de API protegida por DPAPI) ou em **Gerenciar** para verificar, editar, habilitar/desabilitar ou remover conexões avançadas. Veja também [Adicionar provedor](add-provider.md).
 - **Clima:**
   - **Clima real na janela:** ligado, exibe nuvens, chuva, tempestade, neve, neblina e fases do dia reais nas janelas do escritório; desligado, segue apenas o relógio local.
@@ -64,13 +67,12 @@ Abra pelo ícone de engrenagem no topo do painel.
 | **Avisar pendências** | Dispara notificação do Windows quando o Claude Code aguarda permissão ou pergunta. |
 | **Avisar renovação de cota** | Notifica quando uma janela esgotada volta a ficar disponível. |
 
-## Dados
+## Sobre
 
 | Opção | O que faz |
 |---|---|
-| **Atualização automática** | **15 segundos**, **30 segundos** ou **60 segundos**. |
-| **Atualizar agora** | Lê todas as ferramentas imediatamente (atalho `F5`). |
-| **Última atualização** | Horário da leitura mais recente e dados da build instalada. |
+| **Versão instalada** | Mostra a versão, a plataforma e a data e hora (UTC) da compilação, por exemplo *Versão 0.5.1 · Windows x64 · compilada em 03/12/2026, 18:37:00 UTC*. |
+| **Verificar atualização do QuotaDesk** | Consulta a última release pública no GitHub (só quando você clica) e oferece o link para baixar se houver uma versão mais nova. |
 
 ## Onde as preferências ficam
 
