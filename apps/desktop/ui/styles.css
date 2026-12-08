@@ -101,6 +101,7 @@ body.is-compact .provider { min-height: 58px; }
 .connection-info strong, .connection-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-info strong { font-size: 13px; color: #eef2fb; }
 .connection-info small { margin-top: 2px; color: #8b98ae; font-size: 11px; }
+.connection-info .connection-reading { white-space: normal; overflow-wrap: anywhere; }
 .connection-billing-badge { flex-shrink: 0; padding: 2px 6px; border: 1px solid #2c3a52; border-radius: 5px; background: #121b2b; color: #9ab2d4; font: 600 9px/1.2 var(--font-text); letter-spacing: .04em; text-transform: uppercase; }
 .connection-status-pill { flex-shrink: 0; padding: 3px 8px; border: 1px solid #2e3b52; border-radius: 999px; background: #111824; color: #95a4bd; font: 600 10px/1.2 var(--font-text); white-space: nowrap; }
 .connection-status-pill.is-ok { border-color: #216e54; background: #0f261e; color: #5ce0a8; }

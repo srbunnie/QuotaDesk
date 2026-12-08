@@ -27,10 +27,10 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 - Preferência local “Fixar a posição”, que remove a região de arraste da janela flutuante e persiste entre aberturas.
 - Menu e configurações simplificados (2026-11-30). O menu ⋯ saiu. O cabeçalho mostra sempre som, fixar posição e sempre no topo, e a engrenagem abre as Configurações com seis abas:
   - **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior e minimizar para a bandeja (também no botão "–" do cabeçalho).
-  - **Conexões:** liga/desliga, ordem e estado de cada ferramenta, com "Conectar" quando falta conexão; clima; e a tela avançada de conexões (verificar, reinstalar, editar, remover e ver o guia).
+  - **Conexões:** visibilidade, ordem e estado de cada ferramenta, com acesso à leitura de consumo por conexão. A tela avançada permite verificar consumo, atualizar a leitura das assinaturas, editar, remover e abrir os guias oficiais de atualização do Codex, Claude Code, Antigravity e OpenCode.
   - **Monitores:** resolução, segunda tela USB e barra lateral.
   - **Aparência:** visual do painel, animações, estilo da barra lateral, escala, brilho das bordas e fontes.
-  - **Avisos** e **Dados:** atualização automática, atualizar agora e última atualização.
+  - **Geral** reúne o intervalo de atualização dos dados, a consulta manual e a hora da última consulta. **Sobre** mostra a versão, o alvo e a hora da compilação em UTC. A busca manual por atualização consulta a versão estável no GitHub.
 
   Escala, brilho, fontes e menu superior ficam no perfil (schema 12). A escala usa o zoom nativo do WebView e redimensiona a janela. "Ver guia" abre só páginas fixas da documentação publicada. Do WinForms ainda faltam o idioma (a interface Tauri só existe em português) e as falas reais dos agentes.
 - Empacotamento Windows agora gera `QuotaDesk.exe`; o pacote Rust/Node não usa mais o nome interno `tauri-benchmark`. O identificador Tauri e o nome de produto de desenvolvimento foram preservados para manter isolados e estáveis os dados e a identidade do instalador durante a migração.

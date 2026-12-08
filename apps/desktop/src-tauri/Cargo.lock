@@ -3093,6 +3093,7 @@ dependencies = [
  "reqwest",
  "rmcp",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "serialport",

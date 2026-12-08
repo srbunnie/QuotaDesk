@@ -32,6 +32,7 @@ mod provider_core;
 mod renewals;
 mod startup;
 mod turing;
+mod updates;
 mod weather;
 
 #[cfg(all(windows, not(debug_assertions), feature = "windows-autostart"))]
@@ -3249,6 +3250,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             local_profile,
             app_build_info,
+            updates::check_app_update,
+            updates::open_app_releases,
+            updates::open_provider_update_guide,
             provider_statuses,
             refresh_figma_health,
             mcp_quota,

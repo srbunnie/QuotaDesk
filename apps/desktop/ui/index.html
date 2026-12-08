@@ -56,7 +56,7 @@
         <button type="button" role="tab" data-settings-tab="monitores" aria-selected="false">Monitores</button>
         <button type="button" role="tab" data-settings-tab="aparencia" aria-selected="false">Aparência</button>
         <button type="button" role="tab" data-settings-tab="avisos" aria-selected="false">Avisos</button>
-        <button type="button" role="tab" data-settings-tab="dados" aria-selected="false">Dados</button>
+        <button type="button" role="tab" data-settings-tab="sobre" aria-selected="false">Sobre</button>
       </nav>
       <div class="settings-page" data-settings-page="geral">
         <div class="setting-row"><div class="setting-label"><strong>Sempre no topo</strong><small>Mantém o painel acima das outras janelas</small></div><button type="button" class="switch" id="pin-settings-toggle" aria-pressed="false">Desligado</button></div>
@@ -64,6 +64,11 @@
         <div class="setting-row"><div class="setting-label"><strong>Iniciar com o sistema</strong><small><span id="startup-note">Abre o QuotaDesk quando você entra no Windows</span></small></div><button type="button" class="switch" id="startup-toggle" aria-pressed="false" disabled>Verificando…</button></div>
         <div class="setting-row"><div class="setting-label"><strong>Exibir menu superior</strong><small>Desligado, o menu aparece ao passar o mouse no topo</small></div><button type="button" class="switch" id="show-header-toggle" aria-pressed="true">Ligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong>Minimizar para a bandeja</strong><small>Reabra pelo ícone perto do relógio</small></div><button type="button" class="setting-button" id="minimize-window">Minimizar</button></div>
+        <h3 class="settings-group">Dados</h3>
+        <div class="setting-row"><div class="setting-label"><strong>Atualização automática</strong></div><select id="refresh-interval" class="settings-select"><option value="15">A cada 15 segundos</option><option value="30">A cada 30 segundos</option><option value="60">A cada 60 segundos</option></select></div>
+        <div class="setting-row"><div class="setting-label"><strong>Atualizar agora</strong><small>Atalho: F5</small></div><button type="button" class="setting-button" id="refresh-now">Atualizar</button></div>
+        <div class="setting-row"><div class="setting-label"><strong>Última atualização</strong></div><span class="setting-info" id="last-refresh">ainda não</span></div>
+        <small class="settings-note">Preferências, conexões e chaves ficam só neste computador. O QuotaDesk não envia telemetria.</small>
       </div>
       <div class="settings-page" data-settings-page="conexoes">
         <p class="settings-intro">Ligue as ferramentas que aparecem no painel e arraste para mudar a ordem.</p>
@@ -117,12 +122,12 @@
         <div class="setting-row"><div class="setting-label"><strong>Avisar pendências</strong><small>Quando o Claude Code espera uma resposta ou permissão</small></div><button type="button" class="switch" id="pending-notifications-toggle" aria-pressed="true">Ligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong>Avisar renovação de cota</strong></div><button type="button" class="switch" id="renewal-notifications-toggle" aria-pressed="true">Ligado</button></div>
       </div>
-      <div class="settings-page" data-settings-page="dados">
-        <div class="setting-row"><div class="setting-label"><strong>Atualização automática</strong></div><select id="refresh-interval" class="settings-select"><option value="15">A cada 15 segundos</option><option value="30">A cada 30 segundos</option><option value="60">A cada 60 segundos</option></select></div>
-        <div class="setting-row"><div class="setting-label"><strong>Atualizar agora</strong><small>Atalho: F5</small></div><button type="button" class="setting-button" id="refresh-now">Atualizar</button></div>
-        <div class="setting-row"><div class="setting-label"><strong>Última atualização</strong></div><span class="setting-info" id="last-refresh">ainda não</span></div>
-        <small class="settings-note">Preferências, conexões e chaves ficam só neste computador. O QuotaDesk não envia telemetria.</small>
-        <small class="settings-note settings-build">Versão <strong id="build-version">…</strong> <span id="build-target"></span><span id="build-time"></span></small>
+      <div class="settings-page" data-settings-page="sobre" hidden>
+        <h3 class="settings-group">QuotaDesk</h3>
+        <p class="settings-note settings-build">Versão <strong id="build-version">…</strong> <span id="build-target"></span><span id="build-time"></span></p>
+        <div class="setting-row"><button type="button" class="setting-button" id="check-app-update">Verificar atualização do QuotaDesk</button></div>
+        <p class="settings-note" id="app-update-status" role="status"></p>
+        <div class="setting-row"><button type="button" class="setting-button is-secondary" id="open-app-releases" hidden>Ver versão publicada</button></div>
       </div>
       <div id="settings-status" class="settings-status" role="status"></div>
     </div>
@@ -130,7 +135,7 @@
   <dialog id="connections-dialog" aria-labelledby="connections-title">
     <div class="connections-shell">
       <header class="connections-header"><div><h2 id="connections-title">Conexões avançadas</h2></div><button id="close-connections" class="dialog-close" aria-label="Fechar">×</button></header>
-      <p class="connections-note">Use esta tela para uma chave de API, uma segunda conta ou para reinstalar uma leitura. As chaves ficam protegidas pelo Windows e nunca voltam para a tela.</p>
+      <p class="connections-note">Verifique o consumo por conexão, adicione outra conta ou gerencie uma chave de API. As chaves ficam protegidas no Windows.</p>
       <div id="connection-list" class="connection-list"></div>
       <div id="connection-editor" class="connection-editor" hidden>
         <h3 id="connection-editor-title">Nova conexão</h3>

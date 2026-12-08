@@ -936,6 +936,7 @@ async function refreshProviderQuota(id, command, force = false) {
   try {
     const quota = await window.__TAURI__.core.invoke(command, { force });
     renderQuota(card, quota);
+    return quota;
   } catch {
     card.limits.hidden = false;
     card.limits.textContent = "Limites locais indisponíveis";
@@ -1000,6 +1001,7 @@ function refreshOneProvider(id) {
   if (id === "codex") return refreshProviderQuota("codex", "codex_quota", true);
   if (id === "claude") return refreshProviderQuota("claude", "claude_quota", true);
   if (id === "antigravity") return refreshAntigravity(true);
+  if (id === "cursor" || id === "kimi" || id === "opencode") return refreshProviderQuota(id, `${id}_quota`, true);
   if (id === "figma") return refreshFigmaHealth();
   if (id === "magnific" || id === "openrouter") return refreshMcpQuota(id);
   return Promise.resolve();
@@ -1543,6 +1545,7 @@ async function refreshAntigravity(force = false) {
   try {
     const snapshot = await window.__TAURI__.core.invoke("antigravity_quota", { force });
     applyAntigravitySnapshot(card, snapshot);
+    return snapshot.quota;
   } catch {
     card.card.dataset.state = "unknown";
     card.detail.textContent = "Estado local do Antigravity indisponível";
@@ -2335,6 +2338,8 @@ const connectionDialog = $("#connections-dialog");
 const connectionList = $("#connection-list");
 const connectionEditor = $("#connection-editor");
 const connectionStatus = $("#connections-status");
+const updatableProviders = new Set(["codex", "claude", "antigravity", "opencode"]);
+const checkingConnections = new Set();
 const connectionProvider = $("#connection-provider");
 const connectionOption = $("#connection-option");
 function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "API / Tokens", credits: "Créditos" })[mode] ?? mode; }
@@ -2361,6 +2366,7 @@ function renderConnections() {
     const verified = verificationResults.get(connection.id);
     const row = document.createElement("div");
     row.className = `connection-row${connection.enabled ? "" : " is-disabled"}`;
+    row.dataset.connectionId = connection.id;
 
     const top = document.createElement("div");
     top.className = "connection-row-top";
@@ -2395,6 +2401,7 @@ function renderConnections() {
       connection.hasSecret ? "credencial protegida" : null
     ].filter(Boolean).join(" · ");
     detail.textContent = verified?.message ?? fallbackDetail;
+    detail.classList.toggle("connection-reading", Boolean(verified));
     detail.title = detail.textContent;
     info.append(titleLine, detail);
 
@@ -2417,36 +2424,38 @@ function renderConnections() {
 
     const actions = document.createElement("div");
     actions.className = "connection-actions";
-    if (connection.optionId === "subscription" && ["codex", "claude", "antigravity", "cursor", "kimi", "opencode"].includes(connection.providerId)) {
-      const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
-      verify.addEventListener("click", async () => {
-        verify.disabled = true;
-        connectionStatus.textContent = `Verificando a fonte local de ${provider?.label ?? connection.providerId}…`;
-        try {
-          const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
-          verificationResults.set(connection.id, result);
-          connectionStatus.textContent = result.message;
-          renderConnections();
-        } catch (error) { connectionStatus.textContent = String(error); }
-        finally { verify.disabled = false; }
-      });
+    const canReadConsumption = connection.optionId === "subscription" ||
+      ((connection.optionId === "api" || connection.optionId === "credits") && connection.hasSecret);
+    if (canReadConsumption) {
+      const verify = element("button", "", "Verificar consumo");
+      verify.type = "button";
+      verify.disabled = !connection.enabled || checkingConnections.has(connection.id);
+      verify.addEventListener("click", () => void checkConnectionConsumption(connection, verify));
       actions.append(verify);
+      if (connection.optionId === "subscription") {
+        const refresh = element("button", "", "Atualizar leitura");
+        refresh.type = "button";
+        refresh.disabled = !connection.enabled;
+        refresh.addEventListener("click", async () => {
+          refresh.disabled = true;
+          connectionStatus.textContent = `Atualizando a leitura de ${connection.displayName}…`;
+          try {
+            const quota = await refreshOneProvider(connection.providerId);
+            connectionStatus.textContent = quota?.error ?? (quota?.windows?.length
+              ? (quota.stale ? "A fonte ainda não publicou uma amostra nova." : "Leitura atualizada no painel.")
+              : "Nenhum dado de consumo disponível nesta consulta.");
+          } finally { refresh.disabled = false; }
+        });
+        actions.append(refresh);
+      }
     }
-    if (connection.providerId === "claude" && connection.optionId === "api") {
-      const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
-      verify.addEventListener("click", async () => {
-        verify.disabled = true; connectionStatus.textContent = "Consultando Anthropic Analytics por solicitação explícita…";
-        try {
-          const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
-          verificationResults.set(connection.id, result);
-          connectionStatus.textContent = result.message;
-          renderConnections();
-          void refreshOneProvider("claude");
-        } catch (error) { connectionStatus.textContent = String(error); }
-        finally { verify.disabled = false; }
-      });
-      actions.append(verify);
+    if (updatableProviders.has(connection.providerId) && connection.optionId === "subscription") {
+      const update = element("button", "", "Atualizar instalação");
+      update.type = "button";
+      update.addEventListener("click", () => void openProviderUpdateGuide(connection.providerId));
+      actions.append(update);
     }
+
     if (["magnific", "openrouter"].includes(connection.providerId) && connection.optionId === "credits") {
       const connect = document.createElement("button"); connect.type = "button";
       connect.className = "is-connect";
@@ -2469,25 +2478,7 @@ function renderConnections() {
         finally { connect.disabled = false; }
       });
       actions.append(connect);
-      if (connection.hasSecret) {
-        const verify = document.createElement("button"); verify.type = "button"; verify.textContent = "Verificar";
-        verify.addEventListener("click", async () => {
-          verify.disabled = true;
-          connectionStatus.textContent = `Consultando o saldo local de ${provider?.label ?? connection.providerId} pelo MCP…`;
-          try {
-            const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
-            verificationResults.set(connection.id, result);
-            connectionStatus.textContent = result.message;
-            await refreshMcpQuota(connection.providerId);
-            renderConnections();
-          } catch (error) { connectionStatus.textContent = String(error); }
-          finally { verify.disabled = false; }
-        });
-        actions.append(verify);
-      }
     }
-    const reinstall = document.createElement("button"); reinstall.type = "button"; reinstall.textContent = "Reinstalar";
-    reinstall.addEventListener("click", () => void reinstallConnection(connection, reinstall));
     const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
     edit.addEventListener("click", () => showConnectionEditor(connection));
     if (confirmingRemoveId === connection.id) {
@@ -2505,11 +2496,11 @@ function renderConnections() {
       });
       const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Cancelar";
       cancelBtn.addEventListener("click", () => { confirmingRemoveId = null; renderConnections(); });
-      actions.append(reinstall, edit, confirmBtn, cancelBtn);
+      actions.append(edit, confirmBtn, cancelBtn);
     } else {
       const remove = document.createElement("button"); remove.type = "button"; remove.className = "is-danger"; remove.textContent = "Remover";
       remove.addEventListener("click", () => { confirmingRemoveId = connection.id; renderConnections(); });
-      actions.append(reinstall, edit, remove);
+      actions.append(edit, remove);
     }
     row.append(top, actions);
     connectionList.append(row);
@@ -2520,6 +2511,36 @@ async function verifyConnectionById(connection) {
   const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
   verificationResults.set(connection.id, result);
   return result;
+}
+
+async function checkConnectionConsumption(connection, button) {
+  if (checkingConnections.has(connection.id)) return;
+  checkingConnections.add(connection.id);
+  button.disabled = true;
+  connectionStatus.textContent = `Consultando consumo de ${connection.displayName}…`;
+  try {
+    const result = await verifyConnectionById(connection);
+    connectionStatus.textContent = result.message;
+  } catch (error) {
+    connectionStatus.textContent = String(error);
+  } finally {
+    checkingConnections.delete(connection.id);
+    if (connectionDialog.open) {
+      renderConnections();
+      const row = [...connectionList.children].find((item) => item.dataset.connectionId === connection.id);
+      row?.querySelector(".connection-actions button")?.focus();
+    }
+    renderProviderSettings();
+  }
+}
+
+async function openProviderUpdateGuide(provider, status = connectionStatus) {
+  try {
+    await window.__TAURI__.core.invoke("open_provider_update_guide", { provider });
+    status.textContent = "Siga as instruções oficiais do provedor para atualizar seu programa.";
+  } catch (error) {
+    status.textContent = String(error);
+  }
 }
 
 async function verifyAllConnections(statusTarget = connectionStatus, rerenderWelcome = false) {
@@ -2544,48 +2565,6 @@ async function verifyAllConnections(statusTarget = connectionStatus, rerenderWel
   void refreshAllProviders(false);
 }
 
-async function reinstallConnection(connection, button, rerenderWelcome = false) {
-  const provider = connectionCatalog.find((item) => item.id === connection.providerId);
-  const option = provider?.options.find((item) => item.id === connection.optionId);
-  if (option && (option.requiresCredential || option.billingMode === "credits")) {
-    if (welcomeDialog.open) welcomeDialog.close();
-    if (!connectionDialog.open) connectionDialog.showModal();
-    await loadConnections();
-    showConnectionEditor(connection);
-    connectionStatus.textContent = `Reconfigure ou reconecte ${connection.displayName}.`;
-    return;
-  }
-  if (button) button.disabled = true;
-  const statusTarget = rerenderWelcome ? welcomeStatus : connectionStatus;
-  statusTarget.textContent = `Reinstalando ${connection.displayName}…`;
-  try {
-    await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id });
-    verificationResults.delete(connection.id);
-    const freshId = crypto.randomUUID().replaceAll("-", "");
-    const fresh = {
-      id: freshId,
-      providerId: connection.providerId,
-      optionId: connection.optionId,
-      displayName: connection.displayName,
-      billingMode: connection.billingMode,
-      enabled: true,
-      accountLabel: connection.accountLabel ?? null,
-      workspaceId: connection.workspaceId ?? null,
-      endpoint: connection.endpoint ?? null,
-    };
-    await window.__TAURI__.core.invoke("save_provider_connection", { connection: fresh, secret: null });
-    const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: freshId });
-    verificationResults.set(freshId, result);
-    await loadConnections();
-    if (rerenderWelcome) renderWelcomeProviders();
-    statusTarget.textContent = `${connection.displayName} reinstalado: ${result.message}`;
-    void refreshAllProviders(false);
-  } catch (error) {
-    statusTarget.textContent = String(error);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
 function updateOptionFields() {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
   const option = provider?.options.find((item) => item.id === connectionOption.value);
@@ -2660,12 +2639,20 @@ $("#add-connection").addEventListener("click", () => showConnectionEditor());
 $("#cancel-connection").addEventListener("click", hideConnectionEditor);
 $("#close-connections").addEventListener("click", () => connectionDialog.close());
 connectionDialog.addEventListener("close", () => { confirmingRemoveId = null; hideConnectionEditor(); });
-$("#manage-connections").addEventListener("click", async () => {
+async function openConnections(connectionId) {
   if (settingsDialog.open) settingsDialog.close();
-  connectionDialog.showModal();
-  try { await loadConnections(); connectionStatus.textContent = ""; }
+  if (!connectionDialog.open) connectionDialog.showModal();
+  try {
+    await loadConnections();
+    connectionStatus.textContent = "";
+    if (connectionId) {
+      const row = [...connectionList.children].find((item) => item.dataset.connectionId === connectionId);
+      row?.querySelector(".connection-actions button:not(:disabled)")?.focus();
+    }
+  }
   catch (error) { connectionStatus.textContent = String(error); }
-});
+}
+$("#manage-connections").addEventListener("click", () => void openConnections());
 $("#add-connection-quick")?.addEventListener("click", async () => {
   if (settingsDialog.open) settingsDialog.close();
   connectionDialog.showModal();
@@ -2798,8 +2785,16 @@ function renderWelcomeProviders() {
       const reinstallBtn = document.createElement("button");
       reinstallBtn.type = "button";
       reinstallBtn.className = "welcome-mini-btn";
-      reinstallBtn.textContent = "Reinstalar";
-      reinstallBtn.addEventListener("click", () => void reinstallConnection(active, reinstallBtn, true));
+      reinstallBtn.textContent = updatableProviders.has(active.providerId) && active.optionId === "subscription"
+        ? "Atualizar instalação" : "Configurar";
+      reinstallBtn.addEventListener("click", () => {
+        if (updatableProviders.has(active.providerId) && active.optionId === "subscription") {
+          void openProviderUpdateGuide(active.providerId, welcomeStatus);
+          return;
+        }
+        welcomeDialog.close();
+        void openConnections(active.id);
+      });
 
       const rightActions = document.createElement("div");
       rightActions.className = "welcome-ready-actions";
@@ -3363,6 +3358,13 @@ function renderProviderSettings() {
 
     const actions = document.createElement("div");
     actions.className = "provider-order-actions";
+    if (active) {
+      const details = element("button", "setting-button is-secondary", "Consumo");
+      details.type = "button";
+      details.setAttribute("aria-label", `Opções de consumo de ${labels[id] ?? id}`);
+      details.addEventListener("click", () => void openConnections(active.id));
+      actions.append(details);
+    }
     if (catalogEntry && !active && catalogEntry.options[0]) {
       const connect = document.createElement("button");
       connect.type = "button"; connect.className = "setting-button"; connect.textContent = "Conectar";
@@ -3552,8 +3554,7 @@ void window.__TAURI__.event.listen("quotadesk:dock-changed", () => {
 }).catch(() => {});
 let activeSettingsTab = "geral";
 function activateSettingsTab(tab) {
-  const valid = new Set(["geral", "conexoes", "monitores", "aparencia", "avisos", "dados"]);
-  activeSettingsTab = valid.has(tab) ? tab : "geral";
+  activeSettingsTab = isSettingsPageVisible(tab, tab) ? tab : "geral";
   for (const button of document.querySelectorAll("[data-settings-tab]")) {
     const selected = button.dataset.settingsTab === activeSettingsTab;
     button.setAttribute("aria-selected", String(selected));
@@ -3577,6 +3578,28 @@ for (const button of document.querySelectorAll("[data-settings-tab]")) {
 }
 activateSettingsTab(activeSettingsTab);
 $("#settings-open").addEventListener("click", () => void openSettings());
+$("#check-app-update").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = $("#app-update-status");
+  const releases = $("#open-app-releases");
+  button.disabled = true;
+  releases.hidden = true;
+  status.textContent = "Consultando a versão publicada…";
+  try {
+    const result = await window.__TAURI__.core.invoke("check_app_update");
+    status.textContent = result.available
+      ? `A versão ${result.latest_version} está disponível.`
+      : `O QuotaDesk está atualizado. Última versão publicada: ${result.latest_version}.`;
+    releases.hidden = !result.available;
+  } catch (error) {
+    status.textContent = String(error);
+    releases.hidden = false;
+  } finally { button.disabled = false; }
+});
+$("#open-app-releases").addEventListener("click", async () => {
+  try { await window.__TAURI__.core.invoke("open_app_releases"); }
+  catch (error) { $("#app-update-status").textContent = String(error); }
+});
 settingsHandlerReady = true;
 if (traySettingsRequested) void openSettings();
 $("#close-settings").addEventListener("click", () => settingsDialog.close());

@@ -167,7 +167,7 @@ export function transitionPanelState(state, action) {
 }
 
 export function isSettingsPageVisible(page, activeTab) {
-  return ["geral", "conexoes", "monitores", "aparencia", "avisos", "dados"].includes(page) && page === activeTab;
+  return ["geral", "conexoes", "monitores", "aparencia", "avisos", "sobre"].includes(page) && page === activeTab;
 }
 
 /** Reads "lat, lon" typed by the user (dot or comma decimals); returns null when it is a place name. */
