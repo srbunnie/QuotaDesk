@@ -101,6 +101,7 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 
 - Atividade do Codex em turnos longos (2026-12-02): o `task_started` sai dos últimos 96 KiB do log em segundos quando as ferramentas geram saída, e o card caía para ocioso enquanto o Codex trabalhava. Um log gravado nos últimos 3 minutos sem marcador de início nem de fim no trecho lido agora conta como tarefa em andamento. Encontrado em macOS com uma sessão real do Codex (o log da sessão tinha 365 KiB); a regra vale para todas as plataformas.
 - Arraste da janela no macOS (2026-12-02): o `startDragging` chega ao tao depois que o clique já foi tratado, sem evento atual no `NSApp`, e o tao ignora o pedido sem erro. No macOS o cabeçalho agora acompanha o ponteiro e move a janela com `setPosition` (permissão `core:window:allow-set-position`); o Windows continua com `startDragging`. Validado manualmente no `tauri dev` em macOS: o painel se move e a nova posição é salva no perfil.
+- Cota de assinatura Claude no macOS (2026-12-02): o histórico `plan-usage-history.json` do app Claude também é procurado em `~/Library/Application Support/Claude/`; antes só os caminhos do Windows eram lidos e o card ficava sem leitura. Validado no `tauri dev` em macOS: 5 h e semanal iguais à última amostra do arquivo, marcadas como desatualizadas quando a amostra tem mais de 40 minutos. O statusLine do Claude Code (limites exatos e horário de renovação) continua só em PowerShell.
 
 ## Ainda falta no Windows
 
