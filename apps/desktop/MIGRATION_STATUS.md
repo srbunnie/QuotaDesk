@@ -347,3 +347,10 @@ Pendências conhecidas:
 
 - **Provedores adicionais (`53f42a7`):** adicionados leitores somente leitura para **Cursor**, **Kimi Code** e **OpenCode Go**, usando `credential_store.rs` (DPAPI / Keychain / Secret Service) e `provider_core.rs`, além de página de boas-vindas (onboarding), diálogo de saída com opção de inicialização e barra de título compacta arrastável (`F11` alterna para o modo mini monitor).
 - **Consistência de cota e Turing:** `QuotaSnapshot` passou a expor `last_attempt_at` e `source_updated_at` além de `checked_at`; o botão `#refresh-providers` ganhou anel visual de atualização; os cartões priorizam janelas de 5 h e semanais; e a tela Turing 3,5" passou a exibir temperatura e ícone de clima (sol, chuva, tempestade) ao lado do horário, junto com LEDs de frescor.
+
+## Histórico de uso local — 2026-12-09
+
+- **O que é:** tabela `usage_history` (SQLite local), gráfico em **Histórico de uso…** (menu do card) e, só para o Codex, totais de tokens por modelo lidos em modo somente leitura do `state_*.sqlite` do Codex (colunas de modelo, provedor do modelo, tokens e datas). Privacidade documentada em `docs/docs/md/privacy.md` e `SECURITY.md`.
+- **Honestidade dos números:** só leituras novas entram (leitura desatualizada ou com erro não é gravada); valores iguais no máximo a cada 5 min; retenção de 90 dias; o gráfico não liga pontos separados por mais de 2 h. O total do Codex é o contador acumulado das threads atualizadas no período, não tokens gastos no período.
+- **Validado:** testes unitários de throttle, deduplicação, retenção, ordem/limite e do agregador de tokens (incluindo que títulos/prompts/pastas não saem no relatório).
+- **Pendente:** conferir o gráfico e o diálogo com o app aberto, e o esquema real do `state_*.sqlite` do Codex (as colunas e a unidade dos timestamps vêm do PR e só foram testadas com fixture sintético).
