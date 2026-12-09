@@ -1853,7 +1853,7 @@ async fn mcp_quota(
 ) -> Result<codex::QuotaSnapshot, String> {
     let snapshot = cache.read_provider(&database, &provider_id).await;
     let pid = provider_id.trim().to_ascii_lowercase();
-    history::record_snapshot(&database, &pid, None, &snapshot);
+    history::record_snapshot_in_background(&database, &pid, None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1872,7 +1872,7 @@ async fn connect_provider(
 }
 
 #[tauri::command]
-fn usage_history(
+async fn usage_history(
     provider_id: String,
     range_hours: u32,
     database: tauri::State<'_, connections::LocalDatabase>,
@@ -1889,12 +1889,21 @@ fn usage_history(
         .unwrap_or_default()
         .as_secs() as i64;
     let since = now - (hours as i64) * 3600;
-    history::query_history(&database, &provider_id, since, 5000)
+    let database = database.inner().clone();
+    // Off the UI thread: the table is shared with the quota recorders.
+    tauri::async_runtime::spawn_blocking(move || {
+        history::query_history(&database, &provider_id, since, 5000)
+    })
+    .await
+    .map_err(|_| "Falha ao ler o histórico local".to_owned())?
 }
 
 #[tauri::command]
-fn codex_token_usage(range_hours: u32) -> Result<codex::CodexTokenUsageReport, String> {
-    codex::read_token_usage_report(range_hours)
+async fn codex_token_usage(range_hours: u32) -> Result<codex::CodexTokenUsageReport, String> {
+    // The file read can wait on a lock held by Codex; keep it off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || codex::read_token_usage_report(range_hours))
+        .await
+        .map_err(|_| "Falha ao ler os totais locais do Codex".to_owned())?
 }
 
 #[tauri::command]
@@ -1913,7 +1922,7 @@ async fn codex_quota(
     state.refresh_if_due(force).await;
     let snapshot = state.snapshot();
     notifications.observe("codex", "Codex", &snapshot);
-    history::record_snapshot(&database, "codex", None, &snapshot);
+    history::record_snapshot_in_background(&database, "codex", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1931,7 +1940,7 @@ async fn cursor_quota(
     }
     state.refresh_if_due(force).await;
     let snapshot = state.snapshot();
-    history::record_snapshot(&database, "cursor", None, &snapshot);
+    history::record_snapshot_in_background(&database, "cursor", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1949,7 +1958,7 @@ async fn kimi_quota(
     }
     state.refresh_if_due(force).await;
     let snapshot = state.snapshot();
-    history::record_snapshot(&database, "kimi", None, &snapshot);
+    history::record_snapshot_in_background(&database, "kimi", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1967,7 +1976,7 @@ async fn opencode_quota(
     }
     state.refresh_if_due(force).await;
     let snapshot = state.snapshot();
-    history::record_snapshot(&database, "opencode", None, &snapshot);
+    history::record_snapshot_in_background(&database, "opencode", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -2006,7 +2015,7 @@ async fn claude_quota(
             }
         }
     }
-    history::record_snapshot(&database, "claude", None, &snapshot);
+    history::record_snapshot_in_background(&database, "claude", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -2036,7 +2045,7 @@ async fn antigravity_quota(
     }
     cache.refresh_if_due(force).await;
     let snapshot = cache.snapshot();
-    history::record_snapshot(&database, "antigravity", None, &snapshot.quota);
+    history::record_snapshot_in_background(&database, "antigravity", None, &snapshot.quota);
     Ok(snapshot)
 }
 
