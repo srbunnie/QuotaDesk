@@ -412,9 +412,14 @@ fn unix_now() -> i64 {
         .as_secs() as i64
 }
 
+/// Token totals per model, read from counters Codex keeps in its local state
+/// database. Only model name, model provider, token counters and timestamps are
+/// selected; titles, first messages, working folders and message content are
+/// never part of any query.
 #[derive(Clone, Debug, Serialize)]
 pub struct CodexModelUsage {
-    pub model: String,
+    /// `None` when the thread has no model recorded; the UI says so instead of guessing.
+    pub model: Option<String>,
     pub model_provider: Option<String>,
     pub tokens_used: i64,
     pub thread_count: i64,
@@ -425,18 +430,22 @@ pub struct CodexThreadUsage {
     pub model: Option<String>,
     pub model_provider: Option<String>,
     pub tokens_used: i64,
-    pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
-    pub source: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CodexTokenUsageReport {
+    /// Lifetime tokens of the threads last updated inside the period (Codex keeps
+    /// one running counter per thread, so this is not tokens spent inside it).
     pub total_tokens: i64,
     pub by_model: Vec<CodexModelUsage>,
     pub top_threads: Vec<CodexThreadUsage>,
     pub source_db: Option<String>,
 }
+
+const MAX_STATE_DB_BYTES: u64 = 1024 * 1024 * 1024;
+const STATE_DB_BUSY_TIMEOUT: Duration = Duration::from_millis(1500);
+const TOKEN_REPORT_ROWS: i64 = 20;
 
 fn codex_state_db_path() -> Option<PathBuf> {
     let base = std::env::var_os("USERPROFILE")
@@ -451,9 +460,12 @@ fn codex_state_db_path() -> Option<PathBuf> {
         if !name.starts_with("state_") || !name.ends_with(".sqlite") {
             continue;
         }
-        let meta = entry.metadata().ok();
+        let Some(meta) = entry.metadata().ok().filter(|m| m.is_file()) else {
+            continue;
+        };
         let modified = meta
-            .and_then(|m| m.modified().ok())
+            .modified()
+            .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
@@ -463,93 +475,106 @@ fn codex_state_db_path() -> Option<PathBuf> {
     candidates.pop().map(|(_, p)| p)
 }
 
+/// Reads the token counters from Codex's local state database. Read-only,
+/// bounded in time and size, and never writes or sends anything.
 pub fn read_token_usage_report(range_hours: u32) -> Result<CodexTokenUsageReport, String> {
     let Some(db_path) = codex_state_db_path() else {
         return Err("Banco local do Codex (state_*.sqlite) não encontrado".into());
     };
+    if std::fs::metadata(&db_path).map_or(true, |m| m.len() > MAX_STATE_DB_BYTES) {
+        return Err("Banco local do Codex ilegível ou grande demais para leitura".into());
+    }
     let conn = rusqlite::Connection::open_with_flags(
         &db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("Não foi possível abrir o banco local do Codex: {e}"))?;
-    conn.busy_timeout(Duration::from_millis(1500)).ok();
+    .map_err(|_| {
+        "Não foi possível abrir o banco local do Codex (em uso ou sem permissão)".to_owned()
+    })?;
+    conn.busy_timeout(STATE_DB_BUSY_TIMEOUT).ok();
+    conn.pragma_update(None, "query_only", true).ok();
 
-    let now = unix_now();
-    let since = now - (range_hours.clamp(1, 24 * 365) as i64) * 3600;
-    let source_db = db_path
+    let since = unix_now() - i64::from(range_hours.clamp(1, 24 * 365)) * 3600;
+    let mut report = token_usage_from(&conn, since)?;
+    report.source_db = db_path
         .file_name()
         .and_then(|n| n.to_str())
-        .map(|s| s.to_owned());
+        .map(str::to_owned);
+    Ok(report)
+}
 
+fn token_usage_from(
+    conn: &rusqlite::Connection,
+    since: i64,
+) -> Result<CodexTokenUsageReport, String> {
+    // A failed query means Codex changed its private schema or the file is locked.
+    // Say so; an empty report would look like "no usage".
+    let unreadable = |_: rusqlite::Error| {
+        "Não foi possível ler os totais do Codex: o formato do banco local mudou ou ele está bloqueado".to_owned()
+    };
     let total_tokens: i64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(COALESCE(tokens_used,0)),0) FROM threads WHERE COALESCE(updated_at, created_at, 0) >= ?1",
+            "SELECT COALESCE(SUM(tokens_used), 0) FROM threads
+             WHERE tokens_used IS NOT NULL AND COALESCE(updated_at, created_at, 0) >= ?1",
             rusqlite::params![since],
             |row| row.get(0),
         )
-        .unwrap_or(0);
+        .map_err(unreadable)?;
 
-    let mut by_model = Vec::new();
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT COALESCE(NULLIF(TRIM(model),''), '(desconhecido)') as model,
-                NULLIF(TRIM(model_provider),'') as model_provider,
-                COALESCE(SUM(COALESCE(tokens_used,0)),0) as tokens,
-                COUNT(*) as threads
-         FROM threads
-         WHERE COALESCE(updated_at, created_at, 0) >= ?1
-         GROUP BY model, model_provider
-         ORDER BY tokens DESC
-         LIMIT 20",
-    ) {
-        if let Ok(rows) = stmt.query_map(rusqlite::params![since], |row| {
-            Ok(CodexModelUsage {
-                model: row.get(0)?,
-                model_provider: row.get(1)?,
-                tokens_used: row.get(2)?,
-                thread_count: row.get(3)?,
-            })
-        }) {
-            for r in rows.flatten() {
-                by_model.push(r);
-            }
-        }
-    }
+    let by_model = conn
+        .prepare(
+            "SELECT NULLIF(TRIM(model), '') AS m,
+                    NULLIF(TRIM(model_provider), '') AS p,
+                    SUM(tokens_used) AS tokens,
+                    COUNT(*) AS threads
+             FROM threads
+             WHERE tokens_used IS NOT NULL AND COALESCE(updated_at, created_at, 0) >= ?1
+             GROUP BY m, p
+             ORDER BY tokens DESC
+             LIMIT ?2",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map(rusqlite::params![since, TOKEN_REPORT_ROWS], |row| {
+                Ok(CodexModelUsage {
+                    model: row.get(0)?,
+                    model_provider: row.get(1)?,
+                    tokens_used: row.get(2)?,
+                    thread_count: row.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        })
+        .map_err(unreadable)?;
 
-    let mut top_threads = Vec::new();
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT NULLIF(TRIM(model),'') as model,
-                NULLIF(TRIM(model_provider),'') as model_provider,
-                COALESCE(tokens_used,0) as tokens_used,
-                created_at,
-                updated_at,
-                NULLIF(TRIM(source),'') as source
-         FROM threads
-         WHERE COALESCE(updated_at, created_at, 0) >= ?1
-           AND COALESCE(tokens_used,0) > 0
-         ORDER BY tokens_used DESC
-         LIMIT 20",
-    ) {
-        if let Ok(rows) = stmt.query_map(rusqlite::params![since], |row| {
-            Ok(CodexThreadUsage {
-                model: row.get(0)?,
-                model_provider: row.get(1)?,
-                tokens_used: row.get(2)?,
-                created_at: row.get(3)?,
-                updated_at: row.get(4)?,
-                source: row.get(5)?,
-            })
-        }) {
-            for r in rows.flatten() {
-                top_threads.push(r);
-            }
-        }
-    }
+    let top_threads = conn
+        .prepare(
+            "SELECT NULLIF(TRIM(model), ''),
+                    NULLIF(TRIM(model_provider), ''),
+                    tokens_used,
+                    COALESCE(updated_at, created_at)
+             FROM threads
+             WHERE tokens_used > 0 AND COALESCE(updated_at, created_at, 0) >= ?1
+             ORDER BY tokens_used DESC
+             LIMIT ?2",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map(rusqlite::params![since, TOKEN_REPORT_ROWS], |row| {
+                Ok(CodexThreadUsage {
+                    model: row.get(0)?,
+                    model_provider: row.get(1)?,
+                    tokens_used: row.get(2)?,
+                    updated_at: row.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        })
+        .map_err(unreadable)?;
 
     Ok(CodexTokenUsageReport {
         total_tokens,
         by_model,
         top_threads,
-        source_db,
+        source_db: None,
     })
 }
 
@@ -627,5 +652,61 @@ mod tests {
                 expirations: vec![now + 400_000, now + 900_000],
             })
         );
+    }
+
+    fn token_fixture() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        // Mirrors the columns the report may touch, plus content columns that must stay unread.
+        conn.execute_batch(
+            "CREATE TABLE threads (id TEXT, title TEXT, first_user_message TEXT, cwd TEXT,
+                model TEXT, model_provider TEXT, tokens_used INTEGER, created_at INTEGER, updated_at INTEGER);
+             INSERT INTO threads VALUES
+               ('a','SEGREDO-TITULO','SEGREDO-PROMPT','C:/segredo','gpt-x','openai',1000,100,5000),
+               ('b','t','p','c','gpt-x','openai',500,100,6000),
+               ('c','t','p','c','gpt-y','openai',300,100,6000),
+               ('d','t','p','c',NULL,NULL,40,100,6000),
+               ('e','t','p','c','gpt-x','openai',NULL,100,6000),
+               ('f','t','p','c','gpt-x','openai',9999,10,20);",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn token_report_aggregates_by_model_inside_the_period_only() {
+        let report = token_usage_from(&token_fixture(), 1000).unwrap();
+        assert_eq!(report.total_tokens, 1840); // 'f' is outside the period, 'e' has no counter
+        let gpt_x = report
+            .by_model
+            .iter()
+            .find(|m| m.model.as_deref() == Some("gpt-x"))
+            .unwrap();
+        assert_eq!((gpt_x.tokens_used, gpt_x.thread_count), (1500, 2));
+        let unknown = report.by_model.iter().find(|m| m.model.is_none()).unwrap();
+        assert_eq!(
+            (unknown.tokens_used, unknown.model_provider.clone()),
+            (40, None)
+        );
+        assert_eq!(report.by_model[0].tokens_used, 1500); // ordered by tokens
+        assert_eq!(report.top_threads.len(), 4); // tokens_used > 0 only
+        assert_eq!(report.top_threads[0].tokens_used, 1000);
+        assert_eq!(report.top_threads[0].updated_at, Some(5000));
+    }
+
+    #[test]
+    fn token_report_exposes_no_titles_prompts_or_folders() {
+        let report = token_usage_from(&token_fixture(), 0).unwrap();
+        let json = serde_json::to_string(&report).unwrap();
+        assert!(!json.contains("SEGREDO"), "{json}");
+    }
+
+    #[test]
+    fn token_report_fails_loudly_when_the_schema_changes() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE threads (id TEXT, model TEXT);")
+            .unwrap();
+        assert!(token_usage_from(&conn, 0).is_err());
+        let empty = rusqlite::Connection::open_in_memory().unwrap();
+        assert!(token_usage_from(&empty, 0).is_err());
     }
 }
