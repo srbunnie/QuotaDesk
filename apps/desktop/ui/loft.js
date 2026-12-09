@@ -1044,7 +1044,7 @@ function openCardMenu(id, button) {
   const quota = card?.lastQuota;
   const hasReading = Boolean(quota?.windows?.length) && !quota?.error;
   const items = [menuItem("Atualizar consumo", () => refreshOneProvider(id))];
-  if (id !== "figma") items.push(menuItem("Histórico de uso…", () => openHistoryDialog(id)));
+  if (id !== "figma") items.push(menuItem("Histórico de uso…", () => openHistoryDialog(id, button)));
   if (id === "claude") items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
     { hint: "O app Claude só registra a cota a cada ~15 min e enquanto está aberto; o Claude Code no terminal informa a cota exata." }));
   if (id === "magnific" || id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
@@ -3995,12 +3995,16 @@ $("#position-lock-toggle").addEventListener("click", async () => {
   } finally { button.disabled = false; }
 });
 
+const HISTORY_GAP_SECONDS = 2 * 3600;
 const HISTORY_COLORS = ["#24e5c9","#249eff","#ff6b16","#a78bfa","#f59e0b","#ef4444","#22c55e","#e879f9"];
 let historyProvider = null;
 let historyHours = 168;
+let historyRequest = 0;
+let historyOpener = null;
 
-function openHistoryDialog(providerId) {
+function openHistoryDialog(providerId, opener = null) {
   historyProvider = providerId;
+  historyOpener = opener;
   const name = labels[providerId] || providerId;
   $("#history-title").textContent = `Histórico de uso · ${name}`;
   $("#history-provider-label").textContent = name;
@@ -4009,7 +4013,9 @@ function openHistoryDialog(providerId) {
   codexBox.hidden = providerId !== "codex";
   codexBox.replaceChildren();
   for (const btn of document.querySelectorAll(".history-range")) {
-    btn.classList.toggle("active", Number(btn.dataset.hours) === historyHours);
+    const active = Number(btn.dataset.hours) === historyHours;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
   }
   $("#history-dialog").showModal();
   void loadHistoryChart();
@@ -4018,18 +4024,21 @@ function openHistoryDialog(providerId) {
 async function loadHistoryChart() {
   if (!historyProvider) return;
   const providerId = historyProvider;
+  const request = ++historyRequest;
+  const stale = () => historyProvider !== providerId || request !== historyRequest;
   $("#history-status").textContent = "Carregando…";
   try {
     const points = await window.__TAURI__.core.invoke("usage_history", { providerId, rangeHours: historyHours });
-    if (historyProvider !== providerId) return;
+    if (stale()) return;
     drawHistoryChart(points || []);
     const n = (points || []).length;
     $("#history-status").textContent = n ? `${n} amostras · dados locais · sem telemetria` : "Sem dados ainda · dados locais · sem telemetria";
   } catch (err) {
+    if (stale()) return;
     $("#history-status").textContent = `Erro ao carregar histórico: ${err}`;
     drawHistoryChart([]);
   }
-  if (providerId === "codex") void loadCodexTokenUsage(providerId);
+  if (providerId === "codex") void loadCodexTokenUsage(providerId, request);
 }
 
 function fmtTokens(n) {
@@ -4044,63 +4053,89 @@ function fmtTs(ts) {
   return d.toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
 }
 
-async function loadCodexTokenUsage(providerId) {
+// Builds a table with DOM nodes only: model names and providers come from another
+// program's local database and must never be parsed as HTML.
+function buildTable(headers, rows, emptyText) {
+  const table = document.createElement("table");
+  table.className = "history-token-table";
+  const head = table.createTHead().insertRow();
+  for (const [text, numeric] of headers) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = text;
+    if (numeric) th.className = "num";
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const cells of rows) {
+    const tr = body.insertRow();
+    cells.forEach((text, index) => {
+      const td = tr.insertCell();
+      td.textContent = text;
+      if (headers[index][1]) td.className = "num";
+    });
+  }
+  if (!rows.length) {
+    const td = body.insertRow().insertCell();
+    td.colSpan = headers.length;
+    td.textContent = emptyText;
+  }
+  return table;
+}
+
+async function loadCodexTokenUsage(providerId, request) {
   const box = $("#history-codex-tokens");
   if (providerId !== "codex" || historyProvider !== "codex") { box.hidden = true; return; }
   box.hidden = false;
   box.replaceChildren();
-  const title = document.createElement('h3');
-  title.textContent = 'Consumo de tokens (Codex local · só metadados)';
-  const meta = document.createElement('div');
-  meta.className = 'token-meta';
-  meta.textContent = 'Lendo ~/.codex/state_*.sqlite (somente leitura, sem títulos/prompts/caminhos)…';
+  const title = document.createElement("h3");
+  title.textContent = "Consumo de tokens (Codex local · só metadados)";
+  const meta = document.createElement("div");
+  meta.className = "token-meta";
+  meta.textContent = "Lendo os contadores do banco local do Codex (somente leitura; sem títulos, prompts ou caminhos)…";
   box.append(title, meta);
   try {
-    const report = await window.__TAURI__.core.invoke('codex_token_usage', { rangeHours: historyHours });
-    if (historyProvider !== 'codex') return;
-    box.replaceChildren();
-    box.append(title);
-    const meta2 = document.createElement('div');
-    meta2.className = 'token-meta';
-    const src = report.source_db ? ` · fonte: ${report.source_db}` : '';
-    meta2.textContent = `Total no período: ${fmtTokens(report.total_tokens)} tokens${src} · sem telemetria`;
+    const report = await window.__TAURI__.core.invoke("codex_token_usage", { rangeHours: historyHours });
+    if (historyProvider !== "codex" || request !== historyRequest) return;
+    box.replaceChildren(title);
+    const meta2 = document.createElement("div");
+    meta2.className = "token-meta";
+    const src = report.source_db ? ` · fonte: ${report.source_db}` : "";
+    meta2.textContent = `Tokens acumulados das threads atualizadas no período: ${fmtTokens(report.total_tokens)}${src} · o contador do Codex é por thread, não por período · sem telemetria`;
     box.append(meta2);
 
-    const grid = document.createElement('div');
-    grid.className = 'history-token-grid';
+    const grid = document.createElement("div");
+    grid.className = "history-token-grid";
 
-    const left = document.createElement('div');
-    const h1 = document.createElement('h3'); h1.textContent = 'Por modelo';
-    left.append(h1);
-    const t1 = document.createElement('table'); t1.className = 'history-token-table';
-    t1.innerHTML = '<thead><tr><th>Modelo</th><th>Provider</th><th class="num">Tokens</th><th class="num">Threads</th></tr></thead>';
-    const tb1 = document.createElement('tbody');
-    for (const m of (report.by_model || [])) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${(m.model||'—')}</td><td>${(m.model_provider||'—')}</td><td class="num">${fmtTokens(m.tokens_used)}</td><td class="num">${Number(m.thread_count||0).toLocaleString('pt-BR')}</td>`;
-      tb1.append(tr);
-    }
-    if (!tb1.children.length) { const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Sem dados no período.</td>'; tb1.append(tr); }
-    t1.append(tb1); left.append(t1);
+    const left = document.createElement("div");
+    const h1 = document.createElement("h3"); h1.textContent = "Por modelo";
+    left.append(h1, buildTable(
+      [["Modelo"], ["Provider"], ["Tokens", true], ["Threads", true]],
+      (report.by_model || []).map((m) => [
+        m.model || "modelo não informado",
+        m.model_provider || "—",
+        fmtTokens(m.tokens_used),
+        Number(m.thread_count || 0).toLocaleString("pt-BR"),
+      ]),
+      "Sem dados no período.",
+    ));
 
-    const right = document.createElement('div');
-    const h2 = document.createElement('h3'); h2.textContent = 'Threads com maior consumo';
-    right.append(h2);
-    const t2 = document.createElement('table'); t2.className = 'history-token-table';
-    t2.innerHTML = '<thead><tr><th>Modelo</th><th class="num">Tokens</th><th>Atualizado</th><th>Origem</th></tr></thead>';
-    const tb2 = document.createElement('tbody');
-    for (const th of (report.top_threads || [])) {
-      const tr = document.createElement('tr');
-      const srcLabel = (th.source || '—');
-      tr.innerHTML = `<td>${(th.model||'—')}</td><td class="num">${fmtTokens(th.tokens_used)}</td><td>${fmtTs(th.updated_at || th.created_at)}</td><td>${srcLabel}</td>`;
-      tb2.append(tr);
-    }
-    if (!tb2.children.length) { const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Sem threads com tokens no período.</td>'; tb2.append(tr); }
-    t2.append(tb2); right.append(t2);
+    const right = document.createElement("div");
+    const h2 = document.createElement("h3"); h2.textContent = "Threads com maior consumo";
+    right.append(h2, buildTable(
+      [["Modelo"], ["Tokens", true], ["Atualizado"]],
+      (report.top_threads || []).map((th) => [
+        th.model || "modelo não informado",
+        fmtTokens(th.tokens_used),
+        fmtTs(th.updated_at),
+      ]),
+      "Sem threads com tokens no período.",
+    ));
 
-    grid.append(left,right);
+    grid.append(left, right);
     box.append(grid);
   } catch (err) {
+    if (historyProvider !== "codex" || request !== historyRequest) return;
     meta.textContent = `Não foi possível ler tokens locais do Codex: ${err}`;
   }
 }
@@ -4156,6 +4191,7 @@ function drawHistoryChart(points) {
   ctx.clearRect(0, 0, cssW, cssH);
 
   legend.replaceChildren();
+  canvas.setAttribute("aria-label", "Gráfico de histórico de uso, sem dados");
   if (!points.length) { empty.hidden = false; return; }
   empty.hidden = true;
 
@@ -4268,16 +4304,23 @@ function drawHistoryChart(points) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     let started = false;
+    let previousTs = null;
+    const lonely = [];
     for (const p of pts) {
       const x = xFor(p.ts);
-      const y = g.mode === 'abs' ? (p._abs ? yForAbs(p._abs.value) : null) : yForPct(p.used_percent);
-      if (y == null) { started = false; continue; }
-      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      const y = g.mode === 'abs' ? (p._abs ? yForAbs(p._abs.value) : null) : yForPct(p.usedPercent);
+      if (y == null) { started = false; previousTs = null; continue; }
+      // No line across periods with no samples (app closed): a straight segment would invent values.
+      if (started && p.ts - previousTs > HISTORY_GAP_SECONDS) started = false;
+      if (!started) { ctx.moveTo(x, y); started = true; lonely.push([x, y]); } else { ctx.lineTo(x, y); lonely.pop(); }
+      previousTs = p.ts;
     }
     ctx.stroke();
+    ctx.fillStyle = color;
+    for (const [x, y] of lonely) { ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill(); }
     // last point dot
     const last = [...pts].reverse().find(p => g.mode === 'abs' ? p._abs : true) || pts[pts.length - 1];
-    const lastY = g.mode === 'abs' ? (last._abs ? yForAbs(last._abs.value) : null) : yForPct(last.used_percent);
+    const lastY = g.mode === 'abs' ? (last._abs ? yForAbs(last._abs.value) : null) : yForPct(last.usedPercent);
     if (lastY != null) {
       ctx.fillStyle = color;
       ctx.beginPath(); ctx.arc(xFor(last.ts), lastY, 3, 0, Math.PI * 2); ctx.fill();
@@ -4296,19 +4339,34 @@ function drawHistoryChart(points) {
       valLabel = `${u} ${v}`;
     } else {
       const amt = last.amount ? ` · ${last.amount}` : '';
-      valLabel = `${Math.round(last.used_percent)}%${amt}`;
+      valLabel = `${Math.round(last.usedPercent)}%${amt}`;
     }
     txt.textContent = `${g.label} (${valLabel})`;
     item.append(sw, txt);
     legend.append(item);
   }
+  // The canvas is opaque to screen readers: summarize the same values the legend shows.
+  canvas.setAttribute("aria-label", `Gráfico de histórico de uso: ${[...legend.children].map((item) => item.textContent).join("; ")}`);
 }
 
-$("#close-history").addEventListener("click", () => $("#history-dialog").close());
+const historyDialog = $("#history-dialog");
+$("#close-history").addEventListener("click", () => historyDialog.close());
+historyDialog.addEventListener("click", (event) => { if (event.target === historyDialog) historyDialog.close(); });
+// Esc and the close button both end here: drop pending loads and give focus back to the card menu.
+historyDialog.addEventListener("close", () => {
+  historyProvider = null;
+  historyRequest++;
+  const opener = historyOpener;
+  historyOpener = null;
+  if (opener?.isConnected) opener.focus();
+});
 for (const btn of document.querySelectorAll(".history-range")) {
   btn.addEventListener("click", () => {
     historyHours = Number(btn.dataset.hours) || 168;
-    for (const b of document.querySelectorAll(".history-range")) b.classList.toggle("active", b === btn);
+    for (const b of document.querySelectorAll(".history-range")) {
+      b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
     void loadHistoryChart();
   });
 }

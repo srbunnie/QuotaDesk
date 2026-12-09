@@ -473,7 +473,10 @@ body.is-retro #loft { height: 216px; }
 body.is-retro .provider-limits:not([hidden]) { justify-content: flex-start; }
 
 /* History chart dialog */
-.history-shell { width: min(860px, calc(100vw - 32px)); }
+#history-dialog { width: min(860px, calc(100vw - 28px)); max-width: none; max-height: calc(100vh - 28px); padding: 0; color: #eef1f8; background: #050a10; border: 1px solid #303a4c; border-radius: 13px; box-shadow: 0 24px 90px #000b; overflow: auto; }
+#history-dialog::backdrop { background: #03050bbd; backdrop-filter: blur(3px); }
+.history-range:focus-visible, #close-history:focus-visible { outline: 2px solid #24e5c9; outline-offset: 2px; }
+.history-shell { max-height: none; }
 .history-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; }
 .history-provider-label { color: #dce5f5; font: 600 13px var(--font-title); }
 .history-ranges { display: flex; gap: 6px; }
