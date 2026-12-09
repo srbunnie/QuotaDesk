@@ -24,6 +24,7 @@ mod connections;
 mod credential_store;
 mod cursor;
 mod figma;
+mod history;
 mod kimi;
 mod mcp;
 mod opencode;
@@ -1850,7 +1851,10 @@ async fn mcp_quota(
     database: tauri::State<'_, connections::LocalDatabase>,
     cache: tauri::State<'_, mcp::McpQuotaCache>,
 ) -> Result<codex::QuotaSnapshot, String> {
-    Ok(cache.read_provider(&database, &provider_id).await)
+    let snapshot = cache.read_provider(&database, &provider_id).await;
+    let pid = provider_id.trim().to_ascii_lowercase();
+    history::record_snapshot_in_background(&database, &pid, None, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1865,6 +1869,41 @@ async fn connect_provider(
         .find(|connection| connection.id == id)
         .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
     cache.connect(&database, &connection).await
+}
+
+#[tauri::command]
+async fn usage_history(
+    provider_id: String,
+    range_hours: u32,
+    database: tauri::State<'_, connections::LocalDatabase>,
+) -> Result<Vec<history::UsageHistoryPoint>, String> {
+    let provider_id = provider_id.trim().to_ascii_lowercase();
+    if !PROVIDER_ORDER.contains(&provider_id.as_str())
+        && !["cursor", "kimi", "opencode", "figma", "magnific"].contains(&provider_id.as_str())
+    {
+        return Err("Provider desconhecido".into());
+    }
+    let hours = range_hours.clamp(1, 24 * 90);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let since = now - (hours as i64) * 3600;
+    let database = database.inner().clone();
+    // Off the UI thread: the table is shared with the quota recorders.
+    tauri::async_runtime::spawn_blocking(move || {
+        history::query_history(&database, &provider_id, since, 5000)
+    })
+    .await
+    .map_err(|_| "Falha ao ler o histórico local".to_owned())?
+}
+
+#[tauri::command]
+async fn codex_token_usage(range_hours: u32) -> Result<codex::CodexTokenUsageReport, String> {
+    // The file read can wait on a lock held by Codex; keep it off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || codex::read_token_usage_report(range_hours))
+        .await
+        .map_err(|_| "Falha ao ler os totais locais do Codex".to_owned())?
 }
 
 #[tauri::command]
@@ -1883,6 +1922,7 @@ async fn codex_quota(
     state.refresh_if_due(force).await;
     let snapshot = state.snapshot();
     notifications.observe("codex", "Codex", &snapshot);
+    history::record_snapshot_in_background(&database, "codex", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1899,7 +1939,9 @@ async fn cursor_quota(
         });
     }
     state.refresh_if_due(force).await;
-    Ok(state.snapshot())
+    let snapshot = state.snapshot();
+    history::record_snapshot_in_background(&database, "cursor", None, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1915,7 +1957,9 @@ async fn kimi_quota(
         });
     }
     state.refresh_if_due(force).await;
-    Ok(state.snapshot())
+    let snapshot = state.snapshot();
+    history::record_snapshot_in_background(&database, "kimi", None, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1931,7 +1975,9 @@ async fn opencode_quota(
         });
     }
     state.refresh_if_due(force).await;
-    Ok(state.snapshot())
+    let snapshot = state.snapshot();
+    history::record_snapshot_in_background(&database, "opencode", None, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1969,6 +2015,7 @@ async fn claude_quota(
             }
         }
     }
+    history::record_snapshot_in_background(&database, "claude", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -1997,7 +2044,9 @@ async fn antigravity_quota(
         });
     }
     cache.refresh_if_due(force).await;
-    Ok(cache.snapshot())
+    let snapshot = cache.snapshot();
+    history::record_snapshot_in_background(&database, "antigravity", None, &snapshot.quota);
+    Ok(snapshot)
 }
 
 fn claude_status(
@@ -3257,6 +3306,8 @@ pub fn run() {
             refresh_figma_health,
             mcp_quota,
             connect_provider,
+            usage_history,
+            codex_token_usage,
             codex_quota,
             cursor_quota,
             kimi_quota,

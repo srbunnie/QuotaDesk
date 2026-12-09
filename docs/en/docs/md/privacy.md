@@ -4,7 +4,7 @@ Everything runs locally on your machine: QuotaDesk never sends prompts, never ca
 
 ## What QuotaDesk reads
 
-- **Codex:** account limits through `codex app-server` (`account/rateLimits/read`) and only event types/local metadata from session logs in `%USERPROFILE%\.codex\sessions`. Message content is never read.
+- **Codex:** account limits through `codex app-server` (`account/rateLimits/read`) and only event types/local metadata from session logs in `%USERPROFILE%\.codex\sessions`. Message content is never read. Only when you open **Usage history…** on the Codex card, QuotaDesk also queries Codex's local state database (`%USERPROFILE%\.codex\state_*.sqlite`) in read-only mode, and only the model, model provider, token counter and date columns of its threads. Titles, first messages, project folders and message content are never queried, and these totals are shown in the window without being saved by QuotaDesk.
 - **Claude Code:** the `statusLine` cache saved to `claude-limits.json`, local Claude app history and local hooks. From hooks, it only uses the session id, tool name, notification type and folder name; nothing is sent out or stored permanently. If you turn on **Use T3 Code limits**, QuotaDesk reads only the limits section (percentages and reset times) of the default T3 Code profile's local cache, `%USERPROFILE%\.t3\caches\claudeAgent.json`. Everything else in that file (sign-in, models, commands) is ignored and nothing is written to T3 Code. The **Configure status line** button edits `%USERPROFILE%\.claude\settings.json` only when you click it, keeps your hooks and refuses to replace a custom status line.
 - **Antigravity:** local server on `127.0.0.1`, reading the session token via process or discovery files in `%USERPROFILE%\.gemini\antigravity\daemon\hub_*.json` / `ls_*.json`. The token stays in memory only and is never written to disk or logs. When the local server does not answer, QuotaDesk may run the official `agy usage --json` command (read-only, no prompts sent, none of your credentials used).
 - **Cursor, Kimi Code and OpenCode Go:** read-only local quota and reset readers.
@@ -30,10 +30,12 @@ All local data lives inside **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`**:
 
 | File | What it stores |
 |---|---|
-| `quotadesk.sqlite3` | Panel preferences, local usage history and configured connections; OAuth tokens and API keys are encrypted with **Windows DPAPI** (readable only by your Windows user on this machine) |
+| `quotadesk.sqlite3` | Panel preferences, configured connections and the local usage history (see below); OAuth tokens and API keys are encrypted with **Windows DPAPI** (readable only by your Windows user on this machine) |
 | `window-state.json` | Last panel coordinates and window state |
 | `claude-statusline.ps1` / `claude-limits.json` | StatusLine script and latest percentage/reset snapshot written by Claude Code |
 | `claude-use-t3-cache` | Empty marker file meaning you turned on **Use T3 Code limits**; delete it (or turn the option off) to stop reading |
+
+**Usage history** (`usage_history` table in `quotadesk.sqlite3`, used by the **Usage history…** chart in the card menu): for each quota window read successfully it stores the reading's date and time, the provider, the window name, the percentage used, the US$ or credit amount when the provider reports one and the reset time. It does not store stale or failed readings, prompts, replies, session content or raw provider payloads. Unchanged values are stored at most every 5 minutes per window, and records older than 90 days are deleted automatically. To erase the history sooner, quit QuotaDesk and delete the local profile (see *Disconnect everything*). None of it leaves your machine.
 
 > **Upgrading from v0.4.0 (.NET WinForms):** the legacy edition wrote to `%LOCALAPPDATA%\AIUsageMonitor`. The Tauri app keeps its isolated storage in `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 
