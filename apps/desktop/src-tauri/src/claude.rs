@@ -198,16 +198,20 @@ pub fn install_status_line_script(data_dir: &std::path::Path) -> std::io::Result
 
 #[tauri::command]
 pub fn configure_claude_status_line() -> Result<String, String> {
-    #[cfg(not(windows))]
-    return Err("A configuração automática da linha de status está disponível no Windows.".into());
+    #[cfg(not(any(windows, target_os = "macos")))]
+    return Err(
+        "A configuração automática da linha de status está disponível no Windows e no macOS."
+            .into(),
+    );
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let profile = std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".claude"))
+                std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                    .map(|home| PathBuf::from(home).join(".claude"))
             })
             .filter(|path| path.is_absolute())
             .ok_or("Não foi possível localizar a pasta de configuração do Claude Code.")?;
@@ -219,16 +223,58 @@ pub fn configure_claude_status_line() -> Result<String, String> {
     }
 }
 
-#[cfg(windows)]
+/// True for Windows junctions and other reparse points; on Unix a symlink is already caught by `is_file`.
+#[cfg(any(windows, target_os = "macos"))]
+fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+/// Whether an existing statusLine command already runs the QuotaDesk script, so it is safe to repair.
+/// Windows: `... -File "<script>"`. macOS: `[/bin/]sh "<script>"` or the bare quoted path, where `$HOME` / `~`
+/// at the start is expanded as the shell would.
+#[cfg(any(not(windows), test))]
+fn unix_command_targets_script(
+    command: &str,
+    script: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> bool {
+    let command = command.trim();
+    let target = ["/bin/sh ", "sh "]
+        .iter()
+        .find_map(|prefix| command.strip_prefix(prefix))
+        .unwrap_or(command)
+        .trim()
+        .trim_matches('"');
+    let expanded = ["$HOME/", "${HOME}/", "~/"]
+        .iter()
+        .find_map(|prefix| target.strip_prefix(prefix))
+        .and_then(|rest| home.map(|home| home.join(rest)))
+        .unwrap_or_else(|| PathBuf::from(target));
+    expanded == script
+        || std::fs::canonicalize(&expanded)
+            .ok()
+            .zip(std::fs::canonicalize(script).ok())
+            .is_some_and(|(old, current)| old == current)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> Result<(), String> {
     use std::io::{Read, Write};
-    use std::os::windows::fs::MetadataExt;
     const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
     let settings = profile.join("settings.json");
     let check_settings_file = || match std::fs::symlink_metadata(&settings) {
         Ok(metadata)
             if !metadata.is_file()
-                || metadata.file_attributes() & 0x400 != 0
+                || is_reparse_point(&metadata)
                 || metadata.permissions().readonly() =>
         {
             Err("O settings.json é um link ou está protegido. Use o guia de configuração manual.")
@@ -242,6 +288,8 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
     let script_path = script
         .to_str()
         .filter(|path| !path.contains(['"', '$', '%', '`', '!', '\r', '\n']))
+        // Inside the double quotes of the command a backslash would be an escape for `sh`.
+        .filter(|path| cfg!(windows) || !path.contains('\\'))
         .ok_or("O caminho do QuotaDesk requer configuração manual.")?
         .replace('\\', "/");
     let mut original = Vec::new();
@@ -272,6 +320,7 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
             .get("command")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        #[cfg(windows)]
         let points_to_our_script =
             command
                 .to_ascii_lowercase()
@@ -288,6 +337,12 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
                             .zip(std::fs::canonicalize(&script).ok())
                             .is_some_and(|(old, current)| old == current)
                 });
+        #[cfg(not(windows))]
+        let points_to_our_script = unix_command_targets_script(
+            command,
+            &script,
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+        );
         if line.get("type").and_then(Value::as_str) != Some("command") || !points_to_our_script {
             return Err("O Claude Code já tem outra linha de status. Ela foi preservada. Abra o guia para ajustar a configuração manualmente.".into());
         }
@@ -300,10 +355,14 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
         .map_err(|_| "Não foi possível criar a pasta do Claude Code.")?;
     install_status_line_script(data)
         .map_err(|_| "Não foi possível instalar o script da linha de status do QuotaDesk.")?;
-    let entry = serde_json::json!({
-        "type": "command",
-        "command": format!("powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script_path}\""),
-    });
+    let command = if cfg!(windows) {
+        format!(
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script_path}\""
+        )
+    } else {
+        format!("/bin/sh \"{script_path}\"")
+    };
+    let entry = serde_json::json!({ "type": "command", "command": command });
     let mut temporary = tempfile::NamedTempFile::new_in(profile)
         .map_err(|_| "Não foi possível preparar a configuração do Claude Code.")?;
     let original_text = if exists {
@@ -339,6 +398,13 @@ fn configure_status_line(profile: &std::path::Path, data: &std::path::Path) -> R
         check_settings_file()?;
         if std::fs::read(&settings).map_err(|_| save_error)? != original {
             return Err(save_error.into());
+        }
+        // The temporary file is created private (0600); keep the mode the user's settings.json had.
+        #[cfg(unix)]
+        {
+            if let Ok(metadata) = std::fs::metadata(&settings) {
+                let _ = temporary.as_file().set_permissions(metadata.permissions());
+            }
         }
         temporary.persist(&settings).map_err(|_| save_error)?;
     } else {
@@ -722,6 +788,26 @@ mod tests {
         assert_eq!(unix, b"#!/bin/sh\necho ok\n");
     }
 
+    #[test]
+    fn unix_status_line_command_is_matched_only_when_it_runs_our_script() {
+        let home = std::path::Path::new("/Users/ana");
+        let script = home
+            .join("Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh");
+        let ours = |command: &str| unix_command_targets_script(command, &script, Some(home));
+        assert!(ours(&format!("/bin/sh \"{}\"", script.display())));
+        assert!(ours(&format!("\"{}\"", script.display())));
+        assert!(ours(
+            "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+        ));
+        assert!(ours(
+            "sh \"~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+        ));
+        assert!(!ours("/bin/sh \"$HOME/.claude/my-statusline.sh\""));
+        assert!(!ours("~/bin/ccusage statusline"));
+        assert!(!ours(""));
+        assert!(!unix_command_targets_script("$HOME/x.sh", &script, None));
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn installs_an_executable_sh_status_line_on_macos() {
@@ -858,7 +944,7 @@ mod tests {
         assert!(parse_plan_history(&json!({}), now).windows.is_empty());
     }
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn setup_preserves_hooks_and_does_not_replace_custom_status_line() {
     let profile = tempfile::tempdir().unwrap();
@@ -878,6 +964,11 @@ fn setup_preserves_hooks_and_does_not_replace_custom_status_line() {
     );
     assert_eq!(document["language"], "pt-BR");
     assert_eq!(document["statusLine"]["type"], "command");
+    // The button points at the script of the running OS: `.ps1` on Windows, `.sh` on macOS.
+    let command = document["statusLine"]["command"].as_str().unwrap();
+    assert!(command.contains(STATUS_LINE_SCRIPT_NAME));
+    assert_eq!(command.starts_with("powershell.exe "), cfg!(windows));
+    assert_eq!(command.starts_with("/bin/sh \""), !cfg!(windows));
     assert!(data.path().join(STATUS_LINE_SCRIPT_NAME).is_file());
     configure_status_line(profile.path(), data.path()).unwrap();
     assert_eq!(std::fs::read(&settings).unwrap(), configured);
