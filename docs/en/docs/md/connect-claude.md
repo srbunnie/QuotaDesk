@@ -15,7 +15,7 @@ A one-time setup in Claude Code's `settings.json` turns on exact limits and real
 
 ## 1. Locate QuotaDesk's `statusLine` script
 
-On Windows, open **Settings › Connections › Consumption** on the Claude subscription and select **Configure status line**. If Claude already has a custom status line, follow the manual steps below. Open a new interactive Claude Code session after setup. **Check consumption** reads the latest sample Claude has provided.
+On Windows and macOS, open **Settings › Connections › Consumption** on the Claude subscription and select **Configure status line**. If Claude already has a custom status line, follow the manual steps below. Open a new interactive Claude Code session after setup. **Check consumption** reads the latest sample Claude has provided.
 
 When you launch QuotaDesk **v0.5.0**, it automatically writes and maintains the script inside its local profile folder:
 
@@ -25,6 +25,7 @@ When you launch QuotaDesk **v0.5.0**, it automatically writes and maintains the 
 
 - Replace `<your-user>` with your Windows username for the full path (`C:\Users\<your-user>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`).
 - If you upgraded from an earlier release (`.NET 10.0` / `0.4.0`), make sure `settings.json` **does not still point** to a legacy folder (`Desktop\Git Projects\...` or `%LOCALAPPDATA%\Programs\QuotaDesk`), otherwise the new app will not receive exact statusLine readings.
+- On macOS the script is written in `sh`, reads the JSON with the system's `plutil` and lives at `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`.
 
 ## 2. Edit Claude Code's `settings.json`
 
@@ -39,23 +40,32 @@ When you launch QuotaDesk **v0.5.0**, it automatically writes and maintains the 
 }
 ```
 
+On macOS, edit `~/.claude/settings.json`:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 If you also want live pending-request alerts and typing/thinking animation, merge the `hooks` section from `claude-settings-additions.template.json` (loopback port `127.0.0.1:32871`) into your existing hooks. Claude Code supports one `statusLine`.
 
 ## 3. Verify it works
 
 1. With QuotaDesk running, open Claude Code **in the terminal** and send any message.
-2. The Claude card displays exact limits without `~`, saving only timestamp, percentage and reset window in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. The Claude card displays exact limits without `~`, saving only timestamp, percentage and reset window in `claude-limits.json` in the profile folder (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` on Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` on macOS).
 3. When Claude asks for permission or input, the bell icon shows the pending count and Windows displays a notification.
 
 ## Troubleshooting
 
 | Symptom | What to do |
 |---|---|
-| *No quota data* or `~` values | Verify `statusLine` in `%USERPROFILE%\.claude\settings.json` points to `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` and send one terminal message. |
+| *No quota data* or `~` values | Verify `statusLine` in `%USERPROFILE%\.claude\settings.json` points to `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` and send one terminal message. On macOS the path is `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. |
 | Legacy path after upgrading | Replace any old `.NET 10.0` / repo script path in `settings.json` with `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`. |
 | *Local port 32871 busy* | Another process uses the hooks port or another instance is running. Close duplicate instances and reopen. |
 | Activity state never updates | Ensure `hooks` is merged into `settings.json` and restart your Claude Code session. |
 
 ## Privacy
 
-`claude-statusline.ps1` records only reading timestamp, percentage used and reset time for the 5-hour and weekly windows. Hooks send only session id, tool name, notification type and folder name — QuotaDesk never reads Claude credentials or prompts/responses.
+`claude-statusline.ps1` (or `claude-statusline.sh` on macOS) records only reading timestamp, percentage used and reset time for the 5-hour and weekly windows. Hooks send only session id, tool name, notification type and folder name — QuotaDesk never reads Claude credentials or prompts/responses.

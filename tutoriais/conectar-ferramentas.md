@@ -75,6 +75,8 @@ Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente em:
 
 Anote o caminho completo com o seu usuário do Windows, por exemplo `C:\Users\<seu-usuario>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
 
+No macOS, o script é em `sh` e fica em `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. Ele lê o JSON com o `plutil`, que já vem no macOS: não precisa de `jq` nem de Python.
+
 > Se você atualizou da versão anterior (`.NET 10.0`), confira se o seu `settings.json` não ficou apontando para pastas antigas (`Desktop\Git Projects\...` ou `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edite o `settings.json` do Claude Code
@@ -90,12 +92,21 @@ Anote o caminho completo com o seu usuário do Windows, por exemplo `C:\Users\<s
 }
 ```
 
+No macOS, o arquivo é `~/.claude/settings.json` e a chave fica assim (o `$HOME` é expandido pelo shell):
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 Se quiser também os avisos e animações em tempo real, mescle as chaves `hooks` de `claude-settings-additions.template.json` sem apagar os hooks que você já tiver. O Claude Code aceita um único `statusLine`.
 
 ### 3. Confira
 
 1. Com o QuotaDesk aberto, abra o Claude Code **no terminal** e mande qualquer mensagem.
-2. O card do Claude passa a mostrar as cotas sem `~` e grava `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. O card do Claude passa a mostrar as cotas sem `~` e grava `claude-limits.json` na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` no Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` no macOS). A linha de status do terminal mostra `Claude 5h: N% restante`.
 3. Enquanto o Claude trabalha, o personagem digita; quando pede permissão, o ícone de sino no topo exibe o contador de pendências e o Windows mostra a notificação.
 
 ### Manter a cota atualizada sem abrir o terminal

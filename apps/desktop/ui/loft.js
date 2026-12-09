@@ -2452,7 +2452,7 @@ function renderConnections() {
       actions.append(source);
     }
     if (connection.providerId === "claude" && connection.optionId === "subscription" &&
-        /Win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
+        /Win|Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
       const setup = element("button", "", "Configurar linha de status");
       setup.type = "button";
       setup.addEventListener("click", async () => {
