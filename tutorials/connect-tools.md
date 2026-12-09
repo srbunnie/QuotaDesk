@@ -51,7 +51,7 @@ Where to find the actions mentioned below:
 Claude Code has three sources, from most to least accurate:
 
 1. **Claude Code statusLine in the terminal:** exact percentages and reset times.
-2. **Claude app (desktop) history:** samples every ~15 min. QuotaDesk uses it on its own when there is no statusLine and marks the values with `~` (estimated).
+2. **Claude app (desktop) history:** samples every ~15 min. QuotaDesk uses it on its own when there is no statusLine and marks the values with `~` (estimated). The file is the Claude app's `plan-usage-history.json`: in `%APPDATA%\Claude\` on Windows and in `~/Library/Application Support/Claude/` on macOS. The Claude app only records samples while it is open.
 3. **Hooks:** tell you in real time whether a session is working, waiting for you or idle.
 
 The steps below turn on sources 1 and 3.
@@ -75,6 +75,8 @@ When you launch QuotaDesk **v0.5.0**, it creates and maintains the script automa
 
 Note the full path with your Windows username, for example `C:\Users\<your-user>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
 
+On macOS the script is written in `sh` and lives at `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. It reads the JSON with `plutil`, which ships with macOS: no `jq` or Python needed.
+
 > If you upgraded from `.NET 10.0` (`0.4.0`), make sure `settings.json` does not still point to legacy folders (`Desktop\Git Projects\...` or `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edit Claude Code's `settings.json`
@@ -90,12 +92,21 @@ Note the full path with your Windows username, for example `C:\Users\<your-user>
 }
 ```
 
+On macOS the file is `~/.claude/settings.json` and the entry looks like this (the shell expands `$HOME`):
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 If you also want real-time pending alerts and animations, merge the `hooks` section from `claude-settings-additions.template.json` without overwriting your existing hooks. Claude Code accepts one `statusLine`.
 
 ### 3. Check it
 
 1. With QuotaDesk running, open Claude Code **in the terminal** and send any message.
-2. The Claude card displays limits without `~` and writes `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. The Claude card displays limits without `~` and writes `claude-limits.json` to the profile folder (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` on Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` on macOS). The terminal status line shows `Claude 5h: N% restante`.
 3. While Claude works, the character types; when it asks for permission, the bell icon lights up with the pending counter and Windows notifies you.
 
 ### Keep the limit up to date without opening the terminal
@@ -120,9 +131,9 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 **Shows:** the limit per model group (for example Gemini, and Claude and GPT).
 
 1. Open Google Antigravity and sign in.
-2. That's it. QuotaDesk finds Antigravity's local server and reads the limit every 30 seconds.
+2. That's it. QuotaDesk finds Antigravity's local server and reads the limit and status every minute (while Antigravity is closed, it retries every 30 seconds).
 
-**Where the data comes from:** QuotaDesk only accepts the `language_server` process from the Antigravity install folder, and only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved.
+**Where the data comes from:** QuotaDesk only accepts the `language_server` process from the Antigravity install folder, and only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved. On macOS it looks for the `language_server` inside `Antigravity.app` (in `/Applications` or `~/Applications`) with the system `ps`, and for its local ports with `lsof`; the discovery files live in `~/.gemini/antigravity/daemon/`.
 
 **If it doesn't show up:** *Open Antigravity to read the limit.* means it's closed or still starting. While Antigravity is closed, the card shows the last reading marked as old.
 

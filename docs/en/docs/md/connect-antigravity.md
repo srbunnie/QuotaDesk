@@ -7,13 +7,15 @@ Open Antigravity and you're done: the limit shows up on its own while it's open.
 ## Step by step
 
 1. Open Google Antigravity and sign in.
-2. That's it. QuotaDesk finds Antigravity's local server and reads the limit every 30 seconds.
+2. That's it. QuotaDesk finds Antigravity's local server and reads the limit and status every minute (while Antigravity is closed, it retries every 30 seconds).
 
 To see another model group on the card, use the card menu › **Next group / model**.
 
 ## Where the data comes from
 
 QuotaDesk only accepts Antigravity's own local server: the `language_server` process from the install folder (older versions) or `agy.exe` in `%USERPROFILE%\.gemini\bin` (the current Antigravity IDE). It only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved.
+
+On macOS, QuotaDesk looks for the `language_server` inside `Antigravity.app` (in `/Applications` or `~/Applications`) or `agy` in `~/.gemini/bin` with the system `ps`, and for the ports it listens on at `127.0.0.1` with `lsof`. The discovery files from the section below live in `~/.gemini/antigravity/daemon/`.
 
 When there is more than one model group, the card switches by itself to the group whose usage just went up, unless you picked a group by hand in the last 30 minutes. The card note lists every group, for example *Gemini 37% · Claude and GPT 0%*. If an account has no 5-hour window, use the card menu › **Visible windows** to hide that row.
 

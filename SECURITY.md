@@ -13,7 +13,7 @@ O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 - o histórico agregado local em `quotadesk.sqlite3` (datas, IDs de conexão/provedor/modelo, métricas e limites normalizados — nunca recebe prompts, respostas ou payloads brutos);
 - a leitura do servidor local do Antigravity (via processo ou arquivos de descoberta `daemon/*.json`, token mantido somente em memória) e, como reserva, o comando oficial `agy usage --json` (somente leitura);
 - a leitura opcional do cache local do T3 Code (`%USERPROFILE%\.t3\caches\claudeAgent.json`), ativada pelo usuário: só a seção de limites é lida, o resto do arquivo é ignorado e nada é escrito lá;
-- o botão **Configurar linha de status**, que altera `%USERPROFILE%\.claude\settings.json` somente por ação do usuário, preserva os hooks e não substitui uma linha de status personalizada;
+- o botão **Configurar linha de status**, que altera `%USERPROFILE%\.claude\settings.json` (no macOS, `~/.claude/settings.json`) somente por ação do usuário, preserva os hooks e não substitui uma linha de status personalizada;
 - a verificação de atualização (**Configurações › Sobre**), que consulta a última release pública em `api.github.com` só quando o usuário clica, sem enviar identificador.
 
 ## Dependências e análise de código
@@ -73,7 +73,7 @@ QuotaDesk runs only on the user's machine. The most sensitive parts are:
 - the OAuth login callback (temporary local port) and Magnific, OpenRouter and Anthropic API credentials, encrypted with **Windows DPAPI** in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (or legacy `%LOCALAPPDATA%\AIUsageMonitor` on older `.NET 10.0` builds);
 - reading Antigravity's local server (discovery files in memory only, never saved to disk or logs) and, as a fallback, the official `agy usage --json` command (read-only);
 - the optional read of T3 Code's local cache (`%USERPROFILE%\.t3\caches\claudeAgent.json`), turned on by the user: only the limits section is read, the rest of the file is ignored and nothing is written there;
-- the **Configure status line** button, which edits `%USERPROFILE%\.claude\settings.json` only on user action, keeps hooks and never replaces a custom status line;
+- the **Configure status line** button, which edits `%USERPROFILE%\.claude\settings.json` (`~/.claude/settings.json` on macOS) only on user action, keeps hooks and never replaces a custom status line;
 - the update check (**Settings › About**), which asks `api.github.com` for the latest public release only when the user clicks, sending no identifier.
 
 ### Dependencies and code analysis

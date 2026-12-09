@@ -51,7 +51,7 @@ Onde ficam as ações citadas abaixo:
 O Claude Code tem três fontes, da mais para a menos precisa:
 
 1. **statusLine do Claude Code no terminal:** porcentagens e horários de renovação exatos.
-2. **Histórico do app Claude (desktop):** amostras a cada ~15 min. O QuotaDesk usa sozinho quando não há statusLine e marca os valores com `~` (estimado).
+2. **Histórico do app Claude (desktop):** amostras a cada ~15 min. O QuotaDesk usa sozinho quando não há statusLine e marca os valores com `~` (estimado). O arquivo é o `plan-usage-history.json` do app Claude: em `%APPDATA%\Claude\` no Windows e em `~/Library/Application Support/Claude/` no macOS. O app Claude só grava amostras enquanto está aberto.
 3. **Hooks:** dizem em tempo real se a sessão está trabalhando, esperando você ou parada.
 
 O passo a passo abaixo liga a 1 e a 3.
@@ -75,6 +75,8 @@ Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente em:
 
 Anote o caminho completo com o seu usuário do Windows, por exemplo `C:\Users\<seu-usuario>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
 
+No macOS, o script é em `sh` e fica em `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. Ele lê o JSON com o `plutil`, que já vem no macOS: não precisa de `jq` nem de Python.
+
 > Se você atualizou da versão anterior (`.NET 10.0`), confira se o seu `settings.json` não ficou apontando para pastas antigas (`Desktop\Git Projects\...` ou `%LOCALAPPDATA%\Programs\QuotaDesk`).
 
 ### 2. Edite o `settings.json` do Claude Code
@@ -90,12 +92,21 @@ Anote o caminho completo com o seu usuário do Windows, por exemplo `C:\Users\<s
 }
 ```
 
+No macOS, o arquivo é `~/.claude/settings.json` e a chave fica assim (o `$HOME` é expandido pelo shell):
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
+}
+```
+
 Se quiser também os avisos e animações em tempo real, mescle as chaves `hooks` de `claude-settings-additions.template.json` sem apagar os hooks que você já tiver. O Claude Code aceita um único `statusLine`.
 
 ### 3. Confira
 
 1. Com o QuotaDesk aberto, abra o Claude Code **no terminal** e mande qualquer mensagem.
-2. O card do Claude passa a mostrar as cotas sem `~` e grava `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-limits.json`.
+2. O card do Claude passa a mostrar as cotas sem `~` e grava `claude-limits.json` na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` no Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` no macOS). A linha de status do terminal mostra `Claude 5h: N% restante`.
 3. Enquanto o Claude trabalha, o personagem digita; quando pede permissão, o ícone de sino no topo exibe o contador de pendências e o Windows mostra a notificação.
 
 ### Manter a cota atualizada sem abrir o terminal
@@ -120,9 +131,9 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 **Mostra:** cota por grupo de modelos (por exemplo Gemini, e Claude e GPT).
 
 1. Abra o Google Antigravity e entre na sua conta.
-2. Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota a cada 30 segundos.
+2. Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota e o estado a cada minuto (com o Antigravity fechado, tenta de novo a cada 30 segundos).
 
-**De onde vem:** o QuotaDesk só aceita o processo `language_server` da pasta de instalação do Antigravity, e só conversa com ele pelo `127.0.0.1`. O token dessa sessão local fica na memória e nunca é gravado.
+**De onde vem:** o QuotaDesk só aceita o processo `language_server` da pasta de instalação do Antigravity, e só conversa com ele pelo `127.0.0.1`. O token dessa sessão local fica na memória e nunca é gravado. No macOS, ele procura o `language_server` de `Antigravity.app` (em `/Applications` ou `~/Applications`) com o `ps` do sistema e as portas locais com o `lsof`; os arquivos de descoberta citados abaixo ficam em `~/.gemini/antigravity/daemon/`.
 
 **Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
 
