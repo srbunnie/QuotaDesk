@@ -120,9 +120,9 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 **Shows:** the limit per model group (for example Gemini, and Claude and GPT).
 
 1. Open Google Antigravity and sign in.
-2. That's it. QuotaDesk finds Antigravity's local server and reads the limit every 30 seconds.
+2. That's it. QuotaDesk finds Antigravity's local server and reads the limit and status every minute (while Antigravity is closed, it retries every 30 seconds).
 
-**Where the data comes from:** QuotaDesk only accepts the `language_server` process from the Antigravity install folder, and only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved.
+**Where the data comes from:** QuotaDesk only accepts the `language_server` process from the Antigravity install folder, and only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved. On macOS it looks for the `language_server` inside `Antigravity.app` (in `/Applications` or `~/Applications`) with the system `ps`, and for its local ports with `lsof`; the discovery files live in `~/.gemini/antigravity/daemon/`.
 
 **If it doesn't show up:** *Open Antigravity to read the limit.* means it's closed or still starting. While Antigravity is closed, the card shows the last reading marked as old.
 
