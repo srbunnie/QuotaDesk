@@ -502,3 +502,5 @@ body.is-retro .provider-limits:not([hidden]) { justify-content: flex-start; }
 .history-token-table td.num { text-align: right; font-family: "JetBrains Mono", monospace; }
 .history-token-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 800px) { .history-token-grid { grid-template-columns: 1fr; } }
+/* Single enabled monitor: show only the logo mark in the header. */
+body.single-monitor .brand > div { display: none; }

@@ -1297,6 +1297,11 @@ function buildTrayGauges() {
 function updateBrandMark(gauges) {
   const mark = $(".brand-mark");
   if (!mark) return;
+  // With a single monitor enabled the header keeps only the logo mark; the wordmark is hidden by CSS.
+  const single = gauges.length === 1;
+  document.body.classList.toggle("single-monitor", single);
+  const brand = mark.closest(".brand");
+  if (brand) brand.title = single ? "QuotaDesk" : "";
   const key = gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}`).join("|");
   if (key === lastBrandMarkKey) return;
   lastBrandMarkKey = key;
