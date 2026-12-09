@@ -550,7 +550,8 @@ fn csrf_from_command_line(command_line: &str) -> Option<String> {
     None
 }
 
-/// Ports from `lsof -Fn` name lines (`n127.0.0.1:65217`), loopback only.
+/// Ports from `lsof -Fn` name lines (`n127.0.0.1:65217`). Only IPv4 loopback: requests go to 127.0.0.1, so a
+/// port bound just to ::1 could belong to another process and must not receive the token.
 #[cfg(any(target_os = "macos", test))]
 fn parse_lsof_listening_ports(text: &str) -> Vec<u16> {
     let mut ports: Vec<u16> = text
@@ -558,9 +559,7 @@ fn parse_lsof_listening_ports(text: &str) -> Vec<u16> {
         .filter_map(|line| line.strip_prefix('n'))
         .filter_map(|name| {
             let (host, port) = name.rsplit_once(':')?;
-            matches!(host, "127.0.0.1" | "localhost" | "[::1]")
-                .then(|| port.parse().ok())
-                .flatten()
+            (host == "127.0.0.1").then(|| port.parse().ok()).flatten()
         })
         .filter(|port| *port != 0)
         .collect();
@@ -1074,7 +1073,7 @@ mod tests {
             None
         );
 
-        let lsof = "p6269\nf14\nn127.0.0.1:65217\nf15\nn127.0.0.1:65216\nf16\nn*:7000\nf17\nn[::1]:65217\n";
+        let lsof = "p6269\nf14\nn127.0.0.1:65217\nf15\nn127.0.0.1:65216\nf16\nn*:7000\nf17\nn[::1]:65300\n";
         assert_eq!(parse_lsof_listening_ports(lsof), vec![65216, 65217]);
     }
 
