@@ -10,7 +10,8 @@ O QuotaDesk roda só na máquina do usuário. Os pontos mais sensíveis são:
 
 - o receptor local de hooks em `127.0.0.1:32871`;
 - o retorno do login OAuth (porta local temporária) e tokens da Magnific, OpenRouter e chave Admin/Analytics da Anthropic protegidos com **Windows DPAPI** no banco local em `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (ou `%LOCALAPPDATA%\AIUsageMonitor` em versões legadas `.NET 10.0`);
-- o histórico agregado local em `quotadesk.sqlite3` (datas, IDs de conexão/provedor/modelo, métricas e limites normalizados — nunca recebe prompts, respostas ou payloads brutos);
+- o histórico agregado local em `quotadesk.sqlite3` (tabela `usage_history`: data/hora da leitura, provedor, nome da janela de cota, percentual, valor em US$/créditos e renovação; só leituras novas, retidas por 90 dias — nunca recebe prompts, respostas ou payloads brutos);
+- a leitura somente leitura, ao abrir **Histórico de uso…** no Codex, do banco local `%USERPROFILE%\.codex\state_*.sqlite`: só modelo, provedor do modelo, contador de tokens e datas das threads; títulos, mensagens e pastas nunca são consultados e os totais não são gravados;
 - a leitura do servidor local do Antigravity (via processo ou arquivos de descoberta `daemon/*.json`, token mantido somente em memória) e, como reserva, o comando oficial `agy usage --json` (somente leitura);
 - a leitura opcional do cache local do T3 Code (`%USERPROFILE%\.t3\caches\claudeAgent.json`), ativada pelo usuário: só a seção de limites é lida, o resto do arquivo é ignorado e nada é escrito lá;
 - o botão **Configurar linha de status**, que altera `%USERPROFILE%\.claude\settings.json` (no macOS, `~/.claude/settings.json`) somente por ação do usuário, preserva os hooks e não substitui uma linha de status personalizada;
@@ -71,6 +72,8 @@ QuotaDesk runs only on the user's machine. The most sensitive parts are:
 
 - the local hook receiver on `127.0.0.1:32871`;
 - the OAuth login callback (temporary local port) and Magnific, OpenRouter and Anthropic API credentials, encrypted with **Windows DPAPI** in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3` (or legacy `%LOCALAPPDATA%\AIUsageMonitor` on older `.NET 10.0` builds);
+- the local aggregated history in `quotadesk.sqlite3` (`usage_history` table: reading time, provider, quota window name, percentage, US$/credit amount and reset time; fresh readings only, kept for 90 days — it never receives prompts, replies or raw payloads);
+- the read-only read, when **Usage history…** is opened for Codex, of the local `%USERPROFILE%\.codex\state_*.sqlite` database: only model, model provider, token counter and thread dates; titles, messages and folders are never queried and the totals are not saved;
 - reading Antigravity's local server (discovery files in memory only, never saved to disk or logs) and, as a fallback, the official `agy usage --json` command (read-only);
 - the optional read of T3 Code's local cache (`%USERPROFILE%\.t3\caches\claudeAgent.json`), turned on by the user: only the limits section is read, the rest of the file is ignored and nothing is written there;
 - the **Configure status line** button, which edits `%USERPROFILE%\.claude\settings.json` (`~/.claude/settings.json` on macOS) only on user action, keeps hooks and never replaces a custom status line;
