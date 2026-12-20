@@ -1,7 +1,7 @@
 import { createLoftAnimation } from "./loft-animation.js";
 import { filterVisibleWindows, formatResetCredits, quotaForecast, quotaWindowKind, windowDurationSeconds } from "./dock-model.js";
 import { dropsFor, hash, isLively, lightning, mix, rgb, skyState } from "./sky-model.js";
-import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, transitionPanelState } from "./monitor-model.js";
+import { buildMonitorModel, buildQuotaRows, formatTemperature, historySamplePage, isSettingsPageVisible, menuNavigationIndex, parseCoordinates, quotaReadingState, recordValidReading, transitionPanelState } from "./monitor-model.js";
 import {
   computeCardBodyRect,
   computeCardTypography,
@@ -18,10 +18,10 @@ const $ = (selector) => document.querySelector(selector);
 const uiDemoMode = await window.__TAURI__.core.invoke("ui_demo_mode").catch(() => false);
 if (uiDemoMode) $("#demo-label").hidden = false;
 let traySettingsRequested = false, settingsHandlerReady = false;
-let panelVisible = true, providerUiReady = false, refreshRequestedWhileLoading = false;
+let panelVisible = !document.hidden, providerUiReady = false, refreshRequestedWhileLoading = false;
 let notifyPending = true, notifyRenewals = true, soundOnAttention = false;
 let attentionAudioContext = null;
-let refreshIntervalSeconds = 15, providerPollTimers = [];
+let refreshIntervalSeconds = 15, providerPollTimers = [], nextPollDeadline = 0, refreshRingTimer = null;
 let loftAnimationReady = false, loftAnimation = null;
 let sceneMode = "loft", backgroundMode = "dynamic", animatePersonas = true, animateMonitors = true;
 let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherTimer = null, monitorFrame = 0, weatherUnit = "c";
@@ -39,11 +39,13 @@ void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:panel-hidden", () => {
   panelVisible = false;
+  syncRefreshRingTimer();
   stopLoftAnimation();
   ensureWeatherAnimation();
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:panel-shown", () => {
   panelVisible = true;
+  syncRefreshRingTimer();
   startLoftAnimation();
   if (providerUiReady) refreshAllProviders();
   else refreshRequestedWhileLoading = true;
@@ -69,17 +71,24 @@ const retroPlate = await loadImage("assets/office/voxel-office.png").catch(() =>
 let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingSimulatorOpen = false, turingFrameInFlight = false, turingPushQueued = false, turingRetryAfter = 0, lastTuringFrameKey = null;
 function turingActive() { return turingEnabled || turingSimulatorOpen; }
 void window.__TAURI__.event.listen("quotadesk:turing-sim-opened", () => {
-  turingSimulatorOpen = true;
+  if (!turingSimulatorOpen) {
+    turingSimulatorOpen = true;
+    scheduleTuringPaging();
+  }
   lastTuringFrameKey = null;
   void pushTuringFrame();
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:turing-sim-ready", () => {
-  turingSimulatorOpen = true;
+  if (!turingSimulatorOpen) {
+    turingSimulatorOpen = true;
+    scheduleTuringPaging();
+  }
   lastTuringFrameKey = null;
   void pushTuringFrame();
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:turing-sim-closed", () => {
   turingSimulatorOpen = false;
+  scheduleTuringPaging();
 }).catch(() => {});
 void window.__TAURI__.event.listen("quotadesk:turing-sim-step", (event) => {
   const pages = turingPagesCount();
@@ -106,7 +115,7 @@ loftAnimation = createLoftAnimation({
 });
 let positionLocked = false, turingLandscape = false;
 let turingShowPersonas = true, turingProvidersPerPage = 3, turingShowHeader = true, turingTextScale = "normal", turingPageSeconds = 8, turingVisibleProviders = [];
-let turingPageTimer = null;
+let turingPageTimer = null, turingAnimationTimer = null;
 let showHeader = true, uiScale = 1, borderGlow = "normal", textFont = "roboto", titleFont = "exo2";
 const TEXT_FONTS = { roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace', system: '"Segoe UI", system-ui, sans-serif' };
 const TITLE_FONTS = { exo2: '"Exo 2", sans-serif', roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace' };
@@ -697,7 +706,7 @@ function stopLoftAnimation() {
 }
 
 const providerFreshness = new Map();
-let nextPollDeadline = 0;
+const validQuotaReadings = new Map();
 
 function formatFreshnessTimestamp(epoch) {
   if (!epoch) return "sem leitura";
@@ -705,10 +714,17 @@ function formatFreshnessTimestamp(epoch) {
 }
 
 function resolveQuotaFreshness(quota) {
-  if (!quota) return "offline";
-  if (quota.stale) return "stale";
-  if ((quota.windows ?? []).length && !quota.error) return "live";
-  return "offline";
+  const reading = quotaReadingState(quota);
+  return reading === "pending" ? "offline" : reading;
+}
+
+function updateConnectionReading(element, id, quota) {
+  const state = quotaReadingState(quota);
+  const label = { live: "Leitura válida", stale: "Leitura desatualizada", pending: "Aguardando leitura", offline: "Leitura indisponível" };
+  const at = validQuotaReadings.get(id);
+  element.textContent = label[state] + (at ? ` · última válida às ${formatFreshnessTimestamp(at)}` : "");
+  element.classList.toggle("is-warning", state === "stale" || state === "offline");
+  element.title = quota?.error ?? "";
 }
 
 function applyCardFreshness(card, quota) {
@@ -716,9 +732,14 @@ function applyCardFreshness(card, quota) {
   const freshness = resolveQuotaFreshness(quota);
   card.card.dataset.freshness = freshness;
   if (providerId) providerFreshness.set(providerId, freshness);
+  recordValidReading(validQuotaReadings, providerId, quota);
+  const lastValid = Math.max(0, ...validQuotaReadings.values());
+  $("#last-valid-refresh").textContent = lastValid ? formatFreshnessTimestamp(lastValid) : "—";
+  const health = document.getElementById(`connection-reading-${providerId}`);
+  if (health) updateConnectionReading(health, providerId, quota);
   const lines = [];
   if (card.card.dataset.sourceLabel) lines.push(`Fonte: ${card.card.dataset.sourceLabel}`);
-  lines.push(`Última leitura válida: ${formatFreshnessTimestamp(quota?.checked_at)}`);
+  lines.push(`Última leitura válida: ${formatFreshnessTimestamp(validQuotaReadings.get(providerId))}`);
   if (quota?.last_attempt_at) lines.push(`Última tentativa: ${formatFreshnessTimestamp(quota.last_attempt_at)}`);
   if (quota?.source_updated_at && quota.source_updated_at !== quota.checked_at) {
     lines.push(`Atualizado na origem: ${formatFreshnessTimestamp(quota.source_updated_at)}`);
@@ -740,33 +761,44 @@ function updateRefreshRing() {
   button.style.setProperty("--refresh-offset", String((100 - progress * 100).toFixed(1)));
 }
 
-setInterval(updateRefreshRing, 500);
+function syncRefreshRingTimer() {
+  if (panelVisible && !uiDemoMode && refreshRingTimer === null) {
+    refreshRingTimer = window.setInterval(updateRefreshRing, 500);
+  } else if ((!panelVisible || uiDemoMode) && refreshRingTimer !== null) {
+    window.clearInterval(refreshRingTimer);
+    refreshRingTimer = null;
+  }
+  updateRefreshRing();
+}
+
+syncRefreshRingTimer();
 
 function scheduleProviderPolling(seconds) {
   for (const timer of providerPollTimers) clearInterval(timer);
   refreshIntervalSeconds = seconds;
   if (uiDemoMode) { providerPollTimers = []; nextPollDeadline = 0; updateRefreshRing(); return; }
   const interval = seconds * 1000;
+  const needsQuota = (provider) =>
+    (panelVisible && visibleProviders.includes(provider))
+    || (turingActive() && visibleTuringProviders().includes(provider));
   nextPollDeadline = Date.now() + interval;
   updateRefreshRing();
   providerPollTimers = [
     setInterval(() => {
       nextPollDeadline = Date.now() + interval;
       updateRefreshRing();
-      if (panelVisible || turingActive()) { void refreshStatuses(); void refreshPendingSessions(); markProvidersRefreshed(); }
+      if (panelVisible || turingActive()) { void refreshStatuses(); void refreshPendingSessions(); markProviderPollStarted(); }
     }, interval),
     setInterval(() => {
-      if (!panelVisible) return;
-      if (visibleProviders.includes("codex")) void refreshProviderQuota("codex", "codex_quota");
-      if (visibleProviders.includes("claude")) void refreshProviderQuota("claude", "claude_quota");
+      if (needsQuota("codex")) void refreshProviderQuota("codex", "codex_quota");
+      if (needsQuota("claude")) void refreshProviderQuota("claude", "claude_quota");
     }, interval),
     setInterval(() => {
-      if ((panelVisible && visibleProviders.includes("antigravity")) || turingActive()) void refreshAntigravity();
+      if (needsQuota("antigravity")) void refreshAntigravity();
     }, interval),
     setInterval(() => {
-      if (!panelVisible) return;
-      if (visibleProviders.includes("magnific")) void refreshMcpQuota("magnific");
-      if (visibleProviders.includes("openrouter")) void refreshMcpQuota("openrouter");
+      if (needsQuota("magnific")) void refreshMcpQuota("magnific");
+      if (needsQuota("openrouter")) void refreshMcpQuota("openrouter");
     }, Math.max(60000, interval)),
   ];
 }
@@ -800,6 +832,12 @@ for (const id of order) {
   menu.setAttribute("aria-label", `Opções de ${labels[id]}`);
   menu.setAttribute("aria-haspopup", "menu"); menu.setAttribute("aria-expanded", "false");
   menu.addEventListener("click", (event) => { event.stopPropagation(); openCardMenu(providerCards.get(id)?.card.dataset.provider || id, menu); });
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    openCardMenu(providerCards.get(id)?.card.dataset.provider || id, menu);
+    if (event.key === "ArrowUp") [...cardMenu.querySelectorAll("button:not(:disabled)")].at(-1)?.focus();
+  });
   head.append(icon, identity, menu);
   const divider = document.createElement("div"); divider.className = "provider-divider";
   const limits = document.createElement("div");
@@ -929,6 +967,17 @@ $("#dismiss-all-pending").addEventListener("click", () => {
   renderPendingSessions();
 });
 
+function showQuotaReadFailure(card, message) {
+  const cached = card.lastQuota;
+  renderQuota(card, {
+    ...cached,
+    windows: cached?.windows ?? [],
+    stale: Boolean(cached?.windows?.length),
+    error: message,
+    last_attempt_at: Math.floor(Date.now() / 1000),
+  });
+}
+
 async function refreshProviderQuota(id, command, force = false) {
   if (uiDemoMode) return;
   const card = providerCards.get(id);
@@ -938,8 +987,7 @@ async function refreshProviderQuota(id, command, force = false) {
     renderQuota(card, quota);
     return quota;
   } catch {
-    card.limits.hidden = false;
-    card.limits.textContent = "Limites locais indisponíveis";
+    showQuotaReadFailure(card, "Limites locais indisponíveis");
   }
 }
 
@@ -991,10 +1039,12 @@ const TIME_WINDOW_TOOLS = new Set(["codex", "claude", "antigravity", "kimi", "op
 const CREDIT_COST_TOOLS = new Set(["openrouter", "magnific"]);
 const DENSITIES = [["icon", "Só ícone"], ["state", "Ícone + estado"], ["full", "Dados completos"]];
 
-function closeCardMenu() {
+function closeCardMenu(restoreFocus = false) {
+  const opener = document.querySelector(".provider-menu[aria-expanded='true']");
   cardMenu.hidden = true;
   cardMenu.replaceChildren();
   document.querySelectorAll(".provider-menu[aria-expanded='true']").forEach((button) => button.setAttribute("aria-expanded", "false"));
+  if (restoreFocus && opener?.isConnected) opener.focus();
 }
 
 function refreshOneProvider(id) {
@@ -1022,13 +1072,14 @@ async function saveCardPreferences(id, density, hidden) {
 function menuItem(label, action, { checked = null, disabled = false, hint = "" } = {}) {
   const item = document.createElement("button");
   item.type = "button";
+  item.tabIndex = -1;
   item.setAttribute("role", checked === null ? "menuitem" : "menuitemcheckbox");
   if (checked !== null) item.setAttribute("aria-checked", String(checked));
   item.className = `card-menu-item${checked ? " is-checked" : ""}`;
   item.textContent = label;
   item.disabled = disabled;
   if (hint) item.title = hint;
-  item.addEventListener("click", () => { closeCardMenu(); void action(); });
+  item.addEventListener("click", () => { closeCardMenu(true); void action(); });
   return item;
 }
 
@@ -1093,7 +1144,24 @@ function openCardMenu(id, button) {
 document.addEventListener("pointerdown", (event) => {
   if (!cardMenu.hidden && !cardMenu.contains(event.target) && !event.target.closest(".provider-menu")) closeCardMenu();
 });
-document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !cardMenu.hidden) { event.stopPropagation(); closeCardMenu(); } }, true);
+cardMenu.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeCardMenu(true);
+    return;
+  }
+  if (event.key === "Tab") {
+    // Restore the anchor before the browser proceeds to the adjacent control.
+    closeCardMenu(true);
+    return;
+  }
+  const items = [...cardMenu.querySelectorAll("button:not(:disabled)")];
+  const index = menuNavigationIndex(event.key, items.indexOf(document.activeElement), items.length);
+  if (index < 0) return;
+  event.preventDefault();
+  items[index].focus();
+});
 
 // ---------------------------------------------------------------- "Retrô" cards (WinForms PaintClassicBody)
 
@@ -1541,6 +1609,7 @@ async function refreshMcpQuota(providerId) {
   } catch {
     card.card.dataset.state = "unknown";
     card.detail.textContent = "Não foi possível ler os créditos";
+    showQuotaReadFailure(card, "Não foi possível ler os créditos");
   }
 }
 
@@ -1555,8 +1624,7 @@ async function refreshAntigravity(force = false) {
   } catch {
     card.card.dataset.state = "unknown";
     card.detail.textContent = "Estado local do Antigravity indisponível";
-    card.limits.hidden = false;
-    card.limits.textContent = "Limites locais indisponíveis";
+    showQuotaReadFailure(card, "Limites locais indisponíveis");
   }
 }
 
@@ -2321,9 +2389,12 @@ $("#turing-rescan").addEventListener("click", async () => {
 });
 $("#turing-sim-open")?.addEventListener("click", async () => {
   try {
-    turingSimulatorOpen = true;
-    lastTuringFrameKey = null;
     await window.__TAURI__.core.invoke("open_turing_simulator");
+    if (!turingSimulatorOpen) {
+      turingSimulatorOpen = true;
+      scheduleTuringPaging();
+    }
+    lastTuringFrameKey = null;
     await pushTuringFrame();
   } catch (error) {
     $("#settings-status").textContent = `Não foi possível abrir o simulador: ${error}`;
@@ -2333,6 +2404,7 @@ $("#turing-sim-open")?.addEventListener("click", async () => {
 $("#turing-toggle").addEventListener("click", async () => {
   try {
     turingEnabled = await window.__TAURI__.core.invoke("set_turing_enabled", { enabled: !turingEnabled });
+    scheduleTuringPaging();
     if (turingEnabled) { turingRetryAfter = 0; lastTuringFrameKey = null; }
     $("#turing-toggle").setAttribute("aria-pressed", String(turingEnabled));
     await refreshTuringStatus();
@@ -2653,7 +2725,7 @@ function showConnectionEditor(existing = null) {
   $("#connection-editor-title").textContent = existing ? "Editar conexão local" : "Nova conexão local";
   connectionProvider.replaceChildren();
   for (const provider of connectionCatalog) {
-    const item = document.createElement("option"); item.value = provider.id; item.textContent = provider.label;
+    const item = document.createElement("option"); item.value = provider.id; item.textContent = panelProviderLabel(provider);
     connectionProvider.append(item);
   }
   connectionProvider.disabled = Boolean(existing);
@@ -2800,7 +2872,7 @@ function renderWelcomeProviders() {
       left.className = "welcome-provider-id";
       const name = document.createElement("span");
       name.className = "welcome-provider-name";
-      name.textContent = provider.label;
+      name.textContent = panelProviderLabel(provider);
       const meta = document.createElement("span");
       meta.className = "welcome-provider-meta";
       meta.textContent = active.displayName !== provider.label ? `· ${active.displayName}` : "";
@@ -2858,7 +2930,7 @@ function renderWelcomeProviders() {
       left.className = "welcome-provider-id";
       const name = document.createElement("span");
       name.className = "welcome-provider-name";
-      name.textContent = provider.label;
+      name.textContent = panelProviderLabel(provider);
       left.append(createWelcomeLogo(provider.id), name);
 
       const turnOn = document.createElement("button");
@@ -2985,6 +3057,8 @@ function scheduleTuringPaging(seconds = turingPageSeconds) {
     window.clearInterval(turingPageTimer);
     turingPageTimer = null;
   }
+  syncTuringAnimationTimer();
+  if (!turingActive()) return;
   const intervalMs = seconds > 0 ? seconds * 1000 : 15000;
   turingPageTimer = window.setInterval(async () => {
     if (!turingActive()) return;
@@ -2999,12 +3073,18 @@ function scheduleTuringPaging(seconds = turingPageSeconds) {
     await pushTuringFrame();
   }, intervalMs);
 }
-setInterval(() => {
-  if (turingActive() && turingShowPersonas && (animatePersonas || animateMonitors)) {
-    turingFrame++;
-    void pushTuringFrame();
+function syncTuringAnimationTimer() {
+  const wantsAnimation = turingActive() && turingShowPersonas && (animatePersonas || animateMonitors);
+  if (wantsAnimation && turingAnimationTimer === null) {
+    turingAnimationTimer = window.setInterval(() => {
+      turingFrame++;
+      void pushTuringFrame();
+    }, 125);
+  } else if (!wantsAnimation && turingAnimationTimer !== null) {
+    window.clearInterval(turingAnimationTimer);
+    turingAnimationTimer = null;
   }
-}, 125);
+}
 scheduleTuringPaging(turingPageSeconds);
 try { const p=await window.__TAURI__.core.invoke("local_profile"); $("#profile").textContent=`Perfil ${p.profile} · banco local isolado`; } catch { $("#profile").textContent="Perfil local isolado"; }
 
@@ -3220,6 +3300,7 @@ async function saveAppearancePreferences() {
     });
     sceneMode = prefs.scene_mode; backgroundMode = prefs.background_mode;
     animatePersonas = prefs.animate_personas; animateMonitors = prefs.animate_monitors;
+    syncTuringAnimationTimer();
     syncAppearanceControls(); startLoftAnimation(); render();
     status.textContent = "Aparência e animações salvas neste perfil local.";
   } catch (error) { status.textContent = "Não foi possível salvar a aparência: " + error; }
@@ -3370,9 +3451,66 @@ function createDragGripSvg() {
   return svg;
 }
 
-function renderProviderSettings() {
-  providerSettingsList.replaceChildren();
+function panelProviderLabel(provider) {
+  return order.includes(provider.id) ? provider.label : `${provider.label} (experimental, sem cartão)`;
+}
+
+function renderProviderConnectionSettings() {
+  const list = $("#provider-link-settings-list");
+  list.replaceChildren();
   const status = $("#settings-status");
+  for (const id of providerOrder) {
+    const row = element("div", "provider-setting-row");
+    const identity = element("div", "provider-setting-identity");
+    const logo = createWelcomeLogo(id);
+    const text = document.createElement("div");
+    text.className = "setting-label";
+    const title = document.createElement("strong");
+    title.textContent = labels[id] ?? id;
+    const hint = document.createElement("small");
+    const catalogEntry = connectionCatalog.find((item) => item.id === id);
+    const active = connections.find((item) => item.providerId === id && item.enabled);
+    const verified = active ? verificationResults.get(active.id) : null;
+    hint.textContent = !catalogEntry ? "Sem conta · status público"
+      : active ? "Conta vinculada" : "Sem conexão";
+    text.append(title, hint);
+    if (active) {
+      const health = element("small", "connection-reading");
+      health.id = `connection-reading-${id}`;
+      updateConnectionReading(health, id, providerCards.get(id)?.lastQuota);
+      text.append(health);
+      if (verified && !verified.connected) {
+        const diagnostic = element("small", "is-warning", "Verificação com problema");
+        diagnostic.title = verified.message;
+        text.append(diagnostic);
+      }
+    }
+    identity.append(logo, text);
+
+    const actions = document.createElement("div");
+    actions.className = "provider-order-actions";
+    if (active) {
+      const details = element("button", "setting-button is-secondary", "Gerenciar");
+      details.type = "button";
+      details.setAttribute("aria-label", `Configurar e diagnosticar ${labels[id] ?? id}`);
+      details.addEventListener("click", () => void openConnections(active.id));
+      actions.append(details);
+    }
+    if (catalogEntry && !active && catalogEntry.options[0]) {
+      const connect = document.createElement("button");
+      connect.type = "button"; connect.className = "setting-button"; connect.textContent = "Conectar";
+      connect.addEventListener("click", () => void activateProviderConnection(catalogEntry, catalogEntry.options[0], connect, status, renderProviderSettings));
+      actions.append(connect);
+    }
+
+    row.append(identity, actions);
+    list.append(row);
+  }
+}
+
+function renderProviderSettings() {
+  renderProviderConnectionSettings();
+  providerSettingsList.replaceChildren();
   const rows = [];
   providerOrder.forEach((id, index) => {
     const row = document.createElement("div");
@@ -3389,38 +3527,7 @@ function renderProviderSettings() {
     handle.setAttribute("aria-label", `Reordenar ${labels[id] ?? id}`);
     handle.append(createDragGripSvg());
 
-    const logo = createWelcomeLogo(id);
-    const text = document.createElement("div");
-    text.className = "setting-label";
-    const title = document.createElement("strong");
-    title.textContent = labels[id] ?? id;
-    const hint = document.createElement("small");
-    const catalogEntry = connectionCatalog.find((item) => item.id === id);
-    const active = connections.find((item) => item.providerId === id && item.enabled);
-    const verified = active ? verificationResults.get(active.id) : null;
-    // Plain words for the end user; details stay in the advanced connections screen.
-    hint.textContent = !catalogEntry ? "Não precisa de conta"
-      : active ? (verified ? (verified.connected ? "Conectado e lendo a cota" : verified.message) : "Conectado")
-        : "Sem conexão";
-    if (verified && !verified.connected) hint.classList.add("is-warning");
-    text.append(title, hint);
-    identity.append(handle, logo, text);
-
-    const actions = document.createElement("div");
-    actions.className = "provider-order-actions";
-    if (active) {
-      const details = element("button", "setting-button is-secondary", "Consumo");
-      details.type = "button";
-      details.setAttribute("aria-label", `Opções de consumo de ${labels[id] ?? id}`);
-      details.addEventListener("click", () => void openConnections(active.id));
-      actions.append(details);
-    }
-    if (catalogEntry && !active && catalogEntry.options[0]) {
-      const connect = document.createElement("button");
-      connect.type = "button"; connect.className = "setting-button"; connect.textContent = "Conectar";
-      connect.addEventListener("click", () => void activateProviderConnection(catalogEntry, catalogEntry.options[0], connect, status, renderProviderSettings));
-      actions.append(connect);
-    }
+    identity.append(handle, createWelcomeLogo(id), element("strong", "setting-label", labels[id] ?? id));
 
     handle.addEventListener("keydown", async (event) => {
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -3505,9 +3612,9 @@ function renderProviderSettings() {
     toggle.addEventListener("click", async () => {
       const next = visible ? visibleProviders.filter((value) => value !== id) : [...visibleProviders, id];
       await saveProviderPreferences(providerOrder, next);
+      providerSettingsList.querySelector(`[data-provider-id="${id}"] .switch`)?.focus();
     });
-    actions.append(toggle);
-    row.append(identity, actions);
+    row.append(identity, toggle);
     rows.push(row);
     providerSettingsList.append(row);
   });
@@ -3589,6 +3696,7 @@ async function openSettings() {
     const info = await window.__TAURI__.core.invoke("app_build_info");
     $("#build-version").textContent = info.version;
     $("#build-target").textContent = `· ${info.target}`;
+    $("#build-source").textContent = `Canal: ${info.channel || "não identificado"} · commit: ${info.commit || "indisponível"}`;
     const epoch = Number(info.build_epoch);
     $("#build-time").textContent = Number.isFinite(epoch)
       ? ` · compilada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }).format(new Date(epoch * 1000))} UTC`
@@ -3634,12 +3742,12 @@ $("#check-app-update").addEventListener("click", async (event) => {
   const releases = $("#open-app-releases");
   button.disabled = true;
   releases.hidden = true;
-  status.textContent = "Consultando a versão publicada…";
+  status.textContent = "Consultando a última release estável…";
   try {
     const result = await window.__TAURI__.core.invoke("check_app_update");
     status.textContent = result.available
-      ? `A versão ${result.latest_version} está disponível.`
-      : `O QuotaDesk está atualizado. Última versão publicada: ${result.latest_version}.`;
+      ? `A release estável ${result.latest_version} está disponível.`
+      : `Nenhuma release estável mais recente. Última release: ${result.latest_version}.`;
     releases.hidden = !result.available;
   } catch (error) {
     status.textContent = String(error);
@@ -3726,6 +3834,7 @@ async function saveTuringPreferences(patch = {}) {
   try {
     const saved = await window.__TAURI__.core.invoke("set_turing_preferences", { turing: payload });
     turingShowPersonas = saved.turing_show_personas !== false;
+    syncTuringAnimationTimer();
     turingProvidersPerPage = normalizeTuringPerPage(saved.turing_providers_per_page);
     turingShowHeader = saved.turing_show_header !== false;
     turingTextScale = normalizeTuringTextScale(saved.turing_text_scale);
@@ -4005,6 +4114,7 @@ const HISTORY_COLORS = ["#24e5c9","#249eff","#ff6b16","#a78bfa","#f59e0b","#ef44
 let historyProvider = null;
 let historyHours = 168;
 let historyRequest = 0;
+let historyPoints = [], historyPage = 0;
 let historyOpener = null;
 
 function openHistoryDialog(providerId, opener = null) {
@@ -4032,18 +4142,60 @@ async function loadHistoryChart() {
   const request = ++historyRequest;
   const stale = () => historyProvider !== providerId || request !== historyRequest;
   $("#history-status").textContent = "Carregando…";
+  $("#history-samples").hidden = true;
   try {
     const points = await window.__TAURI__.core.invoke("usage_history", { providerId, rangeHours: historyHours });
     if (stale()) return;
-    drawHistoryChart(points || []);
+    historyPoints = points || [];
+    historyPage = 0;
+    drawHistoryChart(historyPoints);
+    renderHistorySamples();
     const n = (points || []).length;
     $("#history-status").textContent = n ? `${n} amostras · dados locais · sem telemetria` : "Sem dados ainda · dados locais · sem telemetria";
   } catch (err) {
     if (stale()) return;
     $("#history-status").textContent = `Erro ao carregar histórico: ${err}`;
+    historyPoints = [];
+    historyPage = 0;
     drawHistoryChart([]);
+    renderHistorySamples();
   }
   if (providerId === "codex") void loadCodexTokenUsage(providerId, request);
+}
+
+function renderHistorySamples() {
+  const result = historySamplePage(historyPoints, historyPage);
+  historyPage = result.page;
+  const table = $("#history-samples");
+  table.hidden = !result.points.length;
+  const rows = $("#history-sample-rows");
+  rows.replaceChildren();
+  if (table.hidden) return;
+  const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium" });
+  const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+  for (const sample of result.points) {
+    const row = document.createElement("tr");
+    const when = Number.isFinite(sample.ts) ? dateTime.format(sample.ts * 1000) : "—";
+    const windowLabel = [sample.windowGroup, sample.windowLabel].filter(Boolean).join(" · ");
+    const used = Number.isFinite(sample.usedPercent) ? `${percent.format(sample.usedPercent)}%` : "—";
+    for (const value of [when, windowLabel, used, sample.amount || "—"]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    rows.append(row);
+  }
+  $("#history-samples-page").textContent = `Página ${historyPage + 1} de ${result.pageCount}`;
+  $("#history-samples-prev").disabled = historyPage === 0;
+  $("#history-samples-next").disabled = historyPage === result.pageCount - 1;
+}
+
+for (const [id, step] of [["history-samples-prev", -1], ["history-samples-next", 1]]) {
+  document.getElementById(id).addEventListener("click", () => {
+    historyPage += step;
+    renderHistorySamples();
+    if (document.getElementById(id).disabled) $("#history-samples-page").focus();
+  });
 }
 
 function fmtTokens(n) {
@@ -4410,11 +4562,11 @@ async function refreshAllProviders(force = false) {
   if (visibleProviders.includes("magnific")) requests.push(refreshMcpQuota("magnific"));
   if (visibleProviders.includes("openrouter")) requests.push(refreshMcpQuota("openrouter"));
   if (turingActive()) requests.push(pushTuringFrame());
+  markProviderPollStarted();
   await Promise.allSettled(requests);
-  markProvidersRefreshed();
 }
 
-function markProvidersRefreshed() {
+function markProviderPollStarted() {
   const label = $("#last-refresh");
   if (label) label.textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
@@ -4433,8 +4585,6 @@ async function requestManualRefresh() {
     button.disabled = false;
     nextPollDeadline = Date.now() + refreshIntervalSeconds * 1000;
     updateRefreshRing();
-    button.classList.add("is-fresh-flash");
-    setTimeout(() => button.classList.remove("is-fresh-flash"), 900);
   }
 }
 

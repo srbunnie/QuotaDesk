@@ -167,7 +167,20 @@ export function transitionPanelState(state, action) {
 }
 
 export function isSettingsPageVisible(page, activeTab) {
-  return ["geral", "conexoes", "monitores", "aparencia", "avisos", "sobre"].includes(page) && page === activeTab;
+  return ["geral", "conexoes", "cartoes", "tela-usb", "aparencia", "avisos", "sobre"].includes(page) && page === activeTab;
+}
+
+export function quotaReadingState(quota) {
+  if (!quota) return "pending";
+  if (quota.stale && quota.windows?.length) return "stale";
+  if (quota.windows?.length && !quota.error) return "live";
+  return "offline";
+}
+
+export function recordValidReading(readings, id, quota) {
+  const at = Number(quota?.checked_at);
+  if (!id || quota?.error || !quota?.windows?.length || !Number.isFinite(at) || at <= 0) return;
+  readings.set(id, Math.max(readings.get(id) ?? 0, at));
 }
 
 /** Reads "lat, lon" typed by the user (dot or comma decimals); returns null when it is a place name. */
@@ -184,4 +197,21 @@ export function parseCoordinates(text) {
 export function formatTemperature(celsius, unit = "c") {
   if (celsius == null || !Number.isFinite(Number(celsius))) return unit === "f" ? "--°F" : "--°C";
   return unit === "f" ? `${Math.round(Number(celsius) * 9 / 5 + 32)}°F` : `${Math.round(Number(celsius))}°C`;
+}
+
+export function menuNavigationIndex(key, current, count) {
+  if (count < 1) return -1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (current + 1) % count;
+  if (key === "ArrowUp") return current <= 0 ? count - 1 : current - 1;
+  return -1;
+}
+
+export function historySamplePage(points, requestedPage) {
+  const pageSize = 100;
+  const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
+  const page = Math.max(0, Math.min(pageCount - 1, requestedPage));
+  const end = points.length - page * pageSize;
+  return { page, pageCount, points: points.slice(Math.max(0, end - pageSize), end).reverse() };
 }

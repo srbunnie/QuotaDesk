@@ -23,7 +23,6 @@ body.position-locked .brand, body.position-locked .brand:active { cursor: defaul
 .refresh-ring { position: absolute; inset: -1px; width: 28px; height: 28px; transform: rotate(-90deg); pointer-events: none; }
 .refresh-ring circle { fill: none; stroke: #24e5c9; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: var(--refresh-offset, 100); opacity: .78; transition: stroke-dashoffset .35s linear; }
 .refresh-toggle.is-paused .refresh-ring circle { stroke: #64748b; opacity: .45; }
-.refresh-toggle.is-fresh-flash { box-shadow: 0 0 10px #24e5c966; border-color: #24e5c9; }
 .provider[data-freshness="live"] .provider-pill::before { box-shadow: 0 0 6px var(--provider-accent); }
 .provider[data-freshness="stale"] .provider-pill::before { background: transparent; border: 2px solid #ffbd60; box-sizing: border-box; }
 .provider[data-freshness="offline"] .provider-pill::before { background: #64748b; box-shadow: none; }
@@ -405,7 +404,8 @@ body[data-glow="none"] .panel-action:hover, body[data-glow="none"] .panel-action
 /* Fixed-height settings: header and tabs stay put, only the page scrolls. */
 #settings-dialog { height: min(600px, calc(100vh - 28px)); overflow: hidden; }
 #settings-dialog .settings-shell { height: 100%; overflow: hidden; }
-#settings-dialog .settings-tabs { position: static; flex-shrink: 0; }
+#settings-dialog .settings-tabs { position: static; flex: 0 0 auto; flex-wrap: wrap; }
+#settings-dialog .settings-tabs [role="tab"] { flex: 1 0 54px; }
 #settings-dialog .settings-page { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #2d374a transparent; }
 #settings-dialog .settings-status { flex-shrink: 0; }
 #settings-dialog .settings-select { font: 500 12px var(--font-text); }
@@ -504,3 +504,10 @@ body.is-retro .provider-limits:not([hidden]) { justify-content: flex-start; }
 @media (max-width: 800px) { .history-token-grid { grid-template-columns: 1fr; } }
 /* Single enabled monitor: show only the logo mark in the header. */
 body.single-monitor .brand > div { display: none; }
+
+.history-samples { margin: 10px 0; color: #dce5f5; }
+.history-samples summary { padding: 8px 0; cursor: pointer; }
+.history-samples table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.history-samples caption { text-align: left; padding: 6px 0; }
+.history-samples th, .history-samples td { padding: 6px; text-align: left; border-bottom: 1px solid #303a4c; overflow-wrap: anywhere; }
+.history-samples .history-ranges { flex-wrap: wrap; align-items: center; margin-top: 8px; }

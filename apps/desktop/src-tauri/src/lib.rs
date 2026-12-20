@@ -17,6 +17,9 @@ use tauri::{
 };
 
 mod antigravity;
+#[cfg(test)]
+#[path = "../build_metadata.rs"]
+mod build_metadata;
 mod claude;
 mod claude_hooks;
 mod codex;
@@ -1082,6 +1085,8 @@ struct AppBuildInfo {
     version: &'static str,
     target: &'static str,
     build_epoch: &'static str,
+    commit: Option<&'static str>,
+    channel: Option<&'static str>,
     startup_setting_available: bool,
 }
 
@@ -1772,6 +1777,8 @@ fn app_build_info() -> AppBuildInfo {
             _ => "Outro",
         },
         build_epoch: env!("QDESK_BUILD_EPOCH"),
+        commit: non_empty_option(env!("QDESK_COMMIT")),
+        channel: non_empty_option(env!("QDESK_CHANNEL")),
         startup_setting_available: cfg!(all(
             windows,
             not(debug_assertions),
@@ -1780,61 +1787,70 @@ fn app_build_info() -> AppBuildInfo {
     }
 }
 
+fn non_empty_option(value: &'static str) -> Option<&'static str> {
+    (!value.is_empty()).then_some(value)
+}
+
 #[tauri::command]
-fn provider_statuses(
-    force: bool,
-    figma: tauri::State<'_, figma::FigmaHealthCache>,
-    claude_hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    mcp_cache: tauri::State<'_, mcp::McpQuotaCache>,
-) -> ProviderStatuses {
-    let now = std::time::SystemTime::now();
-    let codex = codex_status(now);
-    let claude_sub_enabled = database.has_enabled_connection("claude", "subscription");
-    let claude_api_enabled = database.has_enabled_connection("claude", "api");
-    let claude_snapshot = if claude_sub_enabled {
-        claude::cached_plan_history(force)
-    } else {
-        codex::QuotaSnapshot::default()
-    };
-    let claude = claude_status(
-        claude_sub_enabled || claude_api_enabled,
-        claude_snapshot,
-        claude_hooks.activity(now),
-    );
-    let (magnific_state, magnific_detail) = mcp_cache.connection_status(&database, "magnific");
-    let (openrouter_state, openrouter_detail) =
-        mcp_cache.connection_status(&database, "openrouter");
-    let providers = vec![
-        codex,
-        claude,
-        ProviderStatus {
-            id: "magnific",
-            name: "Magnific",
-            state: magnific_state,
-            detail: magnific_detail,
-            source: "MCP OAuth · account_balance".into(),
-            updated_at: None,
-        },
-        ProviderStatus {
-            id: "openrouter",
-            name: "OpenRouter",
-            state: openrouter_state,
-            detail: openrouter_detail,
-            source: "MCP OAuth · get-credits".into(),
-            updated_at: None,
-        },
-    ];
-    let mut providers = providers;
-    let health = figma.snapshot();
-    providers.push(figma_status(health));
-    ProviderStatuses {
-        providers,
-        checked_at: now
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    }
+async fn provider_statuses(app: tauri::AppHandle, force: bool) -> Result<ProviderStatuses, String> {
+    let app_for_worker = app.clone();
+    let force_for_worker = force;
+    tauri::async_runtime::spawn_blocking(move || {
+        let figma = app_for_worker.state::<figma::FigmaHealthCache>();
+        let claude_hooks = app_for_worker.state::<claude_hooks::ClaudeHooks>();
+        let database = app_for_worker.state::<connections::LocalDatabase>();
+        let mcp_cache = app_for_worker.state::<mcp::McpQuotaCache>();
+        let force = force_for_worker;
+        let now = std::time::SystemTime::now();
+        let codex = codex_status(now);
+        let claude_sub_enabled = database.has_enabled_connection("claude", "subscription");
+        let claude_api_enabled = database.has_enabled_connection("claude", "api");
+        let claude_snapshot = if claude_sub_enabled {
+            claude::cached_plan_history(force)
+        } else {
+            codex::QuotaSnapshot::default()
+        };
+        let claude = claude_status(
+            claude_sub_enabled || claude_api_enabled,
+            claude_snapshot,
+            claude_hooks.activity(now),
+        );
+        let (magnific_state, magnific_detail) = mcp_cache.connection_status(&database, "magnific");
+        let (openrouter_state, openrouter_detail) =
+            mcp_cache.connection_status(&database, "openrouter");
+        let providers = vec![
+            codex,
+            claude,
+            ProviderStatus {
+                id: "magnific",
+                name: "Magnific",
+                state: magnific_state,
+                detail: magnific_detail,
+                source: "MCP OAuth · account_balance".into(),
+                updated_at: None,
+            },
+            ProviderStatus {
+                id: "openrouter",
+                name: "OpenRouter",
+                state: openrouter_state,
+                detail: openrouter_detail,
+                source: "MCP OAuth · get-credits".into(),
+                updated_at: None,
+            },
+        ];
+        let mut providers = providers;
+        let health = figma.snapshot();
+        providers.push(figma_status(health));
+        ProviderStatuses {
+            providers,
+            checked_at: now
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        }
+    })
+    .await
+    .map_err(|_| "Falha ao consultar estados dos provedores".to_owned())
 }
 
 #[tauri::command]
