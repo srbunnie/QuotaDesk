@@ -1,10 +1,11 @@
+#[cfg(windows)]
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+#[cfg(windows)]
 use png::{ColorType, Decoder, Transformations};
 use serde::Serialize;
-use std::{
-    io::Cursor,
-    time::{Duration, Instant},
-};
+#[cfg(windows)]
+use std::io::Cursor;
+use std::time::{Duration, Instant};
 use tauri::State;
 
 const WIDTH: usize = 320;

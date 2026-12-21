@@ -1,7 +1,9 @@
 use serde::Serialize;
 use serde_json::{Value, json};
+#[cfg(windows)]
+use std::path::Path;
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Stdio,
     sync::{Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -106,6 +108,11 @@ pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
 async fn read_quota_snapshot_parts() -> Result<(Vec<QuotaWindow>, Option<ResetCredits>), String> {
     let executable = resolve_executable().ok_or_else(|| "Codex CLI não encontrado".to_owned())?;
     let mut command = Command::new(executable);
+    #[cfg(target_os = "macos")]
+    if let Ok(path) = std::env::join_paths(codex_search_dirs()) {
+        // npm-installed Codex may resolve node through /usr/bin/env.
+        command.env("PATH", path);
+    }
     command
         .args(["app-server", "--stdio"])
         .stdin(Stdio::piped())
@@ -348,19 +355,36 @@ fn resolve_executable() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path) {
-            let candidate = directory.join(if cfg!(windows) { "codex.exe" } else { "codex" });
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+    for directory in codex_search_dirs() {
+        let candidate = directory.join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
     #[cfg(windows)]
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         return newest_codex_executable(&PathBuf::from(local).join("OpenAI/Codex/bin"));
     }
+    #[cfg(target_os = "macos")]
+    {
+        let bundled = PathBuf::from("/Applications/Codex.app/Contents/Resources/codex");
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
     None
+}
+
+fn codex_search_dirs() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH");
+    let directories = path.iter().flat_map(|path| std::env::split_paths(path));
+    #[cfg(target_os = "macos")]
+    let directories = directories
+        .filter(|path| path.is_absolute())
+        // Finder launches the app without paths from shell startup files.
+        .chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from))
+        .chain(std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/bin")));
+    directories.collect()
 }
 
 #[cfg(windows)]
@@ -398,11 +422,6 @@ fn newest_codex_executable(root: &Path) -> Option<PathBuf> {
     }
     candidates.sort_by_key(|(modified, _)| *modified);
     candidates.pop().map(|(_, path)| path)
-}
-
-#[cfg(not(windows))]
-fn newest_codex_executable(_root: &Path) -> Option<PathBuf> {
-    None
 }
 
 fn unix_now() -> i64 {

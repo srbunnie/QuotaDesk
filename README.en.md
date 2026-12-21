@@ -25,6 +25,12 @@ Each AI has a room in the office and a character. It types when the AI works, th
 
 ## Install
 
+### macOS
+
+The universal preview package can be [built locally](apps/desktop/README.md#compilar-para-macos) for Apple Silicon and Intel with macOS 14 or later. Public distribution with Developer ID signing and notarization is pending.
+
+### Windows
+
 **One click, nothing to build.** Open PowerShell and paste:
 
 ```powershell
