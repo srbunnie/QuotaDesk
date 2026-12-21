@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conectar o Antigravity · Documentação do QuotaDesk</title>
-<meta name="description" content="Abra o Antigravity e pronto: a cota aparece sozinha enquanto ele está aberto.">
+<meta name="description" content="No Windows, o QuotaDesk lê cotas por grupo de modelos pela CLI oficial do Antigravity, usando seu login existente.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/docs/connect-antigravity.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/connect-antigravity.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/connect-antigravity.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/connect-antigravity.html">
 <link rel="alternate" type="text/markdown" href="md/connect-antigravity.md">
 <meta property="og:title" content="Conectar o Antigravity · Documentação do QuotaDesk">
-<meta property="og:description" content="Abra o Antigravity e pronto: a cota aparece sozinha enquanto ele está aberto.">
+<meta property="og:description" content="No Windows, o QuotaDesk lê cotas por grupo de modelos pela CLI oficial do Antigravity, usando seu login existente.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/docs/connect-antigravity.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Trilha"><ol><li><a href="index.html">Documentação</a></li><li>Conectar</li><li><span aria-current="page">Conectar o Antigravity</span></li></ol></nav>
       <h1>Conectar o Antigravity</h1>
-      <p class="lead">Abra o Antigravity e pronto: a cota aparece sozinha enquanto ele está aberto.</p>
+      <p class="lead">No Windows, o QuotaDesk lê cotas por grupo de modelos pela CLI oficial do Antigravity, usando seu login existente.</p>
       <div class="page-actions" role="group" aria-label="Ações da página">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Perguntar sobre esta página</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -68,32 +68,17 @@
   <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
 </div>
       <div class="prose">
-<p><strong>Mostra:</strong> cota por grupo de modelos (por exemplo Gemini, e Claude e GPT).</p>
-<h2 id="passo-a-passo">Passo a passo<a class="anchor" href="#passo-a-passo" aria-hidden="true" tabindex="-1">#</a></h2>
-<ol><li>Abra o Google Antigravity e entre na sua conta.</li><li>Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota e o estado a cada minuto (com o Antigravity fechado, tenta de novo a cada 30 segundos).</li></ol>
-<p>Para ver outro grupo de modelos no card, use o menu do card › <strong>Próximo grupo / modelo</strong>.</p>
-<h2 id="de-onde-vem-os-dados">De onde vêm os dados<a class="anchor" href="#de-onde-vem-os-dados" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>O QuotaDesk só aceita o servidor local do próprio Antigravity: o processo <code>language_server</code> da pasta de instalação (versões antigas) ou o <code>agy.exe</code> em <code>%USERPROFILE%&#92;.gemini&#92;bin</code> (o Antigravity IDE atual). Só conversa com ele pelo <code>127.0.0.1</code>. O token dessa sessão local fica na memória e nunca é gravado.</p>
-<p>No macOS, o QuotaDesk procura o <code>language_server</code> de <code>Antigravity.app</code> (em <code>/Applications</code> ou <code>~/Applications</code>) ou o <code>agy</code> em <code>~/.gemini/bin</code> com o <code>ps</code> do sistema, e as portas em que ele escuta no <code>127.0.0.1</code> com o <code>lsof</code>. Os arquivos de descoberta da seção abaixo ficam em <code>~/.gemini/antigravity/daemon/</code>.</p>
-<p>Quando há mais de um grupo de modelos, o card passa sozinho a mostrar o grupo cujo uso acabou de subir, a não ser que você tenha escolhido um grupo na mão nos últimos 30 minutos. A nota do card lista todos os grupos, por exemplo <em>Gemini 37% · Claude e GPT 0%</em>. Se uma conta não tem janela de 5 horas, use o menu do card › <strong>Janelas visíveis</strong> para esconder a linha.</p>
-<h2 id="antigravity-234-ou-mais-novo">Antigravity 2.34 ou mais novo<a class="anchor" href="#antigravity-234-ou-mais-novo" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A partir da versão 2.34, o Antigravity deixou de mostrar o token da sessão local na linha de comando do <code>language_server.exe</code>. Agora o app o entrega ao servidor em sigilo, pela entrada padrão (<code>--read_host_bridge_token_from_stdin</code>). Sem o token, o servidor local recusa a consulta (HTTP 401). A mudança quebrou vários monitores de cota ao mesmo tempo, e não houve anúncio do Google.</p>
-<p>O próprio Antigravity grava um <strong>arquivo de descoberta</strong> para cada servidor aberto:</p>
-<pre><code>%USERPROFILE%&#92;.gemini&#92;antigravity&#92;daemon&#92;hub_&lt;porta&gt;.json
-%USERPROFILE%&#92;.gemini&#92;antigravity&#92;daemon&#92;ls_&lt;id&gt;.json</code></pre>
-<p>Ele traz o processo (<code>pid</code>), as portas locais e o token da sessão. O QuotaDesk lê esses arquivos assim:</p>
-<ul><li>só aceita o arquivo cujo <code>pid</code> é o <code>language_server</code> do Antigravity aberto agora, e cuja porta é uma que esse processo está ouvindo. A pasta acumula arquivos de sessões encerradas, e eles são ignorados;</li><li>consulta apenas <code>127.0.0.1</code>, com os mesmos pedidos de leitura de cota de antes;</li><li>mantém o token só na memória e o apaga depois de cada consulta. Ele nunca é gravado, copiado nem registrado em log;</li><li>não lê a entrada padrão do processo nem a memória do Antigravity.</li></ul>
-<blockquote><p><strong>⚠️ Aviso:</strong> o arquivo <code>hub_&lt;porta&gt;.json</code> <strong>não é documentado</strong> pelo Google. Ele pode mudar de lugar, de formato ou deixar de existir em qualquer atualização do Antigravity. Esse arquivo contém o token da sessão local do Antigravity: o QuotaDesk o usa só para ler a cota em <code>127.0.0.1</code>.</p>
-<ul><li>Se o servidor local não informar a cota, no Windows o QuotaDesk tenta <code>agy usage --json</code> com a CLI oficial em <code>%USERPROFILE%&#92;.gemini&#92;bin</code>. Use a versão 1.5.22 ou mais recente e entre na conta Google que deseja acompanhar. A CLI informa cotas e renovações, mas não o estado de atividade.</li><li>Quando nenhuma fonte responder, o card mostra a indisponibilidade da leitura.</li><li>Se você já tinha uma leitura, ela continua no card, marcada como antiga.</li><li>A forma oficial de ver a cota continua sendo a tela <strong>Configurações</strong> do Antigravity ou o comando <code>/usage</code> (ou <code>/quota</code>) no <code>agy</code>.</li></ul></blockquote>
-<h2 id="se-nao-aparecer">Se não aparecer<a class="anchor" href="#se-nao-aparecer" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Mensagem</th><th scope="col">O que fazer</th></tr></thead><tbody><tr><td><em>Abra o Antigravity para consultar a cota.</em></td><td>Ele está fechado ou ainda iniciando. Abra o Antigravity e espere alguns segundos.</td></tr><tr><td><em>Antigravity aberto · servidor local não encontrado</em></td><td>O Antigravity 2.34 ou mais novo está aberto, mas o arquivo de descoberta não existe. Feche e abra o Antigravity. Se continuar, a versão instalada mudou o formato: consulte a cota nas Configurações do Antigravity.</td></tr></tbody></table></div>
-<p>Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.</p>
+<h2 id="no-windows">No Windows<a class="anchor" href="#no-windows" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol><li>Entre na CLI do Antigravity e confira se <code>agy usage --json</code> retorna os limites.</li><li>No QuotaDesk, adicione ou habilite a assinatura Antigravity em <strong>Configurações › Conexões</strong> e clique em <strong>Atualizar leitura</strong>.</li></ol>
+<p>Use <strong>Próximo grupo / modelo</strong> no menu do cartão para alternar entre os grupos disponíveis.</p>
+<h2 id="quando-a-leitura-estiver-indisponivel">Quando a leitura estiver indisponível<a class="anchor" href="#quando-a-leitura-estiver-indisponivel" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>O leitor de cotas procura <code>agy.exe</code> em <code>%USERPROFILE%&#92;.gemini&#92;bin</code>. Confira o login na CLI e o resultado do comando. Depois, clique em <strong>Tentar novamente</strong> no cartão. Quando a consulta falha, a última leitura válida aparece como desatualizada.</p>
       </div>
       <nav class="pager" aria-label="Navegação entre páginas"><a class="pager-prev" href="connect-claude.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Anterior</span><span class="pager-title">Conectar o Claude Code</span></a><a class="pager-next" href="connect-magnific.html" rel="next"><span class="pager-label">Próxima <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Conectar a Magnific</span></a></nav>
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#passo-a-passo">Passo a passo</a></li><li class="toc-l2"><a href="#de-onde-vem-os-dados">De onde vêm os dados</a></li><li class="toc-l2"><a href="#antigravity-234-ou-mais-novo">Antigravity 2.34 ou mais novo</a></li><li class="toc-l2"><a href="#se-nao-aparecer">Se não aparecer</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#no-windows">No Windows</a></li><li class="toc-l2"><a href="#quando-a-leitura-estiver-indisponivel">Quando a leitura estiver indisponível</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

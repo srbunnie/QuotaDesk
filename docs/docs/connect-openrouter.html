@@ -80,7 +80,7 @@
 <h2 id="o-login-vale-7-dias">O login vale 7 dias<a class="anchor" href="#o-login-vale-7-dias" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>A OpenRouter não renova esse login sozinha: depois de uma semana, o card pede para conectar de novo (<em>Autorização expirada</em>). Escolha <strong>Conectar OpenRouter</strong> outra vez. A chave criada tem limite de US$ 0 de propósito: ela só serve para ler o saldo, nunca para gastar.</p>
 <h2 id="conta-de-organizacao-e-chaves-pessoais">Conta de organização e chaves pessoais<a class="anchor" href="#conta-de-organizacao-e-chaves-pessoais" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Se a chave for criada num workspace de organização em que você não é admin, a OpenRouter pode recusar o endpoint global de créditos (<code>get-credits</code>). Nesse caso, o QuotaDesk consulta automaticamente <code>get-current-key</code> no MCP oficial para ler o limite, o restante e o gasto da sua chave atual. Se mesmo assim não houver saldo acessível, o card orienta a conectar uma chave pessoal (<code>Default</code>) ou solicitar acesso de administrador na organização.</p>
+<p>Se sua organização restringe o acesso ao saldo de créditos, o cartão mostra a leitura como indisponível. Confira suas permissões de workspace na OpenRouter.</p>
 <h2 id="desconectar">Desconectar<a class="anchor" href="#desconectar" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Abra <strong>Configurações › Conexões › Gerenciar</strong> e clique em <strong>Remover</strong> na conexão da OpenRouter. Para revogar o acesso também do lado do serviço, remova a autorização no site da OpenRouter.</p>
       </div>

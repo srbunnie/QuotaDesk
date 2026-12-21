@@ -31,7 +31,7 @@ OpenRouter does not renew OAuth grants automatically: after one week, the card p
 
 ## Organization accounts and personal keys
 
-If a key belongs to an organization workspace where you are not an admin, OpenRouter may deny the organization-wide `get-credits` tool. In that case, QuotaDesk automatically falls back to `get-current-key` on the official MCP to read your key's limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (`Default`) workspace or request organization admin access.
+If your organization restricts access to the credit balance, the card shows the reading as unavailable. Check your workspace permissions in OpenRouter.
 
 ## Disconnect
 

@@ -31,7 +31,7 @@ A OpenRouter não renova esse login sozinha: depois de uma semana, o card pede p
 
 ## Conta de organização e chaves pessoais
 
-Se a chave for criada num workspace de organização em que você não é admin, a OpenRouter pode recusar o endpoint global de créditos (`get-credits`). Nesse caso, o QuotaDesk consulta automaticamente `get-current-key` no MCP oficial para ler o limite, o restante e o gasto da sua chave atual. Se mesmo assim não houver saldo acessível, o card orienta a conectar uma chave pessoal (`Default`) ou solicitar acesso de administrador na organização.
+Se sua organização restringe o acesso ao saldo de créditos, o cartão mostra a leitura como indisponível. Confira suas permissões de workspace na OpenRouter.
 
 ## Desconectar
 

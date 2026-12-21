@@ -9,7 +9,7 @@ O aplicativo principal fica em `apps/desktop` (Tauri 2 + Rust em `src-tauri` e U
 | Caminho | Papel |
 |---|---|
 | `apps/desktop/src-tauri/src/{lib,main,startup}.rs` | entrada Tauri, instância única, bandeja, barra lateral, simulador Turing e ciclo de vida |
-| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs` | leitura de cotas, hooks, descoberta local e OAuth/MCP |
+| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,figma,mcp}.rs` | leitura de cotas, hooks, e OAuth/MCP |
 | `apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs` | SQLite/DPAPI, migração de perfil, avisos de renovação e protocolo serial Turing |
 | `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | interface Loft/Retrô, barra lateral minimalista, configurações e simulador Turing |
 | `apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}` | testes Rust e geração de `.exe`, `.zip`, `-setup.exe` e `.msi` em `dist/` |

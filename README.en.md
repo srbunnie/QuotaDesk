@@ -57,13 +57,11 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 |---|---|---|
 | **Codex** | 5-hour and weekly limits, reset credits (`↻ N`) and status | `codex app-server` (`account/rateLimits/read`) and local session logs |
 | **Claude Code** | 5-hour and weekly limits, live status and pending requests | Claude Code statusLine, Claude app history, local hooks and optional **Anthropic API** (30d cost) |
-| **Antigravity** | limits per model group and status | local `127.0.0.1` server (`--csrf_token` or `daemon/hub_*.json` / `ls_*.json` discovery on 2.34+) |
-| **Magnific** (Creative card) | credit balance and usage | Magnific official MCP (`account_balance`), browser login |
-| **OpenRouter** | key balance/limit and usage | OpenRouter official MCP (`get-credits` with `get-current-key` fallback), browser login |
+| **Antigravity** | limits per model group | official CLI (`agy usage --json`, Windows) |
+| **OpenRouter** | account credit balance | official MCP (`get-credits`) with browser OAuth |
 | **Figma** | global service availability | public status page (`Figma Agent`) |
-| **Cursor** | usage limit and reset | read-only local reader |
-| **Kimi Code** | usage limit and reset | read-only local reader |
-| **OpenCode Go** | usage limit and reset | read-only local reader |
+
+Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 
 `~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal". QuotaDesk never makes up a number.
 
@@ -79,7 +77,7 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 
 ![Classic Retro look with three desks and original numeric cards](docs/assets/screens/panel-retro.png)
 
-**Track prepaid credits and API spend.** For Magnific and OpenRouter (including personal non-admin keys via `get-current-key`), the card displays your balance, limit and spend; for Claude, you can also add an independent **Anthropic API** connection to track 30-day spend.
+**Track prepaid credits and API spend.** OpenRouter shows your credit balance. An optional Anthropic API connection tracks 30-day spend.
 
 **See it at a glance, without opening anything.** The minimal edge bar (notch style, instant on/off response with no animation lag) sticks to any edge of any monitor. Hover it to open dual-ring gauges and a bubble with limits, pace, reset credits and forecast; right-click to pin, switch styles or disable. The tray icon also shows a gauge per tool.
 
@@ -94,7 +92,7 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 
 <p align="center"><img src="docs/assets/screens/turing-sim.png" alt="Built-in Turing 3.5-inch Simulator window on desktop showing 480x320 preview" width="480"></p>
 
-**Keep a nice-looking office all day.** The windows show the real sky anywhere on Earth (optional, via Open-Meteo with MET Norway CC BY 4.0 fallback): sunrise, sun, clouds, rain, storms with lightning, snow and the moon in the right phase.
+The office windows follow your local clock. Online weather is paused.
 
 <p align="center">
 <img src="docs/assets/screens/sky-sunset.png" alt="The office at sunset" width="32%">
@@ -108,20 +106,19 @@ Step-by-step instructions for each tool, including what to do when something doe
 
 - **Codex:** just have the Codex CLI or desktop app installed and signed in. QuotaDesk looks for the executable in `AI_MONITOR_CODEX_EXE`, in `PATH` and in the app folder.
 - **Claude Code:** exact limits come from `statusLine`, which runs in terminal Claude Code. Point `statusLine` in `%USERPROFILE%\.claude\settings.json` to `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` (maintained automatically by the app) and optionally merge `hooks` for live activity. See [Connect Claude Code](https://srbunnie.github.io/QuotaDesk/en/docs/connect-claude.html).
-- **Antigravity:** open Antigravity; limits show up automatically while running (including `daemon/hub_*.json` / `ls_*.json` discovery on 2.34+).
-- **Magnific and OpenRouter:** use **Settings › Connections › + Add** (or the card menu) and sign in via your browser. **Switch account…** on the card clears the active login.
-- **Weather (optional):** **Settings › Connections › Weather** (search your city or enter coordinates).
+- **Antigravity:** sign into the official CLI on Windows and check that `agy usage --json` returns quota data.
+- **OpenRouter:** use **Settings › Connections › + Add** (or the card menu) and sign in via your browser. **Switch account…** on the card clears the active login.
 - **Settings (6 tabs):** General, Connections, Monitors, Appearance, Alerts and Data.
 
 <p align="center"><img src="docs/assets/screens/settings.png" alt="QuotaDesk v0.5.1 six-tab Settings dialog" width="470"></p>
 
 ## Privacy and security
 
-- There is no QuotaDesk telemetry, account, cloud sync, or prompt upload; the app never calls models. Usage connections query provider data only when you select **Refresh**.
+- Preferences and history stay on your device. Active sources can access the network, including during scheduled refreshes. QuotaDesk sends no prompts, calls no models and collects no telemetry of its own.
 - Claude/Codex subscription connections read local limits already exposed by those apps. The optional **Anthropic API** connection sends its Admin/Analytics key and requested date range directly to `https://api.anthropic.com`; it receives aggregated token/cost data, never prompts or responses. It does not read the key stored by Claude Code.
 - The hook receiver only listens on `127.0.0.1:32871` and refuses requests coming from web pages. From the hook body it only uses the session id, the tool name, the notification type and the folder name; nothing is saved.
-- The Antigravity session token stays in memory only and is cleared after reading. Magnific and OpenRouter logins are stored with DPAPI (only your Windows user can read them).
-- Other network destinations: `https://mcp.magnific.com`, `https://mcp.openrouter.ai/mcp`, `https://status.figma.com`, `https://api.open-meteo.com`, `https://geocoding-api.open-meteo.com` and `https://api.met.no` (optional weather; receives position rounded to ~1 km).
+- OpenRouter OAuth credentials are protected locally with Windows DPAPI. Antigravity quotas come from the official CLI.
+- See the [privacy policy](docs/en/docs/md/privacy.md) for active sources and network destinations.
 - Tauri app connections and preferences live in `%LOCALAPPDATA%\com.quotadesk.opensource.dev` (`quotadesk.sqlite3` with DPAPI-protected credentials and `window-state.json`). No prompts or responses are ever stored.
 
 Open **Settings › Connections › Manage** (or `+ Add`) to add connections. A provider can have independent connections: Claude subscription and Anthropic API stay on separate rows, each with its own billing mode, status, and local configuration.

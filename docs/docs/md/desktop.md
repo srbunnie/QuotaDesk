@@ -7,15 +7,11 @@ O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), manten
 ## O que muda
 
 - **Configurações simples:** uma engrenagem no topo abre seis abas, com uma opção por linha e atalho direto para `+ Adicionar` provedor/conexão.
-- **Mais ferramentas:** além das seis atuais, lê Cursor, Kimi Code, OpenCode Go e custo opcional da **Anthropic API** (30 dias).
 - **Resets de cota:** exibe os créditos de reset disponíveis (`↻ N resets`) e próxima expiração quando informados pela conta (como no Codex).
-- **OpenRouter flexível:** funciona tanto com chaves de organização (`get-credits`) quanto com chaves pessoais via fallback `get-current-key`.
-- **Antigravity 2.34+/2.36+:** descobre o servidor local via arquivos `daemon/hub_*.json` e `ls_*.json` validando PID e porta ativa.
-- **Clima de qualquer lugar do planeta:** busca pela cidade ou por coordenadas, grátis e sem conta (Open-Meteo com reserva MET Norway CC BY 4.0).
+- **Antigravity:** consulta de cotas pela CLI oficial no Windows.
 - **Barra na borda estilo notch:** abertura/recolhimento instantâneos (on/off sem atraso), anéis duplos, balão com previsão e menu no botão direito.
 - **Tela Turing 3,5" personalizável + Simulador:** oculte personagens ou cabeçalho, escolha 1 a 3 providers por página, escale o texto para leitura à distância e abra o **Simulador Turing 3,5"** diretamente no computador.
 - **Visual Retrô:** o escritório clássico de três mesas, com os cards originais.
-- **Animações de clima:** nuvens, garoa, chuva, tempestade com relâmpago, neve e neblina nas janelas.
 - **Cota exata do Claude** pela linha de status do Claude Code, com o histórico do app Claude como reserva.
 
 ## Cabeçalho
@@ -27,7 +23,7 @@ Os botões ficam sempre à vista: avisos pendentes, som, fixar a posição, semp
 | Aba | O que tem |
 |---|---|
 | **Geral** | sempre no topo, fixar a posição, iniciar com o sistema, exibir menu superior, minimizar para a bandeja |
-| **Conexões** | ligar e ordenar as ferramentas, **Conectar** quando falta conexão, clima e **Conexões avançadas** (verificar, reinstalar, editar, remover, chave de API, outra conta) |
+| **Conexões** | ligar e ordenar as ferramentas, **Conectar** quando falta conexão e **Conexões avançadas** (verificar, reinstalar, editar, remover, chave de API, outra conta) |
 | **Monitores** | resolução (Desktop ou Compacto), segunda tela USB, tela deitada, barra lateral (monitor e borda) |
 | **Aparência** | visual do painel (Escritório, Retrô ou Só os cartões), plano de fundo, animações, estilo da barra, escala de 80% a 120%, brilho das bordas e fontes |
 | **Avisos** | som ao pedir atenção, pendências do Claude Code, renovação de cota |
@@ -52,9 +48,7 @@ No visual **Retrô**, cada card mostra uma janela grande (as bolinhas alternam e
 
 ## Clima
 
-Em **Configurações › Conexões › Clima**, busque a cidade pelo nome e escolha na lista, que mostra estado e país para separar homônimos. Ou digite coordenadas, como `-23.55, -46.63`; elas são salvas sem passar pela busca. Escolher o local liga o clima, e a temperatura pode ser em °C ou °F.
-
-Os dados vêm do Open-Meteo e, se ele estiver fora do ar, do MET Norway, ambos grátis, sem conta e com licença CC BY 4.0. Só saem do computador o nome digitado na busca e, a cada 30 minutos, a posição arredondada para cerca de 1 km.
+A previsão online está pausada. As janelas do escritório acompanham o relógio local.
 
 ## Barra na borda
 

@@ -80,7 +80,7 @@
 <h2 id="the-login-lasts-7-days">The login lasts 7 days<a class="anchor" href="#the-login-lasts-7-days" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>OpenRouter does not renew OAuth grants automatically: after one week, the card prompts you to reconnect (<em>Authorization expired</em>). Choose <strong>Connect OpenRouter</strong> again. The token created has a US$ 0 spend limit on purpose: it can only inspect balance, never spend.</p>
 <h2 id="organization-accounts-and-personal-keys">Organization accounts and personal keys<a class="anchor" href="#organization-accounts-and-personal-keys" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>If a key belongs to an organization workspace where you are not an admin, OpenRouter may deny the organization-wide <code>get-credits</code> tool. In that case, QuotaDesk automatically falls back to <code>get-current-key</code> on the official MCP to read your key&#x27;s limit, remaining balance and spend. If neither returns accessible balance data, connect your personal (<code>Default</code>) workspace or request organization admin access.</p>
+<p>If your organization restricts access to the credit balance, the card shows the reading as unavailable. Check your workspace permissions in OpenRouter.</p>
 <h2 id="disconnect">Disconnect<a class="anchor" href="#disconnect" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Open <strong>Settings › Connections › Manage</strong> and click <strong>Remove</strong> on the OpenRouter connection. To revoke access remotely as well, remove the authorization in your OpenRouter settings.</p>
       </div>

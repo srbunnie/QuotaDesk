@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conectar a Magnific · Documentação do QuotaDesk</title>
-<meta name="description" content="Faça login uma vez no navegador e o card Criativos passa a mostrar seu saldo de créditos.">
+<meta name="description" content="A integração Magnific está pausada no QuotaDesk enquanto avaliamos os termos para a consulta automatizada de saldo.">
 <link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/docs/connect-magnific.html">
 <link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/connect-magnific.html">
 <link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/connect-magnific.html">
 <link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/connect-magnific.html">
 <link rel="alternate" type="text/markdown" href="md/connect-magnific.md">
 <meta property="og:title" content="Conectar a Magnific · Documentação do QuotaDesk">
-<meta property="og:description" content="Faça login uma vez no navegador e o card Criativos passa a mostrar seu saldo de créditos.">
+<meta property="og:description" content="A integração Magnific está pausada no QuotaDesk enquanto avaliamos os termos para a consulta automatizada de saldo.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/docs/connect-magnific.html">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -53,7 +53,7 @@
     <article>
       <nav class="crumbs" aria-label="Trilha"><ol><li><a href="index.html">Documentação</a></li><li>Conectar</li><li><span aria-current="page">Conectar a Magnific</span></li></ol></nav>
       <h1>Conectar a Magnific</h1>
-      <p class="lead">Faça login uma vez no navegador e o card Criativos passa a mostrar seu saldo de créditos.</p>
+      <p class="lead">A integração Magnific está pausada no QuotaDesk enquanto avaliamos os termos para a consulta automatizada de saldo.</p>
       <div class="page-actions" role="group" aria-label="Ações da página">
   <div class="ask">
     <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Perguntar sobre esta página</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -68,23 +68,14 @@
   <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
 </div>
       <div class="prose">
-<p><strong>Mostra:</strong> saldo de créditos, quanto você gasta por dia e quando o saldo acaba nesse ritmo. Aparece no card <strong>Criativos</strong>.</p>
-<h2 id="passo-a-passo">Passo a passo<a class="anchor" href="#passo-a-passo" aria-hidden="true" tabindex="-1">#</a></h2>
-<ol><li>Abra <strong>Configurações › Conexões › + Adicionar</strong> (ou clique em <strong>Conectar…</strong> no menu <code>⋯</code> do card / menu da bandeja).</li><li>O navegador abre o login oficial da Magnific. Entre e autorize o acesso.</li><li>Volte ao QuotaDesk. O saldo aparece em alguns segundos.</li></ol>
-<h2 id="de-onde-vem-os-dados">De onde vêm os dados<a class="anchor" href="#de-onde-vem-os-dados" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>O MCP oficial da Magnific (<code>mcp.magnific.com</code>), só com ferramentas de leitura de saldo. O token OAuth fica salvo no banco local <code>%LOCALAPPDATA%&#92;com.quotadesk.opensource.dev&#92;quotadesk.sqlite3</code> criptografado com <strong>Windows DPAPI</strong>: só o seu usuário nesta máquina consegue abri-lo.</p>
-<h2 id="trocar-de-conta">Trocar de conta<a class="anchor" href="#trocar-de-conta" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Menu do card (<code>⋯</code>) › <strong>Trocar conta…</strong> ou <strong>Configurações › Conexões › Gerenciar</strong>. Ele esquece o login atual e abre o login no navegador. Se o navegador entrar direto na mesma conta, saia dela no site da Magnific antes.</p>
-<h2 id="se-nao-aparecer">Se não aparecer<a class="anchor" href="#se-nao-aparecer" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Mensagem</th><th scope="col">O que fazer</th></tr></thead><tbody><tr><td><em>Conecte ou reautorize Magnific…</em></td><td>O login expirou ou foi revogado. Conecte novamente em <strong>Conexões</strong> ou no menu do card.</td></tr><tr><td><em>Não foi possível consultar os créditos do Magnific…</em></td><td>Falha de rede ou do serviço. O card mantém a última leitura marcada como desatualizada.</td></tr></tbody></table></div>
-<h2 id="desconectar">Desconectar<a class="anchor" href="#desconectar" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Abra <strong>Configurações › Conexões › Gerenciar</strong> e clique em <strong>Remover</strong> na conexão da Magnific (apaga a credencial DPAPI do banco local). Para revogar também do lado do serviço, remova a autorização nas configurações da sua conta Magnific.</p>
+<h2 id="remover-uma-conexao-anterior">Remover uma conexão anterior<a class="anchor" href="#remover-uma-conexao-anterior" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Acesse <strong>Configurações › Conexões › Gerenciar</strong> e clique em <strong>Remover</strong> na conexão Magnific para apagar a credencial local. Para revogar a autorização no serviço, use as configurações da sua conta Magnific.</p>
       </div>
       <nav class="pager" aria-label="Navegação entre páginas"><a class="pager-prev" href="connect-antigravity.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Anterior</span><span class="pager-title">Conectar o Antigravity</span></a><a class="pager-next" href="connect-openrouter.html" rel="next"><span class="pager-label">Próxima <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Conectar a OpenRouter</span></a></nav>
     </article>
   </main>
 
-  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#passo-a-passo">Passo a passo</a></li><li class="toc-l2"><a href="#de-onde-vem-os-dados">De onde vêm os dados</a></li><li class="toc-l2"><a href="#trocar-de-conta">Trocar de conta</a></li><li class="toc-l2"><a href="#se-nao-aparecer">Se não aparecer</a></li><li class="toc-l2"><a href="#desconectar">Desconectar</a></li></ul></div></aside>
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">Nesta página</p><ul><li class="toc-l2"><a href="#remover-uma-conexao-anterior">Remover uma conexão anterior</a></li></ul></div></aside>
 </div>
 
 <footer class="site-footer">

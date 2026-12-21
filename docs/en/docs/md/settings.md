@@ -21,11 +21,9 @@ Open them via the gear button at the top of the panel.
 ## Connections (`Conexões`)
 
 - **Tool list:** toggle any AI tool on/off and **drag the handle** to reorder rooms and cards.
-- **Consumption and updates on each connection:** **Check consumption** (`Verificar consumo`) re-reads the source and shows the values it returned, flagging when the sample is stale; **Refresh reading** (`Atualizar leitura`, subscriptions) asks the source for a fresh reading; **Update installation** (`Atualizar instalação`) opens the official instructions to update Codex, Claude Code, Antigravity or OpenCode. Claude also has **Configure status line** and **Use T3 Code limits** (see [Connect Claude Code](connect-claude.md)).
+- **Consumption and updates on each connection:** **Check consumption** (`Verificar consumo`) re-reads the source and shows the values it returned, flagging when the sample is stale; **Refresh reading** (`Atualizar leitura`, subscriptions) asks the source for a fresh reading; **Update installation** (`Atualizar instalação`) opens the official instructions to update Codex, Claude Code, or Antigravity. Claude also has **Configure status line** and **Use T3 Code limits** (see [Connect Claude Code](connect-claude.md)).
 - **Add provider / connection:** click **`+ Adicionar`** to connect an account (OAuth or DPAPI-protected API key) or **Gerenciar** to verify, edit, enable/disable or remove advanced connections. See also [Add a provider](add-provider.md).
-- **Weather (`Clima`):**
-  - **Real weather in the window:** when on, windows show live clouds, drizzle, rain, storms, snow, fog and sun/moon phases; when off, sky follows your local clock.
-  - **Location & unit (°C / °F):** search any city by name or enter coordinates (`-23.55, -46.63`). Free data from **Open-Meteo** with **MET Norway** fallback (CC BY 4.0), zero telemetry.
+- **Weather:** online weather is paused. The office follows your local clock.
 
 ## Monitors (`Monitores`)
 
@@ -40,7 +38,7 @@ Open them via the gear button at the top of the panel.
 | **Providers per screen** | **1 per screen (distance)**, **2 per screen** or **3 per screen (default)**. |
 | **Show characters on Turing** | Turning this off dedicates the full screen to larger bars and percentages. |
 | **Information size** | **Normal**, **Large** or **Extra large** typography for distance reading. |
-| **Show header on Turing** | Shows logo, clock, weather icon/temperature and overall freshness LED at the top. |
+| **Show header on Turing** | Shows logo, clock and overall freshness LED at the top. |
 | **Page switch interval** | Auto-pages every 5, 8, 12 or 20 seconds, or stays fixed on page 1. |
 | **Providers shown on Turing** | Pick any subset of providers to display on the secondary screen. |
 | **Edge bar** (`Barra lateral`) | Turns on the edge bar attached to the chosen monitor (**Left**, **Right**, **Top** or **Bottom**). |
@@ -52,7 +50,7 @@ Open them via the gear button at the top of the panel.
 | **Panel look** (`Visual do painel`) | **Office** (animated voxel loft), **Retro** (classic three-desk plate + retro cards) or **Cards only**. |
 | **Background** (`Plano de fundo`) | **Local time sky** or permanent **Night**. |
 | **Persona / monitor animation** | Toggle character and in-room screen animations independently. |
-| **Quotas & costs** | Toggle global **5-hour**, **weekly** and **Credits + API Cost** display (OpenRouter, Magnific & Anthropic API). |
+| **Quotas & costs** | Toggle global **5-hour**, **weekly** and **Credits + API Cost** display (OpenRouter and Anthropic API). |
 | **Edge bar style** | **Minimal** (instant on/off notch pill with dual rings and bubble) or **Expanded**. |
 | **Pin the edge bar** | When off, collapses into a thin strip and opens instantly on hover. |
 | **Scale** | 80%, 90%, **100% (default)**, 110% or 120%. |

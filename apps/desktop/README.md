@@ -51,7 +51,7 @@ As configurações têm sete abas.
 - **Conexões** informa quais contas estão vinculadas e se há leitura válida, desatualizada ou indisponível. Use **Gerenciar** para configurar ou verificar uma conexão. Novas conexões de Cursor, Kimi, OpenCode Go e Magnific estão desativadas. Conexões anteriores continuam disponíveis para remoção.
 - **Cartões** controla quais ferramentas aparecem e em que ordem, por arraste ou pelas setas no controle de ordem. Também controla a exibição das janelas de cinco horas, semanais, créditos e custo de API.
 - **Tela USB** reúne a conexão da Turing, a prévia, a orientação, a página, a escala e os provedores exibidos.
-- **Aparência** controla o escritório, o clima, as animações, a escala e a tipografia.
+- **Aparência** controla o escritório, as animações, a escala e a tipografia.
 - **Avisos** controla som, pendências do Claude Code e renovação de cota.
 - **Sobre** mostra a versão, o canal e o commit quando informados durante a compilação. **Consultar release estável no GitHub** compara a versão instalada com a última release estável publicada.
 
@@ -135,10 +135,8 @@ O script `prepare-assets.mjs` copia para `ui/assets` o manifest, a placa e as po
 
 ## Provedores, onboarding e consistência de cota
 
-- **Novos provedores somente leitura:** além de Codex, Claude Code, Antigravity, Magnific, OpenRouter e Figma, a versão desktop em Tauri inclui leitores de cota para **Cursor**, **Kimi Code** e **OpenCode Go**, com armazenamento seguro de credenciais por plataforma (`credential_store.rs`: DPAPI no Windows, Keychain no macOS e Secret Service no Linux).
-- **Antigravity 2.34+:** passa a ler o arquivo de descoberta local `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json` validando PID e porta ativa em `127.0.0.1`, mantendo o token apenas em memória (`zeroize`).
 - **Onboarding e saída:** tela de boas-vindas na primeira execução para escolher os provedores visíveis e diálogo de saída com opção de iniciar com o Windows.
-- **Consistência e frescor de cota:** cada leitura registra `checked_at`, `last_attempt_at` e `source_updated_at`; o botão de atualização exibe anel de progresso, os cartões priorizam janelas de 5 h e semanais, e a tela Turing 3,5" exibe clima + temperatura ao lado do horário e LEDs de frescor da leitura.
+- **Consistência e frescor de cota:** cada leitura registra `checked_at`, `last_attempt_at` e `source_updated_at`; o botão de atualização exibe anel de progresso, os cartões priorizam janelas de 5 h e semanais, e a tela Turing 3,5 polegadas exibe horário e indicadores de frescor da leitura.
 
 ## Estado da paridade Windows — 2026-11-26
 

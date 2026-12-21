@@ -12,13 +12,11 @@ An animated office sits in the corner of your screen. Each AI has a room and a c
 |---|---|---|
 | **Codex** | 5-hour and weekly limits, reset credits and status | `codex app-server` and local session logs |
 | **Claude Code** | 5-hour and weekly limits, live status, pending requests and optional API spend | Claude Code statusLine, Claude app history, local hooks and Anthropic API |
-| **Antigravity** | limits per model group | local `127.0.0.1` server (`--csrf_token` or `daemon/hub_*.json` / `ls_*.json`) |
-| **Magnific** (Creative card) | credit balance and spending pace | Magnific's official MCP, with browser login |
-| **OpenRouter** | key balance/limit and usage | OpenRouter's official MCP (`get-credits` or `get-current-key`), with browser login |
+| **Antigravity** | limits per model group | official CLI (`agy usage --json`, Windows) |
+| **OpenRouter** | account credit balance | official MCP (`get-credits`) with browser OAuth |
 | **Figma** | global service availability | public status page |
-| **Cursor** | usage limit and reset | read-only local reader with protected credentials |
-| **Kimi Code** | usage limit and reset | read-only local reader with protected credentials |
-| **OpenCode Go** | usage limit and reset | read-only local reader with protected credentials |
+
+Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 
 `~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number, and each reading tracks when it was checked, last attempted and updated at the source.
 
@@ -27,21 +25,20 @@ An animated office sits in the corner of your screen. Each AI has a room and a c
 - **Don't hit the limit in the middle of a task.** Each card's bar has a pace marker. If you're spending faster than the window allows, the card tells you when the limit runs out at that pace, before it resets.
 - **Know when an agent is waiting for you.** When a Claude Code session asks for permission or asks a question, the character starts thinking, the card shows a badge and Windows shows a notification.
 - **Pick the right tool for the next task.** All the limits sit side by side.
-- **Track prepaid credits** for Magnific and OpenRouter: balance, spending per day and when it runs out.
+- **Track prepaid credits** for OpenRouter: balance, spending per day and when it runs out.
 - **See it at a glance, without opening anything**, through the edge bar and the tray icon.
 
 ## Start here
 
 1. [Install QuotaDesk](install.md): one PowerShell command, no admin rights.
-2. Connect the tools you use: [Codex](connect-codex.md), [Claude Code](connect-claude.md), [Antigravity](connect-antigravity.md), [Magnific](connect-magnific.md), [OpenRouter](connect-openrouter.md) and [Figma](connect-figma.md).
+2. Connect the tools you use: [Codex](connect-codex.md), [Claude Code](connect-claude.md), [Antigravity](connect-antigravity.md), [OpenRouter](connect-openrouter.md) and [Figma](connect-figma.md).
 3. Learn how to [use the panel](use.md) and adjust the [settings](settings.md).
 
 | Tool | What you do | Time |
 |---|---|---|
 | [Codex](connect-codex.md) | Have Codex installed and signed in | — |
 | [Claude Code](connect-claude.md) | Paste a snippet into Claude Code's `settings.json` | 5 min |
-| [Antigravity](connect-antigravity.md) | Keep Antigravity open | — |
-| [Magnific](connect-magnific.md) | **Connect Magnific** and sign in in your browser | 1 min |
+| [Antigravity](connect-antigravity.md) | Use the official CLI on Windows | — |
 | [OpenRouter](connect-openrouter.md) | **Connect OpenRouter** and sign in in your browser | 1 min |
 | [Figma](connect-figma.md) | Nothing | — |
 

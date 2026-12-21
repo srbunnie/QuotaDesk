@@ -19,11 +19,11 @@ Nos modos **Escritório** (padrão), **Retrô** e **Só os cartões** (trocados 
 
 ![Visual Retrô clássico de três mesas e cards numéricos grandes (dados simulados)](https://srbunnie.github.io/QuotaDesk/assets/screens/panel-retro.png)
 
-Com o **Clima real na janela** ativado em **Configurações › Conexões**, as janelas mostram o céu da sua cidade ao vivo (amanhecer, sol, nuvens, chuva, tempestade, neve e fase da lua), via **Open-Meteo** com reserva **MET Norway**.
+As janelas do escritório acompanham o relógio local. A previsão online está pausada.
 
 ## Os cards
 
-Cada card mostra as janelas configuradas (como **5 HORAS** e **SEMANAL**, saldo/consumo para Magnific e OpenRouter ou custo 30d na Anthropic API), o ritmo de gasto e a previsão de renovação.
+Cada card mostra as janelas configuradas (como **5 HORAS** e **SEMANAL**, saldo de créditos da OpenRouter ou custo 30d na Anthropic API), o ritmo de gasto e a previsão de renovação.
 
 - **Marca de ritmo:** a linha vertical na barra mostra onde o gasto estaria se você consumisse a cota de forma uniforme até renovar.
 - **`↻ N` (créditos de reset):** quando a ferramenta informa créditos extras de reset disponíveis (como no Codex), o badge verde ao lado do status mostra quantos restam e quando vencem.
@@ -38,7 +38,7 @@ O botão **`⋯`** no canto de cada card reúne as ações daquela ferramenta:
 - **Atualizar consumo:** consulta a ferramenta agora.
 - **Conectar / Gerenciar conexões** ou **Como conectar…** (abre a página correspondente nesta documentação).
 - **Ver pendências:** abre a lista de sessões aguardando você.
-- **Próximo grupo / modelo** (no Antigravity) e troca rápida de ferramenta criativa (Magnific).
+- **Próximo grupo / modelo** (no Antigravity).
 - **Nível visual:** só ícone, ícone + estado ou dados completos.
 - **Janelas visíveis:** marque quais janelas exibir neste card sem alterar os alertas em segundo plano.
 - **Ocultar ferramenta:** remove o card do painel (reativável em **Configurações › Conexões**).

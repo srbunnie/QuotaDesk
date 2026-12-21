@@ -7,15 +7,11 @@ QuotaDesk now runs natively on Tauri 2 + Rust (`apps/desktop`), keeping the voxe
 ## What's new
 
 - **Simpler settings:** a gear at the top opens six tabs, one option per row, with direct `+ Add` connection actions.
-- **More tools:** in addition to the original six, reads Cursor, Kimi Code, OpenCode Go and optional **Anthropic API** 30-day spend.
 - **Reset credits:** displays available quota resets (`↻ N resets`) and next expiry when exposed by the account (such as Codex).
-- **Flexible OpenRouter MCP:** supports both organization admin keys (`get-credits`) and personal keys via `get-current-key` fallback.
-- **Antigravity 2.34+/2.36+:** discovers the local server through `daemon/hub_*.json` and `ls_*.json`, matching live PID and listening port.
-- **Weather anywhere on Earth:** search by city or coordinates, free and with no account (Open-Meteo with MET Norway CC BY 4.0 fallback).
+- **Antigravity:** reads quotas through the official CLI on Windows.
 - **Instant notch-style edge bar:** immediate on/off hover response without lag, dual-ring gauges, forecast bubble and right-click menu.
 - **Customizable 3.5" Turing screen + Simulator:** hide characters or header, pick 1 to 3 providers per page, scale typography for distance readability and open the **Turing 3.5" Simulator** right on your desktop.
 - **Retro look:** the classic three-desk office with the original cards.
-- **Weather animations:** clouds, drizzle, rain, storms with lightning, snow and fog in the windows.
 - **Exact Claude limits** from Claude Code's status line, with the Claude app history as a fallback.
 
 ## Header
@@ -27,7 +23,7 @@ The buttons are always in sight: pending alerts, sound, lock position, always on
 | Tab | What it has |
 |---|---|
 | **General** | always on top, lock position, start with the system, show top menu, minimize to tray |
-| **Connections** | turn tools on and order them, **Connect** when a connection is missing, weather and **Advanced connections** (verify, reinstall, edit, remove, API key, another account) |
+| **Connections** | turn tools on and order them, **Connect** when a connection is missing and **Advanced connections** (verify, reinstall, edit, remove, API key, another account) |
 | **Monitors** | resolution (Desktop or Compact), USB second screen, screen on its side, edge bar (monitor and edge) |
 | **Appearance** | panel look (Office, Retro or Cards only), background, animations, edge bar style, scale from 80% to 120%, border glow and fonts |
 | **Alerts** | sound on attention, Claude Code pending requests, limit resets |
@@ -52,9 +48,7 @@ In the **Retro** look, each card shows one big window (the dots switch between 5
 
 ## Weather
 
-In **Settings › Connections › Weather**, search for your city by name and pick it from the list, which shows region and country to tell same-named places apart. Or type coordinates, such as `-23.55, -46.63`; they are saved without going through the search. Picking a place turns the weather on, and the temperature can be in °C or °F.
-
-The data comes from Open-Meteo and, when it is down, from MET Norway, both free, with no account, and licensed CC BY 4.0. Only the name you type in the search and, every 30 minutes, the position rounded to about 1 km leave your computer.
+Online weather is paused. Office windows follow your local clock.
 
 ## Edge bar
 

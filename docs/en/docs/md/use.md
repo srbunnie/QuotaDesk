@@ -19,11 +19,11 @@ You can switch between the **Office** (default), **Retro** and **Cards only** lo
 
 ![Classic Retro look with three desks and large numeric cards (simulated data)](https://srbunnie.github.io/QuotaDesk/assets/screens/panel-retro.png)
 
-With **Real weather in the window** turned on in **Settings › Connections**, the office windows display your city's live sky (sunrise, sunshine, clouds, rain, storm, snow and moon phase) via **Open-Meteo** with **MET Norway** fallback.
+The office windows follow your local clock. Online weather is paused.
 
 ## The cards
 
-Each card shows configured windows (such as **5 HOURS** and **WEEKLY**, credit balance/spend for Magnific & OpenRouter, or 30-day Anthropic API spend), your spending pace and reset countdown.
+Each card shows configured windows (such as **5 HOURS** and **WEEKLY**, OpenRouter credit balance, or 30-day Anthropic API spend), your spending pace and reset countdown.
 
 - **Pace marker:** the vertical tick on each bar shows where usage would sit if you spent evenly until reset.
 - **`↻ N` (reset credits):** when the account reports extra reset credits available (such as Codex), a green badge next to the status shows how many remain and when they expire.
@@ -38,7 +38,7 @@ The **`⋯`** button in the corner of each card holds actions for that tool:
 - **Refresh usage:** reads the tool again now.
 - **Connect / Manage connections** or **How to connect…** (opens that tool's guide in these docs).
 - **See pending:** lists sessions waiting for you.
-- **Next group / model** (Antigravity) and quick switching for creative tools (Magnific).
+- **Next group / model** (Antigravity).
 - **Detail level:** icon only, icon + status or full data.
 - **Visible windows:** choose which windows stay shown on the card without disabling background alerts.
 - **Hide tool:** removes the card from the panel (can be re-enabled anytime in **Settings › Connections**).

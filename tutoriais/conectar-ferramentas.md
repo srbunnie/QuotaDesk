@@ -2,14 +2,14 @@
 
 **Português** · [English](../tutorials/connect-tools.md)
 
-O QuotaDesk lê o que cada ferramenta já guarda ou expõe na sua máquina. Ele nunca lê credenciais existentes do Claude Code ou do Codex. A conexão opcional Anthropic API pede uma chave Admin/Analytics separada, digitada por você e protegida localmente com DPAPI. Codex, Antigravity e Figma funcionam sem configuração; Claude Code precisa de uma configuração única; Magnific e OpenRouter usam login no navegador.
+O QuotaDesk lê o que cada ferramenta já guarda ou expõe na sua máquina. Ele nunca lê credenciais existentes do Claude Code ou do Codex. A conexão opcional Anthropic API pede uma chave Admin/Analytics separada, digitada por você e protegida localmente com DPAPI. O Antigravity usa sua CLI oficial no Windows. O OpenRouter usa login no navegador. Magnific, Cursor, Kimi Code e OpenCode Go estão pausados.
 
 | Ferramenta | O que você faz | Tempo |
 |---|---|---|
 | [Codex](#codex) | Ter o Codex instalado e logado | — |
 | [Claude Code](#claude-code) | Colar um trecho no `settings.json` do Claude Code | 5 min |
-| [Antigravity](#antigravity) | Deixar o Antigravity aberto | — |
-| [Magnific](#magnific) | **Conectar Magnific** e fazer login no navegador | 1 min |
+| [Antigravity](#antigravity) | Usar a CLI oficial no Windows | — |
+| [Magnific](#magnific) | Integração pausada | — |
 | [OpenRouter](#openrouter) | **Conectar OpenRouter** e fazer login no navegador | 1 min |
 | [Figma](#figma) | Nada | — |
 
@@ -128,39 +128,11 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 ## Antigravity
 
-**Mostra:** cota por grupo de modelos (por exemplo Gemini, e Claude e GPT).
-
-1. Abra o Google Antigravity e entre na sua conta.
-2. Pronto. O QuotaDesk encontra o servidor local do Antigravity e lê a cota e o estado a cada minuto (com o Antigravity fechado, tenta de novo a cada 30 segundos).
-
-**De onde vem:** o QuotaDesk só aceita o processo `language_server` da pasta de instalação do Antigravity, e só conversa com ele pelo `127.0.0.1`. O token dessa sessão local fica na memória e nunca é gravado. No macOS, ele procura o `language_server` de `Antigravity.app` (em `/Applications` ou `~/Applications`) com o `ps` do sistema e as portas locais com o `lsof`; os arquivos de descoberta citados abaixo ficam em `~/.gemini/antigravity/daemon/`.
-
-**Se não aparecer:** *Abra o Antigravity para consultar a cota.* significa que ele está fechado ou ainda iniciando. Com o Antigravity fechado, o card mostra a última leitura marcada como antiga.
-
-**Antigravity 2.34 ou mais novo:** o servidor local passou a receber o token da sessão em sigilo, pela entrada padrão (`--read_host_bridge_token_from_stdin`), e não o mostra mais na linha de comando. Na versão **v0.5.0** (Tauri 2 + Rust), o app descobre o servidor pelos arquivos `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json` e `ls_<id>.json`, validando o PID ativo e a porta que ele escuta. Esse arquivo não é documentado pelo Google e pode mudar; sem ele, o card mostra *Antigravity aberto · servidor local não encontrado*. A forma oficial continua sendo as **Configurações** do Antigravity ou `/usage` (ou `/quota`) no `agy`.
-
----
+No Windows, use a CLI oficial do Antigravity. Veja como verificar a cota no [guia do Antigravity](../docs/docs/md/connect-antigravity.md).
 
 ## Magnific
 
-**Mostra:** saldo de créditos, quanto você gasta por dia e quando o saldo acaba nesse ritmo. Aparece no card **Criativos**.
-
-1. Abra **Configurações › Conexões › + Adicionar** (ou o menu `⋯` do card / bandeja).
-2. O navegador abre o login oficial da Magnific. Entre e autorize o acesso.
-3. Volte ao QuotaDesk. O saldo aparece em alguns segundos.
-
-**De onde vêm os dados:** o MCP oficial da Magnific (`mcp.magnific.com`), só com ferramentas de leitura de saldo. O token OAuth fica no banco local `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, protegido com Windows DPAPI.
-
-**Trocar de conta:** menu do card › **Trocar conta…** ou **Configurações › Conexões › Gerenciar**. Se o navegador entrar direto na mesma conta, saia dela no site da Magnific antes.
-
-**Se não aparecer:**
-
-| Mensagem | O que fazer |
-|---|---|
-| *Conecte ou reautorize Magnific…* | O login expirou ou foi revogado. Conecte de novo. |
-| *Não foi possível consultar os créditos do Magnific…* | Falha de rede ou do serviço. O card mantém a última leitura marcada como desatualizada. |
-
----
+A integração está pausada. Para remover uma conexão antiga, confira o [guia do Magnific](../docs/docs/md/connect-magnific.md).
 
 ## OpenRouter
 
@@ -178,7 +150,7 @@ A aba *Code* do app Claude e o chat não rodam o statusLine. Quando quiser a cot
 
 **O login vale 7 dias.** A OpenRouter não renova esse login sozinha: depois de uma semana, escolha **Conectar OpenRouter** de novo. A chave criada tem limite de US$ 0, de propósito: ela só serve para ler o saldo.
 
-**Conta de organização e chaves pessoais:** se a chave for criada num workspace de organização em que você não é admin, o QuotaDesk usa automaticamente o fallback `get-current-key` no MCP oficial para ler o limite e o gasto da sua chave atual. Se mesmo assim não houver saldo acessível, conecte sua chave pessoal (`Default`) ou peça autorização a um admin.
+**Conta de organização:** se o saldo de créditos estiver indisponível, confira as permissões do seu workspace na OpenRouter.
 
 ---
 
@@ -205,7 +177,7 @@ O mesmo provedor pode ter conexões independentes. Claude pode ter **Claude subs
 | Anthropic API | Tokens e custo reportado pela organização em USD (30 dias) | Limites do plano Claude Pro/Max; não separa automaticamente Claude Code da organização inteira |
 | Codex subscription | Limites de conta e resets extras lidos pelo app-server local do Codex | Histórico de tokens e custo |
 | Google Antigravity | Limites de uso por grupo disponíveis no leitor local | Histórico de tokens e custo |
-| OpenRouter / Magnific | Saldo de créditos (`get-credits` / `get-current-key` na OpenRouter) e ritmo estimado | Tokens usados e custo real por modelo |
+| OpenRouter | Saldo de créditos pelo `get-credits` e ritmo estimado | Tokens usados e custo real por modelo |
 | Figma | Estado global público do serviço na página de status | Uso, cobrança ou limites da sua conta |
 
 O QuotaDesk não consulta tabelas de preço para estimar custo de tokens. Linhas de taxa de assinatura, estimativa e equivalência de API ficam vazias quando não há um valor de origem; um painel não interpreta isso como custo zero.
@@ -216,7 +188,7 @@ Um painel futuro separará valores reportados, estimativas, taxas de assinatura,
 
 ## Extras
 
-- **Clima real na janela:** **Configurações › Conexões › Clima** — busque sua cidade ou digite coordenadas (`-23.55, -46.63`). Dados gratuitos do **Open-Meteo** com reserva **MET Norway** (recebem apenas posição arredondada para ~1 km).
+- **Clima:** a previsão online está pausada. O escritório segue o relógio local.
 - **Mini monitor e Simulador:** **Configurações › Monitores › Segunda tela (mini monitor)** ou **Abrir prévia (Simulador Turing 3,5")**. Feche antes o software do fabricante da tela USB. Personalize providers por tela (1, 2 ou 3), tamanho da fonte e oculte personagens se desejar leitura à distância.
 
 ## Onde ficam os dados e como desconectar tudo
