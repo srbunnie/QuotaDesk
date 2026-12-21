@@ -23,4 +23,5 @@ test("Antigravity only invokes the official CLI and OpenRouter only reads docume
 
 test("saved locations and weather preferences no longer trigger external weather requests", () => {
   assert.doesNotMatch(source("lib"), /weather::search_places\(|weather::fetch_weather_cached\(/);
+  assert.doesNotMatch(source("weather"), /reqwest|open-meteo|api\.met\.no/);
 });

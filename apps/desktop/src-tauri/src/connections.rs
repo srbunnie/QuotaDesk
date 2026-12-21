@@ -230,23 +230,30 @@ impl LocalDatabase {
 
         let mut connection = self.lock();
         let transaction = connection.transaction().map_err(db_error)?;
-        let created_at: Option<i64> = transaction
+        let existing = transaction
             .query_row(
-                "SELECT created_at FROM provider_connections WHERE id = ?1",
+                "SELECT provider_id, option_id, created_at, protected_secret IS NOT NULL
+                 FROM provider_connections WHERE id = ?1",
                 [&input.id],
-                |row| row.get(0),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, bool>(3)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_error)?;
-        let has_secret: bool = transaction
-            .query_row(
-                "SELECT protected_secret IS NOT NULL FROM provider_connections WHERE id = ?1",
-                [&input.id],
-                |row| row.get::<_, bool>(0),
-            )
-            .optional()
-            .map_err(db_error)?
-            .unwrap_or(false);
+        if existing.as_ref().is_some_and(|(provider, option, _, _)| {
+            provider != &input.provider_id || option != &input.option_id
+        }) {
+            return Err("Crie outra conexão para usar um provedor ou método diferente".into());
+        }
+        let (created_at, has_secret) = existing
+            .map(|(_, _, created, has_secret)| (created, has_secret))
+            .unwrap_or_else(|| (unix_now(), false));
         if option.requires_credential && protected_secret.is_none() && !has_secret {
             return Err("Informe a chave necessária para este método".into());
         }
@@ -258,7 +265,7 @@ impl LocalDatabase {
             display_name: input.display_name.clone(),
             billing_mode: input.billing_mode.clone(),
             enabled: input.enabled,
-            created_at: created_at.unwrap_or_else(unix_now),
+            created_at,
             account_label: input.account_label.clone(),
             workspace_id: input.workspace_id.clone(),
             endpoint: input.endpoint.clone(),
@@ -907,7 +914,7 @@ mod tests {
     #[test]
     fn legacy_paused_connections_can_be_disabled_and_removed_but_not_reactivated() {
         let (db, folder) = temporary_database();
-        let id = "legacy-magnific".to_owned();
+        let id = "e".repeat(32);
         db.lock()
             .execute(
                 "INSERT INTO provider_connections
@@ -919,7 +926,12 @@ mod tests {
         assert_eq!(db.list().unwrap().len(), 1);
         db.set_enabled(id.clone(), false).unwrap();
         assert!(db.set_enabled(id.clone(), true).is_err());
-        assert!(!db.list().unwrap()[0].enabled);
+        let mut other_provider = input('e', "credits", "credits", None);
+        other_provider.provider_id = "openrouter".into();
+        assert!(db.save(other_provider, None).is_err());
+        let remaining = db.list().unwrap().pop().unwrap();
+        assert_eq!(remaining.provider_id, "magnific");
+        assert!(!remaining.enabled);
         db.remove(id).unwrap();
         assert!(db.list().unwrap().is_empty());
         drop(db);
