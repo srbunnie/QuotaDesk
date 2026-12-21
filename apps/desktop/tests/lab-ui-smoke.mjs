@@ -285,7 +285,81 @@ try {
     $("#close-history").click();
     assert(document.activeElement === opener, "Fechar Histórico não devolveu foco ao menu do cartão");
 
-    // G. Reset to initial condition
+    // G. Open the settings from the lab and simulate actual controls.
+    $("#lab-open-settings").click();
+    $("#settings-tab-geral").click();
+    $("#startup-toggle").click();
+    assert($("#startup-toggle").getAttribute("aria-pressed") === "true", "Inicialização simulada não ligou");
+    setSelect($("#refresh-interval"), "60");
+    const lastCycle = $("#last-refresh").textContent;
+    $("#refresh-now").click();
+    const clockSeconds = (stamp) => stamp.match(/[0-9]{2}:[0-9]{2}:[0-9]{2}/)[0].split(":").reduce((total, part) => total * 60 + Number(part), 0);
+    assert((clockSeconds($("#last-refresh").textContent) - clockSeconds(lastCycle) + 86400) % 86400 === 60, "Ciclo não respeitou os 60 segundos escolhidos");
+    $("#dock-enabled-toggle").click();
+    setSelect($("#dock-monitor"), "secondary");
+    setSelect($("#dock-edge"), "left");
+    setSelect($("#dock-style"), "classic");
+    $("#dock-pinned-toggle").click();
+    $("#close-settings").click();
+    assert(document.activeElement === $("#lab-open-settings"), "Configurações não devolveu foco ao atalho do laboratório");
+    assert(!$("#lab-dock").hidden && $("#lab-dock").dataset.edge === "left" && $("#lab-dock").dataset.style === "classic", "A barra não refletiu estilo e borda selecionados");
+    assert($("#lab-dock-monitor-label").textContent.includes("Monitor 2") && $("#lab-dock-pin").getAttribute("aria-pressed") === "true", "Monitor e fixação não foram aplicados");
+    assert($("#lab-dock-items meter") && $("#lab-dock-items").textContent.includes("MagnificPausada"), "A barra não exibiu cotas e a integração pausada");
+
+    // H. Drag a provider, then change the dashboard through first-run setup.
+    $("#lab-open-settings").click();
+    $("#settings-tab-cartoes").click();
+    const firstCard = $("#provider-settings-list .provider-setting-row");
+    const lastCard = $("#provider-settings-list .provider-setting-row:last-child");
+    const draggedId = firstCard.dataset.providerId;
+    const drag = new DataTransfer();
+    firstCard.querySelector(".provider-drag-handle").dispatchEvent(new DragEvent("dragstart", { dataTransfer: drag, bubbles: true }));
+    lastCard.dispatchEvent(new DragEvent("drop", { dataTransfer: drag, bubbles: true, cancelable: true }));
+    const movedCard = $("#provider-settings-list .provider-setting-row:last-child");
+    assert(movedCard.dataset.providerId === draggedId, "Arraste não deslocou o cartão para o fim");
+    const movedHandle = movedCard.querySelector(".provider-drag-handle");
+    movedHandle.focus();
+    key(movedHandle, "ArrowUp");
+    assert(document.activeElement.closest(".provider-setting-row")?.dataset.providerId === draggedId, "A ordenação por teclado perdeu o foco do cartão movido");
+    assert($("#provider-settings-list .provider-setting-row:nth-last-child(2)").dataset.providerId === draggedId, "ArrowUp não subiu o cartão");
+    $("#close-settings").click();
+    $("#lab-open-welcome").click();
+    assert($("#welcome-dialog").open, "Primeiro acesso não abriu");
+    $$("#welcome-dialog input:checked").forEach((control) => control.click());
+    assert($("#welcome-continue").disabled, "Primeiro acesso permitiu painel vazio");
+    $('#welcome-dialog input[value="codex"]').click();
+    $("#welcome-verify-all").click();
+    assert($("#welcome-status").textContent.includes("1 de 1"), "Verificação simulada do primeiro acesso não refletiu a seleção");
+    $("#welcome-manage-connections").click();
+    assert($("#connections-dialog").open, "Primeiro acesso não abriu Gerenciar conexões");
+    $("#connections-settings").click();
+    assert($("#welcome-dialog").open && document.activeElement === $("#welcome-manage-connections"), "Voltar das conexões não restaurou o primeiro acesso");
+    $("#welcome-continue").click();
+    assert(!$("#welcome-dialog").open && $$("#providers .provider").length === 1, "O painel não aplicou a seleção de primeiro acesso");
+    assert($$("#lab-dock-items li").length === 1, "A barra não acompanhou os provedores selecionados");
+
+    // I. Minimize, reopen and close using the simulated tray.
+    $("#minimize-header").click();
+    assert($("#lab-panel").hidden && !$("#lab-panel-standby").hidden, "Minimizar não recolheu o painel");
+    $("#lab-open-tray").click();
+    $("#lab-tray-restore").click();
+    assert(!$("#lab-panel").hidden && $("#lab-panel-standby").hidden, "Bandeja não reabriu o painel");
+    $("#lab-open-tray").click();
+    $("#lab-tray-settings").click();
+    assert($("#settings-dialog").open && !$("#settings-page-geral").hidden, "Bandeja não abriu Configurações em Geral");
+    const beforeTrayRefresh = $("#last-refresh").textContent;
+    $("#close-settings").click();
+    assert(document.activeElement === $("#lab-open-tray"), "Configurações não devolveu foco à bandeja");
+    $("#lab-open-tray").click();
+    $("#lab-tray-refresh").click();
+    assert($("#last-refresh").textContent !== beforeTrayRefresh, "Atualizar pela bandeja não avançou o ciclo");
+    $("#lab-open-tray").click();
+    $("#lab-tray-exit").click();
+    assert($("#exit-dialog").open && $("#exit-startup-checkbox").checked, "Confirmação de saída não refletiu a inicialização escolhida");
+    $("#exit-confirm").click();
+    assert($("#lab-panel").hidden && $("#lab-dock").hidden, "Encerrar na bandeja não recolheu painel e barra");
+
+    // J. Reset to initial condition
     $("#lab-reset").click();
     assert($("#lab-scenario").value === "healthy", "Reset não restaurou cenário healthy");
     assert($("#turing-sim-canvas").width === 320 && $("#turing-sim-canvas").height === 480, "Reset não restaurou Turing 320x480");
@@ -294,7 +368,7 @@ try {
     return { ok: true, scenariosChecked: 5, tabsChecked: tabOrder.length, imagesChecked: imgs.length };
   })()`);
 
-  // H. Narrow viewport accessibility check (390x780)
+  // K. Narrow viewport accessibility check (390x780)
   await cdp("Emulation.setDeviceMetricsOverride", {
     width: 390, height: 780, deviceScaleFactor: 1, mobile: false,
   });
@@ -311,7 +385,7 @@ try {
   assert.deepEqual(externalRequests, [], `Requisições externas detectadas: ${externalRequests.join(", ")}`);
   assert.deepEqual(runtimeErrors, [], `Erros de runtime/console: ${runtimeErrors.join(" | ")}`);
 
-  console.log(`PASS lab-ui-smoke (file:// offline, ${report.scenariosChecked} cenários, ${report.tabsChecked} abas, ${report.imagesChecked} imagens rastreadas, 0 requisições externas, narrow ${narrowMetrics.scrollWidth}/${narrowMetrics.clientWidth}px)`);
+  console.log(`PASS lab-ui-smoke (file:// offline, ${report.scenariosChecked} cenários, ${report.tabsChecked} abas, primeiro acesso, bandeja, barra lateral, arraste, ${report.imagesChecked} imagens rastreadas, 0 requisições externas, narrow ${narrowMetrics.scrollWidth}/${narrowMetrics.clientWidth}px)`);
 } finally {
   if (ws && ws.readyState === WebSocket.OPEN) ws.close();
   if (edge) edge.kill();

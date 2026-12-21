@@ -127,6 +127,7 @@
     }
 
     .lab-stage {
+      position: relative;
       width: min(980px, 100%);
       display: flex;
       justify-content: center;
@@ -134,6 +135,41 @@
     body.lab-narrow .lab-stage {
       width: min(410px, 100%);
     }
+
+    .lab-dock {
+      position: absolute;
+      z-index: 10;
+      display: grid;
+      gap: 6px;
+      width: max-content;
+      max-width: min(280px, calc(100% - 12px));
+      padding: 6px;
+      border: 1px solid #35465d;
+      border-radius: 10px;
+      background: #0c141f;
+      box-shadow: 0 4px 18px #000a;
+    }
+    .lab-dock[data-edge="left"] { top: 50%; left: 0; transform: translateY(-50%); }
+    .lab-dock[data-edge="right"] { top: 50%; right: 0; transform: translateY(-50%); }
+    .lab-dock[data-edge="top"] { top: 0; left: 50%; transform: translateX(-50%); }
+    .lab-dock[data-edge="bottom"] { bottom: 0; left: 50%; transform: translateX(-50%); }
+    .lab-dock h3 { margin: 0 0 4px; font-size: 13px; }
+    .lab-dock p { margin: 4px 0; color: #a9b8cf; font-size: 11px; }
+    .lab-dock-items { max-height: 170px; overflow: auto; display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+    .lab-dock-items li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; color: #dce5f5; font-size: 11px; }
+    .lab-dock-items meter { grid-column: 1 / -1; width: 100%; height: 7px; accent-color: #55cfa8; }
+    .lab-dock[data-style="classic"] .lab-dock-items li { padding: 5px; border: 1px solid #27354a; border-radius: 5px; }
+    .lab-dock-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .lab-dock-actions .lab-btn { font-size: 11px; }
+    .lab-tray-stage { min-height: 140px; display: grid; align-content: center; justify-items: center; gap: 8px; color: #dce5f5; }
+    .lab-tray-stage p { margin: 0; }
+    .lab-tray-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    #lab-panel[hidden], .lab-tray-stage[hidden], .lab-dock[hidden] { display: none; }
+    .lab-welcome-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 6px; margin: 4px 0 8px; }
+    .lab-welcome-option { display: grid; grid-template-columns: auto 24px minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px; border: 1px solid #27354a; border-radius: 8px; }
+    .lab-welcome-option small { display: block; margin-top: 2px; color: #a9b8cf; }
+    .provider-setting-row.is-drop-target { outline: 1px solid #62d9b0; }
+    .provider-drag-handle[draggable="true"] { cursor: grab; }
 
     /* QuotaDesk app shell (mirrors apps/desktop/ui/styles.css) */
     .app {
@@ -1137,6 +1173,9 @@
       </label>
     </div>
     <div class="lab-bar-group">
+      <button type="button" class="lab-btn" id="lab-open-settings">Configurações</button>
+      <button type="button" class="lab-btn" id="lab-open-welcome">Primeiro acesso</button>
+      <button type="button" class="lab-btn" id="lab-open-tray">Bandeja</button>
       <button type="button" class="lab-btn is-primary" id="lab-open-turing">Prévia Turing</button>
       <button type="button" class="lab-btn" id="lab-width-toggle" aria-pressed="false">Largura estreita</button>
       <button type="button" class="lab-btn" id="lab-reset">Restaurar início</button>
@@ -1145,7 +1184,7 @@
   </header>
 
   <div class="lab-stage">
-    <main class="app" aria-label="Painel QuotaDesk">
+    <main class="app" id="lab-panel" aria-label="Painel QuotaDesk">
       <header class="titlebar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
@@ -1212,6 +1251,22 @@
         <span id="profile">Perfil lab · snapshot determinístico</span>
       </footer>
     </main>
+    <section class="lab-tray-stage" id="lab-panel-standby" aria-label="Estado do painel" hidden>
+      <p id="lab-panel-state"></p>
+      <button type="button" class="lab-btn" id="lab-restore-panel">Abrir painel</button>
+    </section>
+    <aside class="lab-dock" id="lab-dock" aria-label="Barra lateral de cotas simulada" hidden>
+      <button type="button" class="lab-btn" id="lab-dock-toggle" aria-controls="lab-dock-content" aria-expanded="false">Cotas</button>
+      <div id="lab-dock-content" hidden>
+        <h3>Cotas na borda</h3>
+        <p id="lab-dock-monitor-label"></p>
+        <ul class="lab-dock-items" id="lab-dock-items"></ul>
+        <div class="lab-dock-actions">
+          <button type="button" class="lab-btn" id="lab-dock-pin" aria-pressed="false">Fixar</button>
+          <button type="button" class="lab-btn" id="lab-dock-settings">Configurações da barra</button>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <!-- Pending dialog -->
@@ -1252,7 +1307,7 @@
       <div class="settings-page" role="tabpanel" id="settings-page-geral" aria-labelledby="settings-tab-geral" data-settings-page="geral">
         <div class="setting-row"><div class="setting-label"><strong id="pin-settings-toggle-label">Sempre no topo</strong><small>Mantém o painel visível ao alternar entre janelas e acima delas</small></div><button type="button" class="switch" id="pin-settings-toggle" aria-pressed="false" aria-labelledby="pin-settings-toggle-label">Desligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong id="position-lock-toggle-label">Fixar a posição</strong><small>Impede de arrastar o painel</small></div><button type="button" class="switch" id="position-lock-toggle" aria-pressed="false" aria-labelledby="position-lock-toggle-label">Desligado</button></div>
-        <div class="setting-row"><div class="setting-label"><strong id="startup-toggle-label">Iniciar com o sistema</strong><small><span id="startup-note">Disponível só na versão instalada do QuotaDesk.</span></small></div><button type="button" class="switch" id="startup-toggle" aria-pressed="false" disabled aria-labelledby="startup-toggle-label">Indisponível</button></div>
+        <div class="setting-row"><div class="setting-label"><strong id="startup-toggle-label">Iniciar com o sistema</strong><small id="startup-note">Preferência simulada nesta página.</small></div><button type="button" class="switch" id="startup-toggle" aria-pressed="false" aria-labelledby="startup-toggle-label" aria-describedby="startup-note">Desligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong id="show-header-toggle-label">Exibir menu superior</strong><small>Desligado, o menu aparece ao passar o mouse no topo</small></div><button type="button" class="switch" id="show-header-toggle" aria-pressed="true" aria-labelledby="show-header-toggle-label">Ligado</button></div>
         <div class="setting-row"><div class="setting-label"><strong>Minimizar para a bandeja</strong><small>Reabra pelo ícone perto do relógio</small></div><button type="button" class="setting-button" id="minimize-window">Minimizar</button></div>
         <div class="setting-row"><div class="setting-label"><strong id="panel-resolution-label">Resolução</strong><small>F11 alterna</small></div><select id="panel-resolution" class="settings-select" aria-labelledby="panel-resolution-label"><option value="desktop">Desktop</option><option value="compact">Compacto</option></select></div>
@@ -1261,7 +1316,7 @@
         <div class="setting-row"><div class="setting-label"><strong id="dock-monitor-label">Monitor</strong></div><select id="dock-monitor" class="settings-select" aria-labelledby="dock-monitor-label" disabled><option value="primary">Monitor 1 · 1920×1080 (principal)</option><option value="secondary">Monitor 2 · 2560×1440</option></select></div>
         <div class="setting-row"><div class="setting-label"><strong id="dock-edge-label">Borda</strong></div><select id="dock-edge" class="settings-select" aria-labelledby="dock-edge-label" disabled><option value="left">Esquerda</option><option value="right" selected>Direita</option><option value="top">Em cima</option><option value="bottom">Embaixo</option></select></div>
         <div class="setting-row"><div class="setting-label"><strong id="dock-style-label">Estilo da barra lateral</strong></div><select id="dock-style" class="settings-select" aria-labelledby="dock-style-label" disabled><option value="notch">Minimalista</option><option value="classic">Expandido</option></select></div>
-        <div class="setting-row"><div class="setting-label"><strong id="dock-pinned-toggle-label">Fixar a barra lateral</strong><small>Desligado, ela recolhe e abre ao passar o mouse</small></div><button type="button" class="switch" id="dock-pinned-toggle" aria-pressed="false" disabled aria-labelledby="dock-pinned-toggle-label">Desligado</button></div>
+        <div class="setting-row"><div class="setting-label"><strong id="dock-pinned-toggle-label">Fixar a barra lateral</strong><small>Use o botão Cotas para abrir ou recolher a prévia.</small></div><button type="button" class="switch" id="dock-pinned-toggle" aria-pressed="false" disabled aria-labelledby="dock-pinned-toggle-label">Desligado</button></div>
         <h3 class="settings-group">Dados</h3>
         <div class="setting-row"><div class="setting-label"><strong id="refresh-interval-label">Intervalo de consulta</strong><small>A cadência depende do provedor. No laboratório nenhuma rede é consultada.</small></div><select id="refresh-interval" class="settings-select" aria-labelledby="refresh-interval-label"><option value="15">A cada 15 segundos</option><option value="30">A cada 30 segundos</option><option value="60">A cada 60 segundos</option></select></div>
         <div class="setting-row"><div class="setting-label"><strong>Atualizar agora</strong><small>Atalho: F5</small></div><button type="button" class="setting-button" id="refresh-now">Atualizar</button></div>
@@ -1448,6 +1503,47 @@
     </div>
   </dialog>
 
+  <dialog id="welcome-dialog" aria-labelledby="welcome-title">
+    <div class="connections-shell">
+      <header class="connections-header">
+        <div>
+          <h2 id="welcome-title">Bem-vindo ao QuotaDesk</h2>
+          <p class="connections-note">Escolha os provedores do painel neste perfil simulado.</p>
+        </div>
+        <button type="button" id="close-welcome" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <h3 class="settings-group">Provedores</h3>
+      <div id="welcome-ready-list" class="lab-welcome-group"></div>
+      <details open>
+        <summary>Mais provedores</summary>
+        <div id="welcome-more-grid" class="lab-welcome-group"></div>
+      </details>
+      <div class="connections-footer">
+        <span id="welcome-status" role="status" aria-live="polite"></span>
+        <div>
+          <button id="welcome-verify-all" type="button">Verificar todos</button>
+          <button id="welcome-manage-connections" type="button">Gerenciar conexões</button>
+          <button id="welcome-continue" class="primary-button" type="button">Continuar para o Loft</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="lab-tray-dialog" aria-labelledby="lab-tray-title">
+    <div class="exit-shell">
+      <header class="connections-header">
+        <h2 id="lab-tray-title">Bandeja do QuotaDesk</h2>
+        <button type="button" id="lab-close-tray" class="dialog-close" aria-label="Fechar">×</button>
+      </header>
+      <div class="lab-tray-actions" role="group" aria-label="Ações da bandeja">
+        <button type="button" class="lab-btn" id="lab-tray-restore">Abrir painel</button>
+        <button type="button" class="lab-btn" id="lab-tray-settings">Configurações</button>
+        <button type="button" class="lab-btn" id="lab-tray-refresh">Atualizar agora</button>
+        <button type="button" class="lab-btn" id="lab-tray-exit">Encerrar QuotaDesk</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Exit dialog -->
   <dialog id="exit-dialog" aria-labelledby="exit-title">
     <div class="exit-shell">
@@ -1460,10 +1556,10 @@
       </header>
       <p class="exit-description">O monitoramento em segundo plano e o ícone da bandeja serão fechados. No laboratório esta ação apenas simula a confirmação.</p>
       <label class="exit-startup-option">
-        <input id="exit-startup-checkbox" type="checkbox" disabled>
+        <input id="exit-startup-checkbox" type="checkbox" aria-describedby="exit-startup-note">
         <span>Iniciar junto com a próxima inicialização do sistema</span>
       </label>
-      <small id="exit-startup-note" class="settings-note">Opção de inicialização automática indisponível no laboratório HTML.</small>
+      <small id="exit-startup-note" class="settings-note">Preferência simulada nesta página.</small>
       <div class="exit-actions">
         <button id="exit-cancel" type="button">Cancelar</button>
         <button id="exit-confirm" class="danger-button" type="button">Encerrar QuotaDesk</button>
@@ -2032,7 +2128,6 @@
         return {
           scenarioId: "healthy",
           nowSec: BASE_NOW_SEC,
-          pollCounter: 0,
           providerOrder: [...ORDER],
           visibleProviders: [...ORDER],
           page: 0,
@@ -2051,6 +2146,8 @@
           titleFont: "exo2",
           compact: false,
           pinned: false,
+          panelView: "visible",
+          startupEnabled: false,
           positionLocked: false,
           soundOnAttention: false,
           notifyPending: true,
@@ -2060,6 +2157,7 @@
           dockMonitor: "primary",
           dockEdge: "right",
           dockStyle: "notch",
+          dockExpanded: false,
           refreshIntervalSeconds: 15,
           showFiveHour: true,
           showWeekly: true,
@@ -3592,6 +3690,80 @@
         return img;
       }
 
+      function renderLabDock() {
+        const dock = $("#lab-dock");
+        dock.hidden = !state.dockEnabled || state.panelView === "closed";
+        if (dock.hidden) return;
+        dock.dataset.edge = state.dockEdge;
+        dock.dataset.style = state.dockStyle;
+        const expanded = state.dockPinned || state.dockExpanded;
+        const toggle = $("#lab-dock-toggle");
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.disabled = state.dockPinned;
+        toggle.textContent = state.dockPinned ? "Cotas fixadas" : expanded ? "Recolher cotas" : "Cotas";
+        $("#lab-dock-content").hidden = !expanded;
+        if (!expanded) return;
+
+        $("#lab-dock-monitor-label").textContent = state.dockMonitor === "secondary" ? "Monitor 2 · simulado" : "Monitor 1 · simulado";
+        $("#lab-dock-pin").setAttribute("aria-pressed", String(state.dockPinned));
+        $("#lab-dock-pin").textContent = state.dockPinned ? "Desafixar" : "Fixar";
+        const items = visibleOrderedIds().map((id) => {
+          const quota = state.providerQuotas.get(id);
+          const reading = quotaReadingState(quota);
+          const [readingWindow] = prioritizeQuotaWindows(filterQuotaWindowsForProvider(id, quota?.windows));
+          const used = readingWindow?.used_percent;
+          const item = element("li", "");
+          const paused = SCENARIOS[state.scenarioId].providers[id]?.paused;
+          const hasUsage = !paused && reading !== "offline" && Number.isFinite(used);
+          const detail = paused ? "Pausada" : hasUsage ? (id === "figma" ? "Operacional" : `${Math.round(used)}%${reading === "stale" ? " · antigo" : ""}`) : "Sem leitura";
+          item.append(element("strong", "", LABELS[id]), element("span", "", detail));
+          if (hasUsage && id !== "figma") {
+            const meter = element("meter", "");
+            meter.max = 100;
+            meter.value = clamp(used, 0, 100);
+            meter.setAttribute("aria-label", `${LABELS[id]}: ${readingWindow.label} em uso`);
+            item.append(meter);
+          }
+          return item;
+        });
+        $("#lab-dock-items").replaceChildren(...items);
+      }
+
+      const welcomeSelection = new Set();
+      function updateWelcomeSelectionStatus() {
+        $("#welcome-continue").disabled = welcomeSelection.size === 0;
+        $("#welcome-status").textContent = welcomeSelection.size === 0
+          ? "Escolha ao menos um provedor."
+          : `${welcomeSelection.size} de ${ORDER.length} selecionados.`;
+      }
+
+      function renderLabWelcome() {
+        const ready = $("#welcome-ready-list");
+        const more = $("#welcome-more-grid");
+        ready.replaceChildren();
+        more.replaceChildren();
+        for (const id of state.providerOrder) {
+          const paused = SCENARIOS[state.scenarioId].providers[id]?.paused;
+          const connected = state.connections.some((conn) => conn.enabled && conn.providerId === id) || id === "figma";
+          const label = element("label", "lab-welcome-option");
+          const toggle = element("input", "");
+          toggle.type = "checkbox";
+          toggle.value = id;
+          toggle.checked = welcomeSelection.has(id);
+          toggle.addEventListener("change", () => {
+            if (toggle.checked) welcomeSelection.add(id);
+            else welcomeSelection.delete(id);
+            updateWelcomeSelectionStatus();
+          });
+          const copy = element("span", "");
+          const detail = paused ? "Integração pausada" : connected ? "Fonte simulada" : "Sem conexão no perfil";
+          copy.append(element("strong", "", LABELS[id]), element("small", "", detail));
+          label.append(toggle, createWelcomeLogo(id), copy);
+          (connected && !paused ? ready : more).append(label);
+        }
+        updateWelcomeSelectionStatus();
+      }
+
       function updateConnectionReadingElement(el, id, quota) {
         const st = quotaReadingState(quota);
         const label = { live: "Leitura válida", stale: "Leitura desatualizada", pending: "Aguardando leitura", offline: "Leitura indisponível" };
@@ -3659,8 +3831,30 @@
           const handle = element("span", "provider-drag-handle", "⋮⋮");
           handle.setAttribute("role", "button");
           handle.tabIndex = 0;
-          handle.title = `Use ↑ / ↓ para reordenar ${LABELS[id]}`;
+          handle.draggable = true;
+          handle.title = `Arraste ou use ↑ / ↓ para reordenar ${LABELS[id]}`;
           handle.setAttribute("aria-label", `Reordenar ${LABELS[id]}`);
+          handle.addEventListener("dragstart", (ev) => {
+            dragProviderId = id;
+            ev.dataTransfer.setData("text/plain", id);
+            ev.dataTransfer.effectAllowed = "move";
+          });
+          handle.addEventListener("dragend", clearProviderDrag);
+          row.addEventListener("dragover", (ev) => {
+            if (!dragProviderId || dragProviderId === id) return;
+            ev.preventDefault();
+            row.classList.add("is-drop-target");
+          });
+          row.addEventListener("dragleave", (ev) => {
+            if (!row.contains(ev.relatedTarget)) row.classList.remove("is-drop-target");
+          });
+          row.addEventListener("drop", (ev) => {
+            if (!dragProviderId) return;
+            ev.preventDefault();
+            const from = state.providerOrder.indexOf(dragProviderId);
+            clearProviderDrag();
+            moveProviderOrder(from, index - from);
+          });
           handle.addEventListener("keydown", (ev) => {
             if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
             ev.preventDefault();
@@ -3705,11 +3899,18 @@
         });
       }
 
+      let dragProviderId = null;
+      function clearProviderDrag() {
+        dragProviderId = null;
+        $$(".provider-setting-row.is-drop-target").forEach((row) => row.classList.remove("is-drop-target"));
+      }
+
       function moveProviderOrder(index, step, focusHandle = false) {
         const target = index + step;
-        if (target < 0 || target >= state.providerOrder.length) return;
+        if (index < 0 || target < 0 || target >= state.providerOrder.length || target === index) return;
         const next = [...state.providerOrder];
-        [next[index], next[target]] = [next[target], next[index]];
+        const [moved] = next.splice(index, 1);
+        next.splice(target, 0, moved);
         state.providerOrder = next;
         renderAll();
         $("#settings-status").textContent = "Ordem dos cartões atualizada.";
@@ -3753,6 +3954,11 @@
         $("#pin-toggle").setAttribute("aria-pressed", String(state.pinned));
         $("#pin-settings-toggle").setAttribute("aria-pressed", String(state.pinned));
         $("#pin-settings-toggle").textContent = state.pinned ? "Ligado" : "Desligado";
+        $("#startup-toggle").setAttribute("aria-pressed", String(state.startupEnabled));
+        $("#startup-toggle").textContent = state.startupEnabled ? "Ligado" : "Desligado";
+        $("#lab-panel").hidden = state.panelView !== "visible";
+        $("#lab-panel-standby").hidden = state.panelView === "visible";
+        $("#lab-panel-state").textContent = state.panelView === "closed" ? "Painel encerrado na simulação." : "Painel minimizado na bandeja simulada.";
 
         document.body.classList.toggle("position-locked", state.positionLocked);
         $("#position-lock-header").classList.toggle("is-active", state.positionLocked);
@@ -3781,6 +3987,7 @@
         $("#dock-edge").value = state.dockEdge;
         $("#dock-style").value = state.dockStyle;
         $("#refresh-interval").value = String(state.refreshIntervalSeconds);
+        renderLabDock();
 
         $("#last-refresh").textContent = formatFreshnessTimestamp(state.lastAttemptSec);
         const lastValid = Math.max(0, ...state.validQuotaReadings.values());
@@ -4217,7 +4424,7 @@
       function restoreDialogOpener(dialog) {
         const opener = dialogOpeners.get(dialog);
         dialogOpeners.delete(dialog);
-        if (opener?.isConnected && !$$("dialog[open]").length) opener.focus();
+        if (opener?.isConnected && (!$("dialog[open]") || opener.closest("dialog[open]"))) opener.focus();
       }
       function closeDialog(dialog) {
         if (dialog.open) dialog.close();
@@ -4240,17 +4447,35 @@
       const pendingDialog = $("#pending-dialog");
       const historyDialog = $("#history-dialog");
       const exitDialog = $("#exit-dialog");
-      for (const d of [settingsDialog, connectionsDialog, turingDialog, pendingDialog, historyDialog, exitDialog]) {
+      const welcomeDialog = $("#welcome-dialog");
+      const trayDialog = $("#lab-tray-dialog");
+      let settingsOpener = $("#settings-open");
+      const dialogs = [settingsDialog, connectionsDialog, turingDialog, pendingDialog, historyDialog, exitDialog, welcomeDialog, trayDialog];
+      for (const d of dialogs) {
         bindDialogFocusReturn(d);
       }
 
+      function setLabPanelView(view) {
+        closeCardMenu(false);
+        state.panelView = view;
+        syncAllControls();
+        $(view === "visible" ? "#lab-open-settings" : "#lab-open-tray").focus();
+      }
+
+      function openExitDialog(opener) {
+        $("#exit-startup-checkbox").checked = state.startupEnabled;
+        showDialogWithOpener(exitDialog, opener);
+        $("#exit-cancel").focus();
+      }
+
       function openSettingsDialog(tab = state.activeSettingsTab, opener = $("#settings-open")) {
+        settingsOpener = opener?.getClientRects().length ? opener : $("#lab-open-settings");
         activateSettingsTab(tab);
         renderProviderConnectionSettings();
         renderProviderCardSettings();
         renderTuringProviderChips();
         syncAllControls();
-        showDialogWithOpener(settingsDialog, opener);
+        showDialogWithOpener(settingsDialog, settingsOpener);
         $(`#settings-tab-${state.activeSettingsTab}`)?.focus();
       }
 
@@ -4260,7 +4485,7 @@
         hideConnectionEditor();
         renderConnectionsDialog();
         $("#connections-status").textContent = "";
-        showDialogWithOpener(connectionsDialog, cameFromSettings ? $("#settings-open") : opener);
+        showDialogWithOpener(connectionsDialog, cameFromSettings ? settingsOpener : opener);
         if (openEditor) {
           showConnectionEditor(null, providerId);
         } else if (focusId) {
@@ -4275,7 +4500,7 @@
         const cameFromSettings = settingsDialog.open;
         if (cameFromSettings) closeDialogQuietly(settingsDialog);
         renderTuringSim();
-        showDialogWithOpener(turingDialog, cameFromSettings ? $("#settings-open") : opener);
+        showDialogWithOpener(turingDialog, cameFromSettings ? settingsOpener : opener);
         $("#turing-sim-orientation").focus();
       }
 
@@ -4347,9 +4572,8 @@
 
       function resetLab() {
         closeCardMenu(false);
-        for (const d of [settingsDialog, connectionsDialog, turingDialog, pendingDialog, historyDialog, exitDialog]) {
-          if (d.open) d.close();
-        }
+        clearProviderDrag();
+        dialogs.forEach(closeDialogQuietly);
         Object.assign(state, createInitialState());
         applyScenario("healthy", { announce: false });
         activateSettingsTab("geral");
@@ -4361,8 +4585,7 @@
       function simulateRefresh(customNotice = null) {
         const btn = $("#refresh-providers");
         btn.classList.add("is-refreshing");
-        state.pollCounter += 1;
-        state.lastAttemptSec = state.nowSec + state.pollCounter * 15;
+        state.lastAttemptSec += state.refreshIntervalSeconds;
         // In stale/unavailable scenarios, valid reading timestamp MUST NOT advance!
         for (const id of ORDER) {
           const quota = state.providerQuotas.get(id);
@@ -4395,6 +4618,30 @@
 
       // ----------------------------------------------------------- Event Wiring
       $("#lab-scenario").addEventListener("change", (ev) => applyScenario(ev.target.value));
+      $("#lab-open-settings").addEventListener("click", (ev) => openSettingsDialog(state.activeSettingsTab, ev.currentTarget));
+      $("#lab-open-welcome").addEventListener("click", (ev) => {
+        welcomeSelection.clear();
+        state.visibleProviders.forEach((id) => welcomeSelection.add(id));
+        renderLabWelcome();
+        showDialogWithOpener(welcomeDialog, ev.currentTarget);
+        $("#welcome-ready-list input, #welcome-more-grid input")?.focus();
+      });
+      $("#close-welcome").addEventListener("click", () => closeDialog(welcomeDialog));
+      $("#welcome-manage-connections").addEventListener("click", (ev) => openConnectionsDialog(null, ev.currentTarget));
+      $("#welcome-verify-all").addEventListener("click", () => {
+        const valid = [...welcomeSelection].filter((id) => quotaReadingState(state.providerQuotas.get(id)) === "live").length;
+        $("#welcome-status").textContent = `${valid} de ${welcomeSelection.size} com leitura válida no cenário atual.`;
+      });
+      $("#welcome-continue").addEventListener("click", () => {
+        if (!welcomeSelection.size) return;
+        state.visibleProviders = state.providerOrder.filter((id) => welcomeSelection.has(id));
+        state.page = 0;
+        state.turingPage = 0;
+        state.panelView = "visible";
+        closeDialog(welcomeDialog);
+        renderAll();
+        announceLab("Provedores aplicados ao painel simulado.");
+      });
       $("#lab-open-turing").addEventListener("click", () => openTuringDialog($("#lab-open-turing")));
       $("#lab-width-toggle").addEventListener("click", () => {
         state.narrowPreview = !state.narrowPreview;
@@ -4402,6 +4649,40 @@
         announceLab(state.narrowPreview ? "Prévia em largura estreita (410 px) ativada." : "Largura desktop restaurada.");
       });
       $("#lab-reset").addEventListener("click", resetLab);
+
+      // Simulated tray and dock
+      $("#lab-open-tray").addEventListener("click", (ev) => {
+        showDialogWithOpener(trayDialog, ev.currentTarget);
+        $("#lab-tray-restore").focus();
+      });
+      $("#lab-close-tray").addEventListener("click", () => closeDialog(trayDialog));
+      $("#lab-restore-panel").addEventListener("click", () => setLabPanelView("visible"));
+      $("#lab-tray-restore").addEventListener("click", () => {
+        closeDialogQuietly(trayDialog);
+        setLabPanelView("visible");
+      });
+      $("#lab-tray-settings").addEventListener("click", () => {
+        closeDialogQuietly(trayDialog);
+        openSettingsDialog("geral", $("#lab-open-tray"));
+      });
+      $("#lab-tray-refresh").addEventListener("click", () => {
+        closeDialog(trayDialog);
+        simulateRefresh();
+      });
+      $("#lab-tray-exit").addEventListener("click", () => {
+        closeDialogQuietly(trayDialog);
+        openExitDialog($("#lab-open-tray"));
+      });
+      $("#lab-dock-toggle").addEventListener("click", () => {
+        state.dockExpanded = !state.dockExpanded;
+        renderLabDock();
+      });
+      $("#lab-dock-pin").addEventListener("click", () => {
+        state.dockPinned = !state.dockPinned;
+        state.dockExpanded = true;
+        syncAllControls();
+      });
+      $("#lab-dock-settings").addEventListener("click", (ev) => openSettingsDialog("geral", ev.currentTarget));
 
       // Header actions
       $("#pending-open").addEventListener("click", () => openPendingDialog($("#pending-open")));
@@ -4415,20 +4696,28 @@
       $("#position-lock-header").addEventListener("click", () => $("#position-lock-toggle").click());
       $("#pin-toggle").addEventListener("click", () => { state.pinned = !state.pinned; syncAllControls(); });
       $("#pin-settings-toggle").addEventListener("click", () => { state.pinned = !state.pinned; syncAllControls(); $("#settings-status").textContent = "Preferência de topo atualizada."; });
+      $("#startup-toggle").addEventListener("click", () => { state.startupEnabled = !state.startupEnabled; syncAllControls(); });
       $("#position-lock-toggle").addEventListener("click", () => { state.positionLocked = !state.positionLocked; syncAllControls(); $("#settings-status").textContent = "Bloqueio de posição atualizado."; });
       $("#show-header-toggle").addEventListener("click", () => { state.showHeader = !state.showHeader; syncAllControls(); });
       $("#compact-toggle").addEventListener("click", () => { state.compact = !state.compact; syncAllControls(); });
       $("#panel-resolution").addEventListener("change", (ev) => { state.compact = ev.target.value === "compact"; syncAllControls(); });
-      $("#minimize-header").addEventListener("click", () => announceLab("Minimizar para a bandeja é simulado no laboratório."));
-      $("#minimize-window").addEventListener("click", () => { $("#settings-status").textContent = "Minimizar para a bandeja é simulado no laboratório."; });
+      $("#minimize-header").addEventListener("click", () => setLabPanelView("minimized"));
+      $("#minimize-window").addEventListener("click", () => {
+        closeDialogQuietly(settingsDialog);
+        setLabPanelView("minimized");
+      });
       $("#refresh-providers").addEventListener("click", () => simulateRefresh());
       $("#refresh-now").addEventListener("click", () => simulateRefresh());
       $("#settings-open").addEventListener("click", () => openSettingsDialog(state.activeSettingsTab, $("#settings-open")));
       $("#close-settings").addEventListener("click", () => closeDialog(settingsDialog));
-      $("#exit-app").addEventListener("click", () => showDialogWithOpener(exitDialog, $("#exit-app")));
+      $("#exit-app").addEventListener("click", (ev) => openExitDialog(ev.currentTarget));
       $("#close-exit").addEventListener("click", () => closeDialog(exitDialog));
       $("#exit-cancel").addEventListener("click", () => closeDialog(exitDialog));
-      $("#exit-confirm").addEventListener("click", () => { closeDialog(exitDialog); announceLab("Encerramento simulado (nenhum processo encerrado no laboratório)."); });
+      $("#exit-confirm").addEventListener("click", () => {
+        state.startupEnabled = $("#exit-startup-checkbox").checked;
+        closeDialogQuietly(exitDialog);
+        setLabPanelView("closed");
+      });
 
       // Loft pagination
       $("#previous").addEventListener("click", () => { state.page = Math.max(0, state.page - 1); renderScene(); renderCards(); });
@@ -4452,9 +4741,13 @@
       // Settings controls
       $("#dock-enabled-toggle").addEventListener("click", () => { state.dockEnabled = !state.dockEnabled; syncAllControls(); $("#settings-status").textContent = state.dockEnabled ? "Barra lateral ativada (simulado)." : "Barra lateral desligada."; });
       $("#dock-pinned-toggle").addEventListener("click", () => { state.dockPinned = !state.dockPinned; syncAllControls(); });
-      $("#dock-monitor").addEventListener("change", (ev) => { state.dockMonitor = ev.target.value; });
-      $("#dock-edge").addEventListener("change", (ev) => { state.dockEdge = ev.target.value; });
-      $("#dock-style").addEventListener("change", (ev) => { state.dockStyle = ev.target.value; });
+      $("#dock-monitor").addEventListener("change", (ev) => { state.dockMonitor = ev.target.value; renderLabDock(); });
+      $("#dock-edge").addEventListener("change", (ev) => { state.dockEdge = ev.target.value; renderLabDock(); });
+      $("#dock-style").addEventListener("change", (ev) => {
+        state.dockStyle = ev.target.value;
+        state.dockExpanded = state.dockStyle === "classic";
+        renderLabDock();
+      });
       $("#refresh-interval").addEventListener("change", (ev) => { state.refreshIntervalSeconds = Number(ev.target.value); $("#settings-status").textContent = "Intervalo atualizado no laboratório."; });
 
       $("#show-five-hour-toggle").addEventListener("click", () => { state.showFiveHour = !state.showFiveHour; renderAll(); });
@@ -4504,8 +4797,13 @@
       $("#add-connection-quick").addEventListener("click", () => openConnectionsDialog(null, $("#add-connection-quick"), true));
       $("#close-connections").addEventListener("click", () => closeDialog(connectionsDialog));
       $("#connections-settings").addEventListener("click", () => {
+        if (welcomeDialog.open) {
+          closeDialog(connectionsDialog);
+          renderLabWelcome();
+          return;
+        }
         closeDialogQuietly(connectionsDialog);
-        openSettingsDialog("conexoes", $("#settings-open"));
+        openSettingsDialog("conexoes", settingsOpener);
       });
       $("#add-connection").addEventListener("click", () => showConnectionEditor());
       $("#cancel-connection").addEventListener("click", hideConnectionEditor);
@@ -4577,7 +4875,7 @@
       });
       $("#turing-sim-back").addEventListener("click", () => {
         closeDialogQuietly(turingDialog);
-        openSettingsDialog("tela-usb", $("#settings-open"));
+        openSettingsDialog("tela-usb", settingsOpener);
       });
       $("#close-turing-sim").addEventListener("click", () => closeDialog(turingDialog));
 
