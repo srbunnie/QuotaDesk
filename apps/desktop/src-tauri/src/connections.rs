@@ -310,6 +310,20 @@ impl LocalDatabase {
     pub fn set_enabled(&self, id: String, enabled: bool) -> Result<(), String> {
         let mut connection = self.lock();
         let transaction = connection.transaction().map_err(db_error)?;
+        if enabled {
+            let (provider, option) = transaction
+                .query_row(
+                    "SELECT provider_id, option_id FROM provider_connections WHERE id = ?1",
+                    [&id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()
+                .map_err(db_error)?
+                .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
+            if find_option(&provider, &option).is_none() {
+                return Err("Esta integração está pausada".into());
+            }
+        }
         let changed = transaction
             .execute(
                 "UPDATE provider_connections SET enabled = ?2 WHERE id = ?1",
@@ -431,7 +445,7 @@ pub async fn verify_provider_connection(
     if !verification_is_implemented(&connection.provider_id, &connection.option_id) {
         return Ok(ConnectionVerification {
             connected: false,
-            message: "Verificador local não disponível para este método".into(),
+            message: "Consulta indisponível para esta integração. As preferências e a opção de remover foram preservadas.".into(),
         });
     }
     let result = match (
@@ -448,19 +462,10 @@ pub async fn verify_provider_connection(
             .await
             .map_err(crate::antigravity::ReadError::message)
             .and_then(|snapshot| quota_for_verification(snapshot.quota)),
-        ("magnific", "credits") | ("openrouter", "credits") => mcp_cache
+        ("openrouter", "credits") => mcp_cache
             .verify_connection(&db, &connection)
             .await
             .and_then(quota_for_verification),
-        ("cursor", "subscription") => crate::cursor::read_quota()
-            .await
-            .map(|windows| (windows, false)),
-        ("kimi", "subscription") => crate::kimi::read_quota()
-            .await
-            .map(|windows| (windows, false)),
-        ("opencode", "subscription") => crate::opencode::read_quota()
-            .await
-            .map(|windows| (windows, false)),
         ("claude", "api") => fetch_anthropic_cost(&db, &connection)
             .await
             .and_then(quota_for_verification),
@@ -729,10 +734,6 @@ fn verification_is_implemented(provider_id: &str, option_id: &str) -> bool {
             | ("claude", "subscription")
             | ("claude", "api")
             | ("antigravity", "subscription")
-            | ("cursor", "subscription")
-            | ("kimi", "subscription")
-            | ("opencode", "subscription")
-            | ("magnific", "credits")
             | ("openrouter", "credits")
     )
 }
@@ -901,6 +902,28 @@ mod tests {
         }
         assert!(!verification_is_implemented("figma", "credits"));
         assert!(!verification_is_implemented("claude", "unknown"));
+    }
+
+    #[test]
+    fn legacy_paused_connections_can_be_disabled_and_removed_but_not_reactivated() {
+        let (db, folder) = temporary_database();
+        let id = "legacy-magnific".to_owned();
+        db.lock()
+            .execute(
+                "INSERT INTO provider_connections
+                 (id, provider_id, option_id, display_name, billing_mode, enabled, created_at)
+                 VALUES (?1, 'magnific', 'credits', 'Magnific', 'credits', 1, 0)",
+                [&id],
+            )
+            .unwrap();
+        assert_eq!(db.list().unwrap().len(), 1);
+        db.set_enabled(id.clone(), false).unwrap();
+        assert!(db.set_enabled(id.clone(), true).is_err());
+        assert!(!db.list().unwrap()[0].enabled);
+        db.remove(id).unwrap();
+        assert!(db.list().unwrap().is_empty());
+        drop(db);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

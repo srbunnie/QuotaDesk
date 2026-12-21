@@ -144,67 +144,7 @@ impl ProviderRegistry {
                             "subscription",
                             "Conta Google",
                             "subscription",
-                            "Cotas via servidor local do Antigravity",
-                            false,
-                        )]
-                    },
-                }),
-                Box::new(BuiltinQuotaProvider {
-                    id: "cursor",
-                    display_name: "Cursor",
-                    capabilities: ProviderCapabilities {
-                        supports_multiple_instances: false,
-                        supports_quota_windows: true,
-                        supports_live_activity: false,
-                        supports_oauth_mcp: false,
-                        experimental_local_probe: false,
-                    },
-                    options: || {
-                        vec![ConnectionOption::new(
-                            "subscription",
-                            "Assinatura Cursor",
-                            "subscription",
-                            "Cotas do período via sessão local do Cursor",
-                            false,
-                        )]
-                    },
-                }),
-                Box::new(BuiltinQuotaProvider {
-                    id: "kimi",
-                    display_name: "Kimi Code",
-                    capabilities: ProviderCapabilities {
-                        supports_multiple_instances: false,
-                        supports_quota_windows: true,
-                        supports_live_activity: false,
-                        supports_oauth_mcp: false,
-                        experimental_local_probe: false,
-                    },
-                    options: || {
-                        vec![ConnectionOption::new(
-                            "subscription",
-                            "Assinatura Kimi",
-                            "subscription",
-                            "Cotas rolling/semanal via sessão local do Kimi CLI",
-                            false,
-                        )]
-                    },
-                }),
-                Box::new(BuiltinQuotaProvider {
-                    id: "opencode",
-                    display_name: "OpenCode",
-                    capabilities: ProviderCapabilities {
-                        supports_multiple_instances: false,
-                        supports_quota_windows: true,
-                        supports_live_activity: false,
-                        supports_oauth_mcp: false,
-                        experimental_local_probe: false,
-                    },
-                    options: || {
-                        vec![ConnectionOption::new(
-                            "subscription",
-                            "Assinatura OpenCode Go",
-                            "subscription",
-                            "Cotas rolling, semanal e mensal via sessão local do OpenCode",
+                            "Cotas via comando oficial do Antigravity CLI",
                             false,
                         )]
                     },
@@ -212,26 +152,6 @@ impl ProviderRegistry {
                 Box::new(BuiltinQuotaProvider {
                     id: "openrouter",
                     display_name: "OpenRouter",
-                    capabilities: ProviderCapabilities {
-                        supports_multiple_instances: false,
-                        supports_quota_windows: false,
-                        supports_live_activity: false,
-                        supports_oauth_mcp: true,
-                        experimental_local_probe: false,
-                    },
-                    options: || {
-                        vec![ConnectionOption::new(
-                            "credits",
-                            "Créditos",
-                            "credits",
-                            "Saldo via MCP oficial, após conexão OAuth explícita",
-                            false,
-                        )]
-                    },
-                }),
-                Box::new(BuiltinQuotaProvider {
-                    id: "magnific",
-                    display_name: "Magnific",
                     capabilities: ProviderCapabilities {
                         supports_multiple_instances: false,
                         supports_quota_windows: false,
@@ -402,23 +322,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_registry_exposes_all_five_connection_providers() {
+    fn builtin_registry_exposes_only_supported_connection_providers() {
         let registry = ProviderRegistry::builtin();
         let catalog = registry.catalog();
         let ids: Vec<&str> = catalog.iter().map(|entry| entry.id).collect();
-        assert_eq!(
-            ids,
-            vec![
-                "claude",
-                "codex",
-                "antigravity",
-                "cursor",
-                "kimi",
-                "opencode",
-                "openrouter",
-                "magnific"
-            ]
-        );
+        assert_eq!(ids, vec!["claude", "codex", "antigravity", "openrouter"]);
         assert!(
             registry
                 .get("antigravity")

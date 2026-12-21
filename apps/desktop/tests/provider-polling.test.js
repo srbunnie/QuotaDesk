@@ -30,9 +30,9 @@ function runPolling({ panelVisible, turingProviders }) {
   return refreshed.sort();
 }
 
-test("the hidden panel still refreshes the quotas selected for Turing", () => {
+test("the hidden panel refreshes supported Turing quotas and skips paused integrations", () => {
   const turingProviders = ["codex", "claude", "magnific", "openrouter"];
-  assert.deepEqual(runPolling({ panelVisible: false, turingProviders }), [...turingProviders].sort());
+  assert.deepEqual(runPolling({ panelVisible: false, turingProviders }), ["claude", "codex", "openrouter"]);
 });
 
 test("a hidden panel without Turing does not refresh provider quotas", () => {
@@ -41,7 +41,7 @@ test("a hidden panel without Turing does not refresh provider quotas", () => {
 
 test("a provider visible in both outputs is queried only once per polling cycle", () => {
   assert.deepEqual(runPolling({ panelVisible: true, turingProviders: ["codex", "antigravity"] }),
-    ["antigravity", "claude", "codex", "magnific", "openrouter"]);
+    ["antigravity", "claude", "codex", "openrouter"]);
 });
 test("Turing timers are armed only while an output is active and animation stays optional", () => {
   const start = source.indexOf("function scheduleTuringPaging(");

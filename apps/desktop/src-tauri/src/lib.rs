@@ -25,12 +25,9 @@ mod claude_hooks;
 mod codex;
 mod connections;
 mod credential_store;
-mod cursor;
 mod figma;
 mod history;
-mod kimi;
 mod mcp;
-mod opencode;
 mod profile_storage;
 mod provider_core;
 mod renewals;
@@ -1815,7 +1812,6 @@ async fn provider_statuses(app: tauri::AppHandle, force: bool) -> Result<Provide
             claude_snapshot,
             claude_hooks.activity(now),
         );
-        let (magnific_state, magnific_detail) = mcp_cache.connection_status(&database, "magnific");
         let (openrouter_state, openrouter_detail) =
             mcp_cache.connection_status(&database, "openrouter");
         let providers = vec![
@@ -1824,9 +1820,9 @@ async fn provider_statuses(app: tauri::AppHandle, force: bool) -> Result<Provide
             ProviderStatus {
                 id: "magnific",
                 name: "Magnific",
-                state: magnific_state,
-                detail: magnific_detail,
-                source: "MCP OAuth · account_balance".into(),
+                state: "unknown",
+                detail: "Integração pausada".into(),
+                source: "Consulta indisponível".into(),
                 updated_at: None,
             },
             ProviderStatus {
@@ -1939,60 +1935,6 @@ async fn codex_quota(
     let snapshot = state.snapshot();
     notifications.observe("codex", "Codex", &snapshot);
     history::record_snapshot_in_background(&database, "codex", None, &snapshot);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-async fn cursor_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, cursor::CursorQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("cursor", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do Cursor".into()),
-            ..codex::QuotaSnapshot::default()
-        });
-    }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "cursor", None, &snapshot);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-async fn kimi_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, kimi::KimiQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("kimi", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do Kimi Code".into()),
-            ..codex::QuotaSnapshot::default()
-        });
-    }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "kimi", None, &snapshot);
-    Ok(snapshot)
-}
-
-#[tauri::command]
-async fn opencode_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, opencode::OpenCodeQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("opencode", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do OpenCode Go".into()),
-            ..codex::QuotaSnapshot::default()
-        });
-    }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "opencode", None, &snapshot);
     Ok(snapshot)
 }
 
@@ -2380,7 +2322,8 @@ async fn search_weather_places(
     query: String,
     language: Option<String>,
 ) -> Result<Vec<weather::WeatherLocation>, String> {
-    weather::search_places(&query, language.as_deref().unwrap_or("pt")).await
+    let _ = (query, language);
+    Err("Clima online pausado durante a revisão de privacidade".into())
 }
 
 /// Saves a place picked from the search or typed as coordinates; it makes no network request.
@@ -2450,27 +2393,15 @@ fn set_weather_enabled(
     enabled: bool,
     state: tauri::State<'_, WindowPreferencesState>,
 ) -> Result<bool, String> {
-    state.remember_weather_enabled(enabled)
+    if enabled {
+        return Err("Clima online pausado durante a revisão de privacidade".into());
+    }
+    state.remember_weather_enabled(false)
 }
 
 #[tauri::command]
-async fn refresh_weather(
-    state: tauri::State<'_, WindowPreferencesState>,
-) -> Result<Option<weather::WeatherSnapshot>, String> {
-    let preferences = state.snapshot();
-    if !preferences.weather_enabled {
-        return Ok(None);
-    }
-    let (Some(city), Some(latitude), Some(longitude)) = (
-        preferences.weather_city,
-        preferences.weather_latitude,
-        preferences.weather_longitude,
-    ) else {
-        return Ok(None);
-    };
-    weather::fetch_weather_cached(&city, latitude, longitude)
-        .await
-        .map(Some)
+fn refresh_weather() -> Option<weather::WeatherSnapshot> {
+    None
 }
 
 #[tauri::command]
@@ -3325,9 +3256,6 @@ pub fn run() {
             usage_history,
             codex_token_usage,
             codex_quota,
-            cursor_quota,
-            kimi_quota,
-            opencode_quota,
             claude_quota,
             claude::configure_claude_status_line,
             claude::claude_t3_source_enabled,
@@ -3418,9 +3346,6 @@ pub fn run() {
             ));
             app.manage(database);
             app.manage(codex::CodexQuotaCache::default());
-            app.manage(cursor::CursorQuotaCache::default());
-            app.manage(kimi::KimiQuotaCache::default());
-            app.manage(opencode::OpenCodeQuotaCache::default());
             app.manage(antigravity::AntigravityQuotaCache::default());
             app.manage(figma::FigmaHealthCache::default());
             app.manage(mcp::McpQuotaCache::default());

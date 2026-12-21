@@ -31,15 +31,15 @@ Nas configurações, **Avisos** controla as notificações locais quando uma ses
 
 O intervalo de consulta dos providers pode ser ajustado localmente para 15, 30 ou 60 segundos, reduzindo as leituras periódicas. A preferência fica no arquivo local de configurações; a cadência de oito segundos da tela Turing e os caches próprios de cada provider não mudam.
 
-Também é possível solicitar uma atualização imediatamente pelo botão ↻ na janela ou com F5, como no WinForms. A ação relê Codex, Claude e Antigravity nas fontes locais. Magnific, OpenRouter e o status público do Figma mantêm seus caches próprios para evitar consultas remotas repetidas.
+Também é possível solicitar uma atualização imediatamente pelo botão ↻ na janela ou com F5, como no WinForms. A ação relê Codex, Claude e Antigravity nas fontes locais. O OpenRouter e o status público do Figma mantêm seus caches próprios para evitar consultas remotas repetidas.
 
 A consulta periódica de cotas inclui os provedores do painel visível e os selecionados em uma saída Turing ativa. Ao reexibir o painel, o QuotaDesk atualiza os dados visíveis. Os caches dos provedores continuam limitando a frequência de consulta das fontes.
 
-Uma conexão local do Antigravity permite consultar cotas e atividade do servidor loopback do próprio aplicativo; a atividade alimenta a pose do escritório voxel. A descoberta usa processo/porta locais, mantém o token CSRF apenas em memória durante a consulta, não segue redirects e limita a resposta a 4 MiB. Os grupos de modelos podem ser alternados no cartão e a escolha fica salva nas preferências locais, com troca automática para o grupo cujo uso aumentou fora dos 30 minutos após uma escolha manual.
+No Windows, o QuotaDesk lê as cotas do Antigravity com o comando oficial `agy usage --json`. O cartão mostra os grupos e janelas quando a CLI retorna uma leitura. Os grupos de modelos podem ser alternados no cartão e a escolha fica salva nas preferências locais, com troca automática para o grupo cujo uso aumentou fora dos 30 minutos após uma escolha manual.
 
 O cartão Figma consulta somente o componente público “Figma Agent” na página de status oficial, no máximo uma vez por hora (ou a cada cinco minutos após falha). Essa consulta revela ao serviço do Figma apenas o acesso usual à página pública; não envia conta, credenciais ou dados de uso. Créditos individuais e execução de tarefas não são expostos por essa API.
 
-Magnific e OpenRouter usam OAuth/MCP iniciado pelo botão Conectar da conexão local. O retorno OAuth escuta apenas `127.0.0.1`, a URL de autorização precisa ser HTTPS e os únicos métodos chamados são `account_balance` e `get-credits`. Tokens OAuth ficam criptografados por DPAPI na linha SQLite da conexão; o saldo Magnific fica em cache por 15 minutos e o OpenRouter por 1 hora. Atualizações de fundo não iniciam login nem chamam modelos.
+O OpenRouter usa OAuth no navegador e consulta somente saldo pelo MCP oficial. Magnific, Cursor, Kimi Code e OpenCode Go estão pausados.
 
 A tela Turing 3,5 polegadas pode ser ativada em Configurações › Tela USB. O Tauri localiza o dispositivo serial CH340 e envia uma composição 320×480 RGB565 com apenas os escritórios voxel dos providers visíveis, em páginas de até três salas. Só há paginação quando mais de três providers estão visíveis. O passo de animação é 125 ms e a composição só é recodificada quando a pose muda (a cada sete passos, cerca de 875 ms); quadros iguais não geram tráfego serial e mudanças pequenas são agrupadas em blocos de 16 px, com quadro completo quando mais de 60% mudou. Uma falha pausa novas tentativas por cinco segundos; o botão de busca tenta imediatamente. As páginas continuam alternando a cada oito segundos. Nas configurações é possível consultar a conexão, procurar a tela novamente e selecionar retrato ou paisagem. A tela não recebe dashboard. A conexão é local e fica desligada por padrão.
 
@@ -48,7 +48,7 @@ A tela Turing 3,5 polegadas pode ser ativada em Configurações › Tela USB. O 
 As configurações têm sete abas.
 
 - **Geral** reúne o comportamento da janela, o modo compacto, a barra lateral e o intervalo de consulta. A hora do último ciclo e a hora da leitura de cota válida mais recente aparecem separadas.
-- **Conexões** informa quais contas estão vinculadas e se há leitura válida, desatualizada ou indisponível. Use **Gerenciar** para configurar ou verificar uma conexão. O catálogo marca Cursor, Kimi e OpenCode como experimentais, sem cartão nesta versão.
+- **Conexões** informa quais contas estão vinculadas e se há leitura válida, desatualizada ou indisponível. Use **Gerenciar** para configurar ou verificar uma conexão. Novas conexões de Cursor, Kimi, OpenCode Go e Magnific estão desativadas. Conexões anteriores continuam disponíveis para remoção.
 - **Cartões** controla quais ferramentas aparecem e em que ordem, por arraste ou pelas setas no controle de ordem. Também controla a exibição das janelas de cinco horas, semanais, créditos e custo de API.
 - **Tela USB** reúne a conexão da Turing, a prévia, a orientação, a página, a escala e os provedores exibidos.
 - **Aparência** controla o escritório, o clima, as animações, a escala e a tipografia.
@@ -67,11 +67,9 @@ O **Histórico de uso** de um cartão oferece um gráfico e a opção **Amostras
 
 As escolhas ficam salvas no perfil. As barras mostram um marcador de ritmo: onde o uso estaria se a cota fosse gasta por igual até a renovação. No visual Retrô, cada cartão mostra uma janela grande (as bolinhas alternam entre 5 h e semanal), a outra numa barra fina e a caixa "RENOVA EM".
 
-## Clima (opcional)
+## Clima
 
-Em Configurações › Aparência › Clima, a pessoa busca a cidade pelo nome, em qualquer lugar do planeta, e escolhe na lista (com estado e país, para separar homônimos). Também pode digitar coordenadas (`-23.55, -46.63`), que são salvas sem passar pela busca. Escolher o local liga o clima; o interruptor desliga. A temperatura pode ser em °C ou °F. Com o clima ligado, as janelas do escritório mostram o tempo real: nuvens pela cobertura, garoa, chuva, tempestade com relâmpago, neve e neblina, sobre o céu da hora do dia.
-
-O serviço é gratuito e sem conta: a busca usa a Geocoding API do Open-Meteo, e a previsão usa o Open-Meteo. Se ele responder com sobrecarga, o app tenta de novo uma vez e então usa o MET Norway (`api.met.no`). Os dados de ambos são CC BY 4.0. Só saem do computador o nome digitado na busca e, a cada 30 minutos, as coordenadas arredondadas a duas casas (cerca de 1 km). O pedido ao MET Norway leva um User-Agent com o nome do app e o endereço do repositório, sem dado pessoal.
+A previsão online está pausada. A cena continua usando a hora local. Local e unidade continuam guardados no perfil.
 
 ## Barra lateral
 

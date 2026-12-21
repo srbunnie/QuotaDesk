@@ -797,7 +797,6 @@ function scheduleProviderPolling(seconds) {
       if (needsQuota("antigravity")) void refreshAntigravity();
     }, interval),
     setInterval(() => {
-      if (needsQuota("magnific")) void refreshMcpQuota("magnific");
       if (needsQuota("openrouter")) void refreshMcpQuota("openrouter");
     }, Math.max(60000, interval)),
   ];
@@ -1051,7 +1050,6 @@ function refreshOneProvider(id) {
   if (id === "codex") return refreshProviderQuota("codex", "codex_quota", true);
   if (id === "claude") return refreshProviderQuota("claude", "claude_quota", true);
   if (id === "antigravity") return refreshAntigravity(true);
-  if (id === "cursor" || id === "kimi" || id === "opencode") return refreshProviderQuota(id, `${id}_quota`, true);
   if (id === "figma") return refreshFigmaHealth();
   if (id === "magnific" || id === "openrouter") return refreshMcpQuota(id);
   return Promise.resolve();
@@ -1098,7 +1096,7 @@ function openCardMenu(id, button) {
   if (id !== "figma") items.push(menuItem("Histórico de uso…", () => openHistoryDialog(id, button)));
   if (id === "claude") items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
     { hint: "O app Claude só registra a cota a cada ~15 min e enquanto está aberto; o Claude Code no terminal informa a cota exata." }));
-  if (id === "magnific" || id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
+  if (id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
   if (!hasReading) items.push(menuItem(`Como conectar: ${labels[id]}…`, () => window.__TAURI__.core.invoke("open_guide", { topic: `connect-${id}` })));
   if (id === "claude") {
     const count = pendingSessions.length;
@@ -1594,6 +1592,11 @@ function applyDemoData() {
 }
 async function refreshMcpQuota(providerId) {
   if (uiDemoMode) return;
+  if (providerId === "magnific") {
+    const paused = providerCards.get(providerId);
+    if (paused) showQuotaReadFailure(paused, "Integração Magnific pausada");
+    return;
+  }
   const card = providerCards.get(providerId);
   if (!card) return;
   try {
@@ -1636,12 +1639,8 @@ function groupForWindow(window) {
 function applyAntigravitySnapshot(card, snapshot) {
   providerStates.set("antigravity", snapshot.activity_state);
   card.card.dataset.state = snapshot.activity_state;
-  // Antigravity 2.34+ hides its session token; without its discovery file say so instead of a generic "no signal".
-  const tokenProtected = snapshot.source_state === "token_protected";
-  card.detail.textContent = tokenProtected
-    ? "Antigravity aberto · servidor local não encontrado"
-    : `${stateLabels[snapshot.activity_state] ?? "Sem sinal"} · ${snapshot.activity_detail}`;
-  card.card.title = tokenProtected && snapshot.quota.error ? snapshot.quota.error : "Servidor local do Antigravity em loopback";
+  card.detail.textContent = snapshot.activity_detail;
+  card.card.title = snapshot.quota.error ?? "CLI oficial do Antigravity";
   const groups = [...new Set((snapshot.quota.windows ?? []).map(groupForWindow))];
   if (lastAntigravitySnapshot && Date.now() - lastManualGroupStep >= 30 * 60 * 1000) {
     const previous = new Map(lastAntigravitySnapshot.quota.windows.map((window) => [window.label, window.used_percent]));
@@ -1664,27 +1663,18 @@ function applyAntigravitySnapshot(card, snapshot) {
     });
   } else if (!(snapshot.quota.windows ?? []).length) {
     renderQuota(card, snapshot.quota);
-    if (tokenProtected) {
-      for (const remaining of card.limits.querySelectorAll(".quota-row.is-unknown .quota-footer span:first-child")) remaining.textContent = "Arquivo de descoberta ausente";
-    }
     const reconnect = document.createElement("button");
     reconnect.type = "button";
     reconnect.className = "welcome-mini-btn";
-    reconnect.textContent = tokenProtected ? "Verificar de novo" : "Reconectar";
+    reconnect.textContent = "Tentar novamente";
     reconnect.addEventListener("click", async () => {
       reconnect.disabled = true;
-      reconnect.textContent = tokenProtected ? "Verificando…" : "Reconectando…";
+      reconnect.textContent = "Consultando…";
       await refreshAntigravity(true);
     });
     card.limits.append(reconnect);
   } else {
     renderQuota(card, snapshot.quota);
-  }
-  if (tokenProtected && snapshot.quota.error) {
-    const note = document.createElement("small");
-    note.className = "quota-stale";
-    note.textContent = snapshot.quota.error;
-    card.limits.append(note);
   }
   if (preferencesLoaded && antigravityGroup !== lastPersistedAntigravityGroup) {
     lastPersistedAntigravityGroup = antigravityGroup;
@@ -2445,9 +2435,10 @@ function renderConnections() {
   for (const connection of connections) {
     const provider = connectionCatalog.find((item) => item.id === connection.providerId);
     const option = provider?.options.find((item) => item.id === connection.optionId);
-    const verified = verificationResults.get(connection.id);
+    const paused = !option;
+    const verified = paused ? null : verificationResults.get(connection.id);
     const row = document.createElement("div");
-    row.className = `connection-row${connection.enabled ? "" : " is-disabled"}`;
+    row.className = `connection-row${connection.enabled && !paused ? "" : " is-disabled"}`;
     row.dataset.connectionId = connection.id;
 
     const top = document.createElement("div");
@@ -2455,7 +2446,8 @@ function renderConnections() {
 
     const enabled = document.createElement("input");
     enabled.type = "checkbox";
-    enabled.checked = connection.enabled;
+    enabled.checked = connection.enabled && !paused;
+    enabled.disabled = paused;
     enabled.setAttribute("aria-label", `Ativar ${connection.displayName}`);
     enabled.addEventListener("change", async () => {
       try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); void refreshAllProviders(false); }
@@ -2488,7 +2480,10 @@ function renderConnections() {
     info.append(titleLine, detail);
 
     const statusPillEl = document.createElement("span");
-    if (!connection.enabled) {
+    if (paused) {
+      statusPillEl.className = "connection-status-pill is-off";
+      statusPillEl.textContent = "Pausada";
+    } else if (!connection.enabled) {
       statusPillEl.className = "connection-status-pill is-off";
       statusPillEl.textContent = "Desativada";
     } else if (verified) {
@@ -2547,7 +2542,7 @@ function renderConnections() {
     }
     const canReadConsumption = connection.optionId === "subscription" ||
       ((connection.optionId === "api" || connection.optionId === "credits") && connection.hasSecret);
-    if (canReadConsumption) {
+    if (!paused && canReadConsumption) {
       const verify = element("button", "", "Verificar consumo");
       verify.type = "button";
       verify.dataset.verifyConsumption = "";
@@ -2578,7 +2573,7 @@ function renderConnections() {
       actions.append(update);
     }
 
-    if (["magnific", "openrouter"].includes(connection.providerId) && connection.optionId === "credits") {
+    if (!paused && connection.providerId === "openrouter" && connection.optionId === "credits") {
       const connect = document.createElement("button"); connect.type = "button";
       connect.className = "is-connect";
       connect.textContent = connection.hasSecret ? "Trocar conta" : "Conectar OAuth";
@@ -2603,6 +2598,7 @@ function renderConnections() {
     }
     const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
     edit.addEventListener("click", () => showConnectionEditor(connection));
+    if (!paused) actions.append(edit);
     if (confirmingRemoveId === connection.id) {
       const confirmBtn = document.createElement("button"); confirmBtn.type = "button";
       confirmBtn.className = "is-confirming"; confirmBtn.textContent = "Confirmar remoção";
@@ -2618,11 +2614,11 @@ function renderConnections() {
       });
       const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Cancelar";
       cancelBtn.addEventListener("click", () => { confirmingRemoveId = null; renderConnections(); });
-      actions.append(edit, confirmBtn, cancelBtn);
+      actions.append(confirmBtn, cancelBtn);
     } else {
       const remove = document.createElement("button"); remove.type = "button"; remove.className = "is-danger"; remove.textContent = "Remover";
       remove.addEventListener("click", () => { confirmingRemoveId = connection.id; renderConnections(); });
-      actions.append(edit, remove);
+      actions.append(remove);
     }
     row.append(top, actions);
     connectionList.append(row);
@@ -3136,7 +3132,7 @@ try {
   backgroundMode = prefs.background_mode === "night" ? "night" : "dynamic";
   animatePersonas = prefs.animate_personas !== false;
   animateMonitors = prefs.animate_monitors !== false;
-  weatherEnabled = !uiDemoMode && Boolean(prefs.weather_enabled);
+  weatherEnabled = false;
   weatherCity = prefs.weather_city ?? null;
   weatherUnit = prefs.weather_unit === "f" ? "f" : "c";
   cardDensity = prefs.card_density ?? {}; hiddenWindows = prefs.hidden_windows ?? {};
@@ -3471,10 +3467,11 @@ function renderProviderConnectionSettings() {
     const catalogEntry = connectionCatalog.find((item) => item.id === id);
     const active = connections.find((item) => item.providerId === id && item.enabled);
     const verified = active ? verificationResults.get(active.id) : null;
-    hint.textContent = !catalogEntry ? "Sem conta · status público"
+    hint.textContent = id === "magnific" ? "Integração pausada"
+      : !catalogEntry ? "Sem conta · status público"
       : active ? "Conta vinculada" : "Sem conexão";
     text.append(title, hint);
-    if (active) {
+    if (active && catalogEntry) {
       const health = element("small", "connection-reading");
       health.id = `connection-reading-${id}`;
       updateConnectionReading(health, id, providerCards.get(id)?.lastQuota);
@@ -3489,7 +3486,7 @@ function renderProviderConnectionSettings() {
 
     const actions = document.createElement("div");
     actions.className = "provider-order-actions";
-    if (active) {
+    if (active && catalogEntry) {
       const details = element("button", "setting-button is-secondary", "Gerenciar");
       details.type = "button";
       details.setAttribute("aria-label", `Configurar e diagnosticar ${labels[id] ?? id}`);

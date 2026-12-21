@@ -15,6 +15,7 @@ window.addEventListener("unhandledrejection", e => issues.push(String(e.reason))
 const sample = Array.from({length:103}, (_,i)=>({ts:1797780000+i*60,windowLabel:"Semanal",usedPercent:i/2}));
 let readingFails = false;
 const codexConnection = {id:"fixture-codex",providerId:"codex",optionId:"subscription",displayName:"Codex",billingMode:"subscription",enabled:true};
+const pausedConnection = {id:"fixture-magnific",providerId:"magnific",optionId:"credits",displayName:"Magnific",billingMode:"credits",enabled:true,hasSecret:true};
 const fixtureQuota = {checked_at:1797780000,windows:[{label:"Semanal",used_percent:20}]};
 window.__TAURI__ = {
   core: { invoke: async (name) => {
@@ -28,7 +29,7 @@ window.__TAURI__ = {
     }
     if (name==="claude_quota") return {windows:[]};
     if (name==="antigravity_quota") return {activity_state:"idle",quota:{windows:[]}};
-    if (name==="provider_connections") return [codexConnection];
+    if (name==="provider_connections") return [codexConnection, pausedConnection];
     if (name==="connection_catalog") return [{id:"codex",label:"Codex",options:[{id:"subscription",label:"Assinatura local"}]}];
     if (name==="check_app_update") return {available:false,latest_version:"0.5.1"};
     if (name==="usage_history") return sample;
@@ -56,6 +57,12 @@ window.addEventListener("load", async ()=>{
     assert(lastGood!=="—"&&lastAttempt!=="—","leituras sem horário");
     $("#settings-tab-conexoes").click(); await sleep(100);
     assert($("#connection-reading-codex").textContent.includes("Leitura válida"),"leitura inicial sem estado");
+    const pausedRow = $('[data-connection-id="fixture-magnific"]');
+    assert(pausedRow?.querySelector(".connection-status-pill")?.textContent==="Pausada","Magnific continua ativa na lista");
+    const pausedToggle = pausedRow.querySelector('input[type="checkbox"]');
+    assert(pausedToggle.disabled&&!pausedToggle.checked,"conexão pausada pode ser reativada");
+    const pausedActions = [...pausedRow.querySelectorAll(".connection-actions button")];
+    assert(pausedActions.length===1&&pausedActions[0].textContent==="Remover","ações de integração pausada incorretas");
     readingFails = true;
     await sleep(1100);
     $("#refresh-providers").click(); await sleep(100);

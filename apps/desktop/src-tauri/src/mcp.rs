@@ -99,7 +99,7 @@ impl McpQuotaCache {
     }
 
     pub async fn read_provider(&self, db: &LocalDatabase, provider_id: &str) -> QuotaSnapshot {
-        if !matches!(provider_id, "magnific" | "openrouter") {
+        if provider_id != "openrouter" {
             return unavailable("Provider MCP não suportado");
         }
         let connections = match db.list() {
@@ -112,11 +112,7 @@ impl McpQuotaCache {
         if connections.is_empty() {
             return unavailable("Adicione e ative uma conexão deste provider");
         }
-        let interval = if provider_id == "magnific" {
-            Duration::from_secs(15 * 60)
-        } else {
-            Duration::from_secs(60 * 60)
-        };
+        let interval = Duration::from_secs(60 * 60);
         let mut result = QuotaSnapshot::default();
         for connection in connections {
             let cached = self.lock().get(&connection.id).cloned();
@@ -210,7 +206,7 @@ impl McpQuotaCache {
         connection: &ProviderConnection,
     ) -> Result<QuotaSnapshot, String> {
         if !connection.enabled
-            || !matches!(connection.provider_id.as_str(), "magnific" | "openrouter")
+            || connection.provider_id != "openrouter"
             || connection.option_id != "credits"
         {
             return Err("Ative uma conexão de créditos do Magnific ou OpenRouter".into());
@@ -291,8 +287,7 @@ impl McpQuotaCache {
 }
 
 fn is_credit_connection(connection: &ProviderConnection) -> bool {
-    connection.option_id == "credits"
-        && matches!(connection.provider_id.as_str(), "magnific" | "openrouter")
+    connection.option_id == "credits" && connection.provider_id == "openrouter"
 }
 
 struct OAuthCredentialStore {
@@ -524,7 +519,6 @@ where
 fn endpoint_for(provider_id: &str) -> Result<&'static str, String> {
     match provider_id {
         "openrouter" => Ok("https://mcp.openrouter.ai/mcp"),
-        "magnific" => Ok("https://mcp.magnific.com"),
         _ => Err("Endpoint MCP não permitido".into()),
     }
 }
@@ -532,7 +526,6 @@ fn endpoint_for(provider_id: &str) -> Result<&'static str, String> {
 fn tool_for(provider_id: &str) -> Result<&'static str, String> {
     match provider_id {
         "openrouter" => Ok("get-credits"),
-        "magnific" => Ok("account_balance"),
         _ => Err("Ferramenta MCP não permitida".into()),
     }
 }
@@ -638,17 +631,7 @@ async fn read_mcp_tool(
 ) -> Result<QuotaSnapshot, String> {
     let tool = tool_for(provider_id)?;
     match call_mcp_tool_json(&client, tool).await? {
-        Ok(value) => match provider_id {
-            "openrouter" => parse_openrouter(&value),
-            "magnific" => parse_magnific(&value),
-            _ => Err("Provider MCP não suportado".into()),
-        },
-        Err(error) if provider_id == "openrouter" => {
-            match call_mcp_tool_json(&client, "get-current-key").await? {
-                Ok(key_value) => parse_openrouter_current_key(&key_value),
-                Err(_) => Err(error),
-            }
-        }
+        Ok(value) => parse_openrouter(&value),
         Err(error) => Err(error),
     }
 }
@@ -1048,7 +1031,7 @@ mod tests {
             has_secret: true,
         };
 
-        assert!(is_credit_connection(&connection("magnific", "credits")));
+        assert!(!is_credit_connection(&connection("magnific", "credits")));
         assert!(is_credit_connection(&connection("openrouter", "credits")));
         assert!(!is_credit_connection(&connection("claude", "api")));
         assert!(!is_credit_connection(&connection(

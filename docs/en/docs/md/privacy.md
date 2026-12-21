@@ -1,26 +1,26 @@
 # Privacy and security
 
-Everything runs locally on your machine: QuotaDesk never sends prompts, never calls AI models and never collects telemetry.
+QuotaDesk stores preferences and usage history on your device. It does not send prompts, call AI models or collect its own telemetry. Active data sources can make network requests as described below.
 
 ## What QuotaDesk reads
 
-- **Codex:** account limits through `codex app-server` (`account/rateLimits/read`) and only event types/local metadata from session logs in `%USERPROFILE%\.codex\sessions`. Message content is never read. Only when you open **Usage history…** on the Codex card, QuotaDesk also queries Codex's local state database (`%USERPROFILE%\.codex\state_*.sqlite`) in read-only mode, and only the model, model provider, token counter and date columns of its threads. Titles, first messages, project folders and message content are never queried, and these totals are shown in the window without being saved by QuotaDesk.
+- **Codex:** account limits through `codex app-server` (`account/rateLimits/read`) and only event types/local metadata from session logs in `%USERPROFILE%\.codex\sessions`. The app extracts metadata without using message content for display, history or transmission. Only when you open **Usage history…** on the Codex card, QuotaDesk also queries Codex's local state database (`%USERPROFILE%\.codex\state_*.sqlite`) in read-only mode, and only the model, model provider, token counter and date columns of its threads. Titles, first messages, project folders and message content are never queried, and these totals are shown in the window without being saved by QuotaDesk.
 - **Claude Code:** the `statusLine` cache saved to `claude-limits.json`, local Claude app history and local hooks. From hooks, it only uses the session id, tool name, notification type and folder name; nothing is sent out or stored permanently. If you turn on **Use T3 Code limits**, QuotaDesk reads only the limits section (percentages and reset times) of the default T3 Code profile's local cache, `%USERPROFILE%\.t3\caches\claudeAgent.json`. Everything else in that file (sign-in, models, commands) is ignored and nothing is written to T3 Code. The **Configure status line** button edits `%USERPROFILE%\.claude\settings.json` only when you click it, keeps your hooks and refuses to replace a custom status line.
-- **Antigravity:** local server on `127.0.0.1`, reading the session token via process or discovery files in `%USERPROFILE%\.gemini\antigravity\daemon\hub_*.json` / `ls_*.json`. The token stays in memory only and is never written to disk or logs. When the local server does not answer, QuotaDesk may run the official `agy usage --json` command (read-only, no prompts sent, none of your credentials used).
-- **Cursor, Kimi Code and OpenCode Go:** read-only local quota and reset readers.
-- **Magnific and OpenRouter:** balance/key-reading tools only on their official MCPs (`mcp.magnific.com` and `mcp.openrouter.ai`), signed in by you via browser OAuth.
+- **Antigravity:** The official Antigravity CLI checks quotas using your existing sign-in. QuotaDesk receives only the quota information it needs. The internal server and session-token probing are disabled.
+- **Cursor, Kimi Code and OpenCode Go:** Paused. This version does not read their credentials or query their services. Existing connections and history can be removed from the local profile.
+- **Magnific and OpenRouter:** OpenRouter reads the account balance through its official MCP after browser OAuth authorization. The app calls only the balance tool. Magnific is paused pending confirmation of the terms for an automated monitor.
 - **Anthropic API (optional):** sends only your Admin/Analytics key (entered manually) and requested date range directly to `https://api.anthropic.com` for 30-day usage aggregates. Never reads Claude Code credentials.
 - **Figma:** public `status.figma.com` page only.
 
 ## Network
 
-QuotaDesk initiates network requests exclusively to:
+Codex App Server and Antigravity CLI may contact their own providers using the user's existing sign-in. QuotaDesk also makes direct requests to the following services.
 
-- `mcp.magnific.com` and `mcp.openrouter.ai` (official MCP balance when connected);
+- `mcp.openrouter.ai` (account balance, when connected);
 - `api.anthropic.com` (only when you configure an optional **Anthropic API** connection);
 - `status.figma.com` (public service status);
 - `api.github.com` (only when you click **Check for QuotaDesk updates** in **Settings › About**: it asks for the latest public release and sends no identifier or account data);
-- Optional weather: `geocoding-api.open-meteo.com` (receives only the city name you search; typed coordinates skip geocoding), `api.open-meteo.com` and fallback `api.met.no` (receive coordinates rounded to ~1 km every 30 min, CC BY 4.0).
+- Online weather is paused. The app keeps saved preferences locally and sends neither coordinates nor searches to the weather services.
 
 The hook listener binds strictly to loopback (`127.0.0.1:32871`) and rejects requests originating from web pages.
 
