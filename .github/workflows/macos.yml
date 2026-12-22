@@ -40,8 +40,9 @@ jobs:
         working-directory: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
         run: |
           app=macos/QuotaDesk.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/QuotaDesk"
-          lipo -verify_arch x86_64 "$app/Contents/MacOS/QuotaDesk"
+          architectures=$(lipo -archs "$app/Contents/MacOS/QuotaDesk")
+          printf 'Arquiteturas do pacote: %s\n' "$architectures"
+          [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
           codesign --verify --deep --strict "$app"
           cd dmg
           hdiutil verify ./*.dmg
