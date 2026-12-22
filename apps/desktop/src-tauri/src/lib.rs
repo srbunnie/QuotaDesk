@@ -2806,13 +2806,25 @@ fn position_near_tray(
         }
     }
 
+    #[cfg(target_os = "macos")]
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let width = logical_size.to_physical::<u32>(scale).width;
+        let margin = (18.0 * scale).round() as i32;
+        let x = area.position.x + (area.size.width as i32 - width as i32 - margin).max(0);
+        let y = area.position.y + margin;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+
+    #[cfg(not(target_os = "macos"))]
     if let Ok(Some(monitor)) = window.primary_monitor() {
         let origin = monitor.position();
         let extent = monitor.size();
         let scale = monitor.scale_factor();
         let window_size = logical_size.to_physical::<u32>(scale);
         let right_margin = (18.0 * scale).round() as i32;
-        // Leave room for the taskbar (Windows/Linux) or dock (macOS).
+        // Leave room for the taskbar.
         let bottom_margin = (52.0 * scale).round() as i32;
         let x = origin
             .x
@@ -3376,6 +3388,9 @@ pub fn run() {
             turing_benchmark_enabled
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             let legacy_data_dir = app.path().app_data_dir()?;
             let data_dir = app.path().app_local_data_dir()?;
             profile_storage::migrate_existing_profile(&legacy_data_dir, &data_dir)?;
@@ -3504,6 +3519,18 @@ pub fn run() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = _event
+            {
+                if let Some(window) = _app.get_webview_window("main") {
+                    show_panel(&window);
+                }
+            }
+        });
 }

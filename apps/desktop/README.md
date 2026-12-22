@@ -1,6 +1,6 @@
-# Migração Tauri — QuotaDesk Windows primeiro
+# QuotaDesk desktop (Tauri)
 
-Esta pasta é a base da migração total do QuotaDesk para Tauri. A entrega começa no Windows; Linux e macOS entram depois de estabilizada a paridade necessária no Windows. O app atual continua como referência até que os fluxos equivalentes estejam migrados e validados.
+Esta pasta contém a versão Tauri do QuotaDesk. O Windows tem instaladores publicados. O macOS tem um pacote de prévia para compilação local, e o Linux está no roteiro.
 
 A janela flutuante usa a placa e os sprites reais do Loft. Ela abre perto da bandeja, pode ser movida, fixada, compactada ou ocultada. A navegação percorre as seis salas em dois grupos de três. O cabeçalho mostra sempre os botões de avisos, som, fixar posição, sempre no topo, atualizar (F5), compactar (F11), minimizar para a bandeja, configurações (engrenagem) e sair. As configurações também abrem pelo menu da bandeja. O adaptador de atividade do Codex lê apenas marcadores dos logs locais recentes e não guarda o conteúdo das sessões. A cota do Codex é consultada pelo `codex app-server` local, limitada a uma tentativa por minuto e exibida no cartão do provider.
 
@@ -93,6 +93,34 @@ A partir desta pasta:
 npm install
 npm run dev
 ```
+
+### Compilar para macOS
+
+Use Node.js 24, a toolchain Rust estável e as ferramentas de compilação da Apple. O pacote universal exige macOS 14 (Sonoma) ou mais recente e inclui código nativo para Apple Silicon e Intel.
+
+```sh
+# Na raiz do repositório
+cd apps/desktop
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm ci
+npm run build:macos
+```
+
+O build grava `QuotaDesk.app` em `src-tauri/target/universal-apple-darwin/release/bundle/macos/` e o instalador em `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`. Abra o DMG, arraste o app para Aplicativos e escolha **Abrir QuotaDesk** no ícone da barra de menus.
+
+Preferências, SQLite e o script de linha de status do Claude ficam em `~/Library/Application Support/com.quotadesk.opensource.dev/`. O app usa o Keychain para guardar as credenciais das conexões. O simulador Turing está disponível, e o controle da tela física por USB e a configuração de início automático no app ainda são exclusivos do Windows.
+
+O workflow [macOS](../../.github/workflows/macos.yml) também gera o DMG e seu SHA-256 como artefato de teste. Para distribuição pública, gere o pacote com uma identidade Developer ID Application e credenciais de notarização disponíveis no ambiente de build. Consulte os nomes de variáveis no [guia de assinatura do Tauri](https://v2.tauri.app/distribute/sign/macos/).
+
+Para executar os testes no Mac:
+
+```sh
+npm run prepare:assets
+npm run test:ui
+cargo test --locked --features native-notifications --manifest-path src-tauri/Cargo.toml
+```
+
+### Testes no Windows
 
 Para executar os testes unitários Rust no Windows, use o script que injeta o manifesto Common Controls v6 somente no harness de testes:
 

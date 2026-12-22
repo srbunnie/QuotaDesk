@@ -2,6 +2,13 @@
 
 O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a experiência Windows. O WinForms continua como referência de paridade até cada fluxo essencial ser reimplementado e validado. Nenhum push ou substituição do app legado foi feito.
 
+## Prévia macOS
+
+- `npm run build:macos` empacota o app de barra de menus para macOS 14 ou mais recente. O DMG universal contém Apple Silicon e Intel. O workflow macOS compila e verifica o pacote e disponibiliza o DMG e seu SHA-256 como artefatos.
+- O painel abre perto da barra de menus no primeiro uso e reaproveita a posição salva nas aberturas seguintes. O leitor Codex procura o executável em locais comuns de instalação mesmo quando iniciado pelo Finder.
+- Validação local do DMG 0.5.1: montagem, SHA-256, assinatura ad hoc e fatias arm64/x86_64 com alvo mínimo 14.0. O painel com dados simulados abriu nativamente em Apple Silicon e em x86_64 via Rosetta. Configurações e barra lateral foram exercitadas no Apple Silicon. Os 103 testes Rust e os 34 testes da interface passaram.
+- A distribuição pública depende de assinatura Developer ID e notarização. A saída USB para a tela Turing e a opção de iniciar com o sistema no QuotaDesk seguem disponíveis no Windows.
+
 ## Portado até agora
 
 - Janela flutuante, tray, navegação pelo Loft real, fixar, compactar, ocultar e preferências locais.
