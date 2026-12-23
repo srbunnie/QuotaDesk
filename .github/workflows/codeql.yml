@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       # github/codeql-action v4.39.5, fixado por commit
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
           build-mode: none
