@@ -1,19 +1,26 @@
+use crate::codex_export::CodexExport;
+use crate::codex_rpc::{QuotaReading, exchange};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::timeout,
-};
+use tokio::{io::BufReader, process::Command, time::timeout};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
+/// Cadence of the background reading while the export is on.
+pub const EXPORT_POLL_INTERVAL: Duration = Duration::from_secs(60);
+// A tick can fall inside the refresh interval and be skipped; the next one must still
+// replace the exported reading before it expires.
+const _: () = assert!(
+    EXPORT_POLL_INTERVAL.as_secs() + REFRESH_INTERVAL.as_secs() + REQUEST_TIMEOUT.as_secs()
+        < quotadesk_quota_reader::CODEX_TTL_SECONDS as u64
+);
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct QuotaSnapshot {
     pub windows: Vec<QuotaWindow>,
@@ -49,9 +56,31 @@ pub struct QuotaWindow {
 pub struct CodexQuotaCache {
     snapshot: Mutex<QuotaSnapshot>,
     gate: crate::provider_core::RefreshGate,
+    export: Option<CodexExport>,
 }
 
 impl CodexQuotaCache {
+    pub fn with_export(directory: PathBuf) -> Self {
+        Self {
+            export: Some(CodexExport::new(directory)),
+            ..Self::default()
+        }
+    }
+
+    /// True while the owner keeps a valid opt-in for the local quota file.
+    pub fn export_enabled(&self) -> bool {
+        self.export
+            .as_ref()
+            .is_some_and(|export| export.binding().is_some())
+    }
+
+    /// Drops the exported balance, for instance when the connection is turned off.
+    pub async fn withdraw_export(&self) {
+        if let Some(export) = &self.export {
+            export.withdraw().await;
+        }
+    }
+
     fn snapshot_lock(&self) -> MutexGuard<'_, QuotaSnapshot> {
         self.snapshot
             .lock()
@@ -62,12 +91,26 @@ impl CodexQuotaCache {
         self.snapshot_lock().clone()
     }
 
-    pub async fn refresh_if_due(&self, force: bool) {
+    /// `enabled` is asked again right before publishing, because the owner may turn the
+    /// connection off while the reading is in flight.
+    pub async fn refresh_if_due(&self, force: bool, enabled: impl Fn() -> bool) {
         let Some(permit) = self.gate.try_acquire(REFRESH_INTERVAL, force) else {
             return;
         };
 
-        let result = read_quota_snapshot_parts().await;
+        let binding = self.export.as_ref().and_then(CodexExport::binding);
+        let mut reading = QuotaReading::new(binding.is_some());
+        let outcome = read_quota(binding.as_ref(), &mut reading).await;
+        if let (Some(export), Some(binding)) = (&self.export, binding) {
+            export.publish(binding, &reading, enabled).await;
+        }
+        // A complete reading stands even if the identity check after it failed.
+        let result = match &reading.value {
+            Some(value) => parse_quota_and_resets(value, unix_now()),
+            None => Err(outcome
+                .err()
+                .unwrap_or_else(|| "Não foi possível ler os limites do Codex".into())),
+        };
         let now = unix_now();
         let mut snapshot = self.snapshot_lock();
         match result {
@@ -97,13 +140,10 @@ impl CodexQuotaCache {
     }
 }
 
-pub async fn read_quota() -> Result<Vec<QuotaWindow>, String> {
-    read_quota_snapshot_parts()
-        .await
-        .map(|(windows, _)| windows)
-}
-
-async fn read_quota_snapshot_parts() -> Result<(Vec<QuotaWindow>, Option<ResetCredits>), String> {
+async fn read_quota(
+    binding: Option<&quotadesk_quota_reader::CodexBinding>,
+    reading: &mut QuotaReading,
+) -> Result<(), String> {
     let executable = resolve_executable().ok_or_else(|| "Codex CLI não encontrado".to_owned())?;
     let mut command = Command::new(executable);
     command
@@ -121,84 +161,22 @@ async fn read_quota_snapshot_parts() -> Result<(Vec<QuotaWindow>, Option<ResetCr
         .spawn()
         .map_err(|_| "Não foi possível iniciar o Codex CLI".to_owned())?;
 
-    let result = timeout(REQUEST_TIMEOUT, exchange(&mut child)).await;
+    let matches_owner = |email: &str| binding.is_some_and(|binding| binding.matches_email(email));
+    let verify = binding.map(|_| &matches_owner as &(dyn Fn(&str) -> bool + Sync));
+    let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err("Não foi possível ler os limites do Codex".into());
+    };
+    let result = timeout(
+        REQUEST_TIMEOUT,
+        exchange(input, BufReader::new(output), verify, reading),
+    )
+    .await;
     let _ = child.kill().await;
     let _ = child.wait().await;
     match result {
         Err(_) => Err("Consulta dos limites do Codex excedeu 25 segundos".into()),
         Ok(Err(_)) => Err("Não foi possível ler os limites do Codex".into()),
-        Ok(Ok(response)) => parse_quota_and_resets(&response, unix_now()),
-    }
-}
-
-async fn exchange(child: &mut Child) -> Result<Value, String> {
-    let mut input = child
-        .stdin
-        .take()
-        .ok_or_else(|| "Entrada do Codex app-server indisponível".to_owned())?;
-    let output = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Saída do Codex app-server indisponível".to_owned())?;
-    let mut reader = BufReader::new(output);
-
-    send(&mut input, json!({
-        "method": "initialize",
-        "id": 1,
-        "params": { "clientInfo": { "name": "quotadesk", "title": "QuotaDesk", "version": "0.1.0" } }
-    }))
-    .await?;
-    read_result(&mut reader, 1).await?;
-    send(&mut input, json!({ "method": "initialized" })).await?;
-    send(
-        &mut input,
-        json!({ "method": "account/rateLimits/read", "id": 2 }),
-    )
-    .await?;
-    read_result(&mut reader, 2).await
-}
-
-async fn send(input: &mut tokio::process::ChildStdin, message: Value) -> Result<(), String> {
-    let mut line =
-        serde_json::to_vec(&message).map_err(|_| "Codex app-server request failed".to_owned())?;
-    line.push(b'\n');
-    input
-        .write_all(&line)
-        .await
-        .map_err(|_| "Codex app-server closed its input".to_owned())?;
-    input
-        .flush()
-        .await
-        .map_err(|_| "Codex app-server input flush failed".to_owned())
-}
-
-async fn read_result(
-    reader: &mut BufReader<tokio::process::ChildStdout>,
-    wanted_id: i64,
-) -> Result<Value, String> {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let count = reader
-            .read_line(&mut line)
-            .await
-            .map_err(|_| "Codex app-server response failed".to_owned())?;
-        if count == 0 {
-            return Err("Codex app-server closed its output".into());
-        }
-        if line.len() > 1_000_000 {
-            return Err("Codex app-server response exceeded the local limit".into());
-        }
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if message.get("id").and_then(Value::as_i64) != Some(wanted_id) {
-            continue;
-        }
-        if message.get("error").is_some() {
-            return Err("Codex app-server returned an error".into());
-        }
-        return Ok(message);
+        Ok(Ok(())) => Ok(()),
     }
 }
 
@@ -652,6 +630,41 @@ mod tests {
                 expirations: vec![now + 400_000, now + 900_000],
             })
         );
+    }
+
+    /// Uses the installed Codex and its current login. The opt-in is synthetic, so the panel
+    /// must read normally while no balance reaches the file.
+    #[test]
+    #[ignore = "requires an installed and signed-in Codex CLI"]
+    fn installed_codex_feeds_the_panel_but_not_a_foreign_opt_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().canonicalize().unwrap();
+        std::fs::write(
+            directory.join("access.json"),
+            serde_json::json!({
+                "v": 1, "domain_id": "test", "environment_id": "test",
+                "allowed_routes": ["codex:main"],
+                "codex_personal": {"route": "codex:main", "salt": "0".repeat(32),
+                    "email_sha256": "0".repeat(64)}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let cache = CodexQuotaCache::with_export(directory.clone());
+        assert!(cache.export_enabled());
+        tauri::async_runtime::block_on(cache.refresh_if_due(true, || true));
+        let snapshot = cache.snapshot();
+        assert_eq!(snapshot.error, None);
+        assert!(!snapshot.stale && !snapshot.windows.is_empty());
+        let file: Value =
+            serde_json::from_slice(&std::fs::read(directory.join("snapshot.json")).unwrap())
+                .unwrap();
+        let limits = file["routes"][0]["limits"].as_array().unwrap();
+        assert_eq!(limits.len(), 2);
+        for limit in limits {
+            assert_eq!(limit["state"], "unavailable");
+            assert!(limit["remaining"].is_null());
+        }
     }
 
     fn token_fixture() -> rusqlite::Connection {

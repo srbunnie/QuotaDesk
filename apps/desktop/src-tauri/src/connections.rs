@@ -409,27 +409,46 @@ pub fn provider_connections(
     db.list()
 }
 
+/// Agents must stop seeing a balance as soon as the owner turns its connection off.
+async fn withdraw_disabled_export(db: &LocalDatabase, codex: &crate::codex::CodexQuotaCache) {
+    if !db.has_enabled_connection("codex", "subscription") {
+        codex.withdraw_export().await;
+    }
+}
+
 #[tauri::command]
-pub fn save_provider_connection(
+pub async fn save_provider_connection(
     connection: ConnectionInput,
     secret: Option<String>,
     db: State<'_, LocalDatabase>,
+    codex_cache: State<'_, crate::codex::CodexQuotaCache>,
 ) -> Result<ProviderConnection, String> {
-    db.save(connection, secret)
+    let saved = db.save(connection, secret)?;
+    withdraw_disabled_export(&db, &codex_cache).await;
+    Ok(saved)
 }
 
 #[tauri::command]
-pub fn set_provider_connection_enabled(
+pub async fn set_provider_connection_enabled(
     id: String,
     enabled: bool,
     db: State<'_, LocalDatabase>,
+    codex_cache: State<'_, crate::codex::CodexQuotaCache>,
 ) -> Result<(), String> {
-    db.set_enabled(id, enabled)
+    db.set_enabled(id, enabled)?;
+    withdraw_disabled_export(&db, &codex_cache).await;
+    Ok(())
 }
 
 #[tauri::command]
-pub fn remove_provider_connection(id: String, db: State<'_, LocalDatabase>) -> Result<(), String> {
-    db.remove(id)
+pub async fn remove_provider_connection(
+    id: String,
+    db: State<'_, LocalDatabase>,
+    codex_cache: State<'_, crate::codex::CodexQuotaCache>,
+) -> Result<(), String> {
+    db.remove(id)?;
+    withdraw_disabled_export(&db, &codex_cache).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -437,6 +456,7 @@ pub async fn verify_provider_connection(
     id: String,
     db: State<'_, LocalDatabase>,
     mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
+    codex_cache: State<'_, crate::codex::CodexQuotaCache>,
     antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
 ) -> Result<ConnectionVerification, String> {
     let connection = db
@@ -460,9 +480,12 @@ pub async fn verify_provider_connection(
         connection.provider_id.as_str(),
         connection.option_id.as_str(),
     ) {
-        ("codex", "subscription") => crate::codex::read_quota()
-            .await
-            .map(|windows| (windows, false)),
+        ("codex", "subscription") => {
+            codex_cache
+                .refresh_if_due(true, || db.has_enabled_connection("codex", "subscription"))
+                .await;
+            quota_for_verification(codex_cache.snapshot())
+        }
         ("claude", "subscription") => {
             quota_for_verification(crate::claude::cached_plan_history(true))
         }

@@ -36,6 +36,7 @@ rmcp = { version = "=3.12.1", default-features = false, features = ["auth", "cli
 tokio = { version = "1", features = ["io-util", "net", "process", "sync", "time"] }
 zeroize = "1"
 async-trait = "0.1"
+quotadesk-quota-reader = { path = "../quota-reader" }
 tauri-plugin-notification = { version = "2", optional = true }
 
 [dev-dependencies]

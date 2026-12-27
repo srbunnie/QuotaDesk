@@ -4,7 +4,13 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 
 ## Leitura de cotas por agentes — 2026-12-26
 
-A [CLI de leitura local](quota-reader/README.md) consulta o JSON por domínio, ambiente e rota autorizada. O binário roda sem o Tauri e distingue saldo esgotado, medição vencida e janela indisponível. A validação no Windows usa dados sintéticos, inclusive para leitura simultânea durante a substituição do arquivo. A alimentação pelos coletores do QuotaDesk, o MCP e os testes com contas autorizadas ainda estão pendentes.
+A [CLI de leitura local](quota-reader/README.md) consulta o JSON por domínio, ambiente e rota autorizada. O binário roda sem o Tauri e distingue saldo esgotado, medição vencida e janela indisponível. A validação no Windows usa dados sintéticos, inclusive para leitura simultânea durante a substituição do arquivo. O coletor do Codex já alimenta esse arquivo quando o proprietário cria o opt-in `codex_personal`. O aplicativo confere a conta no mesmo processo `codex app-server`, antes e depois da leitura:
+
+- conta confirmada (ChatGPT Plus ou Pro): publica as janelas de 5 horas e semanal;
+- falha ou confirmação incompleta: mantém o último saldo, marcado como vencido;
+- outra conta, plano de workspace ou conexão desligada: retira o saldo.
+
+**Verificar consumo** e o cartão do Codex passaram a compartilhar uma única consulta. Seguem pendentes: a exportação de Claude, Antigravity e OpenRouter, o MCP, a decisão sobre contas de workspace, a publicação com uma conta pessoal real e os testes no macOS e Linux.
 
 ## Continuidade da leitura Antigravity — 2026-12-26
 

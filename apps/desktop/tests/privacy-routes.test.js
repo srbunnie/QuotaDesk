@@ -15,10 +15,19 @@ test("retired readers are absent from the IPC, catalog and verification dispatch
 });
 
 test("Antigravity only invokes the official CLI and OpenRouter only reads documented credits", () => {
-  const entry = source("antigravity").split("pub async fn read_local_status()")[1].split("async fn read_cli_quota")[0];
-  assert.match(entry, /read_cli_quota\(\)/);
+  const entry = source("antigravity").split("async fn read_local_status()")[1].split("async fn read_cli_quota")[0];
+  assert.match(entry, /read_cli_quota\(/);
+  assert.match(source("antigravity"), /\.args\(\["usage", "--json"\]\)/);
   assert.doesNotMatch(entry, /read_server_status/);
   assert.doesNotMatch(source("mcp"), /call_mcp_tool_json\(&client, "get-current-key"\)/);
+});
+
+test("Codex only sends the documented read methods to its app-server", () => {
+  const runtime = source("codex_rpc").split("#[cfg(test)]")[0];
+  const sent = [...runtime.matchAll(/"method":\s*"([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual([...new Set(sent)].sort(), ["account/rateLimits/read", "account/read", "initialize", "initialized"]);
+  assert.match(runtime, /"refreshToken":\s*false/);
+  assert.doesNotMatch(source("codex").split("#[cfg(test)]")[0], /"method":/);
 });
 
 test("saved locations and weather preferences no longer trigger external weather requests", () => {

@@ -23,6 +23,9 @@ mod build_metadata;
 mod claude;
 mod claude_hooks;
 mod codex;
+mod codex_export;
+mod codex_projection;
+mod codex_rpc;
 mod connections;
 mod credential_store;
 mod figma;
@@ -1926,12 +1929,17 @@ async fn codex_quota(
     notifications: tauri::State<'_, renewals::RenewalNotifications>,
 ) -> Result<codex::QuotaSnapshot, String> {
     if !database.has_enabled_connection("codex", "subscription") {
+        state.withdraw_export().await;
         return Ok(codex::QuotaSnapshot {
             error: Some("Adicione e ative uma conexão de assinatura do Codex".into()),
             ..codex::QuotaSnapshot::default()
         });
     }
-    state.refresh_if_due(force).await;
+    state
+        .refresh_if_due(force, || {
+            database.has_enabled_connection("codex", "subscription")
+        })
+        .await;
     let snapshot = state.snapshot();
     notifications.observe("codex", "Codex", &snapshot);
     history::record_snapshot_in_background(&database, "codex", None, &snapshot);
@@ -1940,15 +1948,23 @@ async fn codex_quota(
 
 fn start_background_subscription_polling(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(120));
+        let mut interval = tokio::time::interval(codex::EXPORT_POLL_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        interval.tick().await;
+        // The export runs on every tick, starting now; the other readings every second one.
+        let mut other_readings_due = true;
         loop {
             interval.tick().await;
+            other_readings_due = !other_readings_due;
             let panel_visible = app
                 .get_webview_window("main")
                 .is_some_and(|window| window.is_visible().unwrap_or(true));
-            if panel_visible {
+            // Agents read the exported file at any time, so an opted-in export stays fresh
+            // with the panel open or with Codex hidden from it. The gate avoids duplicates.
+            let export_codex = app.state::<codex::CodexQuotaCache>().export_enabled();
+            if export_codex {
+                let _ = codex_quota(false, app.state(), app.state(), app.state()).await;
+            }
+            if panel_visible || !other_readings_due {
                 continue;
             }
 
@@ -1965,7 +1981,7 @@ fn start_background_subscription_polling(app: tauri::AppHandle) {
                 notifications.observe("claude", "Claude Code", &snapshot);
                 history::record_snapshot_in_background(&database, "claude", None, &snapshot);
             }
-            if preferences.visible_providers.iter().any(|id| id == "codex") {
+            if !export_codex && preferences.visible_providers.iter().any(|id| id == "codex") {
                 let _ = codex_quota(false, database, app.state(), notifications).await;
             }
         }
@@ -3379,7 +3395,9 @@ pub fn run() {
                 preferences.notify_renewals,
             ));
             app.manage(database);
-            app.manage(codex::CodexQuotaCache::default());
+            app.manage(codex::CodexQuotaCache::with_export(
+                data_dir.join("quota-reader"),
+            ));
             app.manage(antigravity::AntigravityQuotaCache::default());
             app.manage(figma::FigmaHealthCache::default());
             app.manage(mcp::McpQuotaCache::default());
