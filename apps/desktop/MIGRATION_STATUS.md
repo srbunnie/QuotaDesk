@@ -2,6 +2,10 @@
 
 O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a experiência Windows. O WinForms continua como referência de paridade até cada fluxo essencial ser reimplementado e validado. Nenhum push ou substituição do app legado foi feito.
 
+## Leitura de cotas por agentes — 2026-12-26
+
+A [CLI de leitura local](quota-reader/README.md) consulta o JSON por domínio, ambiente e rota autorizada. O binário roda sem o Tauri e distingue saldo esgotado, medição vencida e janela indisponível. A validação no Windows usa dados sintéticos, inclusive para leitura simultânea durante a substituição do arquivo. A alimentação pelos coletores do QuotaDesk, o MCP e os testes com contas autorizadas ainda estão pendentes.
+
 ## Portado até agora
 
 - Janela flutuante, tray, navegação pelo Loft real, fixar, compactar, ocultar e preferências locais.

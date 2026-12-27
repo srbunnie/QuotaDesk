@@ -9,6 +9,11 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Windows Tauri unit tests failed with exit code $LASTEXITCODE"
     }
+
+    cargo test --locked --manifest-path (Join-Path $PSScriptRoot "..\quota-reader\Cargo.toml")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Quota reader contract tests failed with exit code $LASTEXITCODE"
+    }
 }
 finally {
     $env:PATH = $oldPath
