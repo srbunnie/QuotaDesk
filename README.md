@@ -25,6 +25,12 @@ Cada IA tem uma sala no escritório e um personagem que digita quando ela trabal
 
 ## Instalar
 
+### macOS
+
+O pacote universal de prévia pode ser [compilado localmente](apps/desktop/README.md#compilar-para-macos) para Apple Silicon e Intel com macOS 14 ou mais recente. A distribuição pública com assinatura Developer ID e notarização está pendente.
+
+### Windows
+
 **Um clique, sem compilar.** Abra o PowerShell e cole:
 
 ```powershell

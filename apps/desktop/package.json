@@ -9,6 +9,7 @@
                     "dev":  "tauri dev",
                     "build":  "tauri build",
                     "build:windows":  "tauri build --features windows-autostart,native-notifications",
+                    "build:macos":  "tauri build --target universal-apple-darwin --bundles app,dmg --features native-notifications -- --locked",
                     "package:windows":  "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-windows.ps1",
                     "prepare:assets":  "node prepare-assets.mjs",
                     "test:dock":  "node --test ./tests/dock-model.test.js",

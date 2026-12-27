@@ -395,7 +395,7 @@
   <section id="instalar">
     <div class="wrap">
       <h2>Instale em um minuto</h2>
-      <p class="sub">Não precisa ser administrador nem instalar mais nada. Escolha o formato para o seu sistema ou cole no PowerShell.</p>
+      <p class="sub">Escolha o instalador para o seu sistema. No Windows, você também pode usar o comando do PowerShell.</p>
 
       <div class="app-picker-bar">
         <div class="app-picker">
@@ -441,12 +441,15 @@
               </span>
             </button>
             <div class="app-divider" role="separator"></div>
-            <a class="app-option is-soon" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.md#2-pacotes-linux-e-macos">
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.1-macos-preview.2/QuotaDesk_0.5.1_universal.dmg">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M16.36 1.64a4.2 4.2 0 0 1-1 3.04 3.6 3.6 0 0 1-2.8 1.38 3.9 3.9 0 0 1 1-2.96 4.4 4.4 0 0 1 2.8-1.46zM20.2 17.1c-.46 1.05-.68 1.52-1.27 2.45-.82 1.3-1.98 2.92-3.42 2.94-1.28.02-1.6-.83-3.34-.82-1.74.01-2.1.84-3.38.82-1.44-.02-2.54-1.48-3.36-2.78-2.3-3.64-2.54-7.9-1.12-10.17 1-1.6 2.58-2.54 4.08-2.54 1.52 0 2.48.85 3.74.85 1.22 0 1.96-.85 3.72-.85 1.34 0 2.75.73 3.74 1.99-3.29 1.8-2.76 6.51.61 7.91z"/></svg>
               </span>
-              <span class="app-option-copy"><span>macOS (Apple Silicon / Intel)</span></span>
-              <span class="app-option-badge">Em breve</span>
+              <span class="app-option-copy">
+                <span>macOS · Instalador universal (.dmg)</span>
+                <small>macOS 14 ou mais recente · Apple Silicon e Intel</small>
+              </span>
+              <span class="app-option-badge">Prévia</span>
             </a>
             <a class="app-option is-soon" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.md#2-pacotes-linux-e-macos">
               <span class="app-option-icon" aria-hidden="true">
@@ -459,6 +462,7 @@
         </div>
         <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.0" target="_blank" rel="noopener">Releases v0.5.0 &amp; SHA256 ↗</a>
       </div>
+      <p class="sub">A prévia para macOS usa assinatura ad hoc e ainda não foi notarizada pela Apple. <a href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.1-macos-preview.2">Notas da prévia e SHA-256</a></p>
 
       <div class="install">
         <div class="term">
@@ -535,11 +539,11 @@
   <section id="roteiro" class="alt">
     <div class="wrap">
       <h2>O que vem por aí</h2>
-      <p class="sub">Na versão 0.5.0 o QuotaDesk foi reescrito em Tauri 2 + Rust para Windows. As próximas etapas levam o mesmo escritório para o Linux e o macOS.</p>
+      <p class="sub">O QuotaDesk em Tauri 2 + Rust está disponível para Windows e em prévia para macOS. O Linux está no roteiro.</p>
       <div class="cards">
         <div class="card"><span class="tag">Agora · v0.5.0</span><p>Windows 10 e 11 em Tauri 2 + Rust, com instaladores NSIS/MSI, visual Retrô, barra lateral instantânea e Simulador Turing.</p></div>
         <div class="card"><span class="tag">Próximo</span><p>Linux: painel, bandeja e pacotes AppImage / .deb nos principais ambientes de desktop.</p></div>
-        <div class="card"><span class="tag">Depois</span><p>macOS: ícone na barra de menus e painel em Macs Apple Silicon e Intel.</p></div>
+        <div class="card"><span class="tag">Prévia</span><p>macOS: ícone na barra de menus e painel em Macs Apple Silicon e Intel.</p></div>
       </div>
       <p style="margin-top:14px;color:var(--muted)">Quer ajudar ou acompanhar? Veja o <a href="https://github.com/srbunnie/QuotaDesk/blob/main/ROADMAP.md">roteiro completo</a>.</p>
     </div>

@@ -2699,7 +2699,7 @@ function updateOptionFields() {
     : "Salvar conexão";
   $("#secret-hint").textContent = option?.requiresCredential
     ? editingConnection?.hasSecret ? "Deixe vazio para manter a chave protegida neste perfil local."
-      : "A chave será protegida pelo Windows DPAPI; usada somente na Anthropic Analytics API."
+      : "A chave é protegida pelo sistema e usada somente para consultar o consumo."
     : isOAuthCredits
       ? "Ao salvar uma nova conexão, o login OAuth oficial será aberto no navegador."
       : "Somente os campos necessários ao método selecionado serão usados.";
@@ -4051,7 +4051,7 @@ $("#attention-sound-toggle").addEventListener("click", async () => {
   button.disabled = true;
   try {
     const enabled = !soundOnAttention;
-    if (enabled && !(await enableAttentionSound())) throw new Error("Áudio indisponível nesta versão do Windows WebView.");
+    if (enabled && !(await enableAttentionSound())) throw new Error("Áudio indisponível nesta versão.");
     soundOnAttention = await window.__TAURI__.core.invoke("set_attention_sound", { enabled });
     updateAttentionSoundButton();
     if (soundOnAttention) await playAttentionSound();
@@ -4524,7 +4524,7 @@ async function refreshStartupSetting(available) {
   if (!available) {
     button.disabled = true;
     button.textContent = "Indisponível nesta build";
-    note.textContent = "Disponível só na versão instalada do QuotaDesk.";
+    note.textContent = "Disponível na versão instalada para Windows.";
     return;
   }
   try {
