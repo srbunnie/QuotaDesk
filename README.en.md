@@ -188,6 +188,7 @@ Never attach `settings.json`, `*.dat` files, `error.log` or screenshots with you
 ## Credits and license
 
 - **Authors:** a partnership between [@edirsooo](https://github.com/edirsooo) and [@srbunnie](https://github.com/srbunnie). Open source and free to use and customize.
+- **Contributions:** [@hfabio](https://github.com/hfabio), with macOS fixes, and [@ckuf1st](https://github.com/ckuf1st), with the usage history.
 - **Code:** [MIT](LICENSE) license.
 - **Art:** all illustrations in the app — the office rooms, the characters and their poses — were generated with AI in Magnific.
 - **Icons:** [Lucide](https://lucide.dev) (ISC), in `src/QuotaDesk/assets/lucide`.
