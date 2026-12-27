@@ -188,6 +188,7 @@ Nunca anexe `settings.json`, arquivos `*.dat`, o `error.log` ou capturas com dad
 ## Créditos e licença
 
 - **Autores:** uma parceria entre [@edirsooo](https://github.com/edirsooo) e [@srbunnie](https://github.com/srbunnie). Open source e livre para uso e personalização.
+- **Contribuições:** [@hfabio](https://github.com/hfabio), com correções para macOS, e [@ckuf1st](https://github.com/ckuf1st), com o histórico de uso.
 - **Código:** licença [MIT](LICENSE).
 - **Arte:** todas as ilustrações do app — as salas do escritório, os personagens e suas poses — foram geradas com IA no Magnific.
 - **Ícones:** [Lucide](https://lucide.dev) (ISC), em `src/QuotaDesk/assets/lucide`.
