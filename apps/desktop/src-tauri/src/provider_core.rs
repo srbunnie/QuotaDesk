@@ -223,7 +223,7 @@ impl RefreshGate {
         self.try_acquire_at(std::time::Instant::now(), interval, force)
     }
 
-    fn try_acquire_at(
+    pub(crate) fn try_acquire_at(
         &self,
         now: std::time::Instant,
         interval: std::time::Duration,

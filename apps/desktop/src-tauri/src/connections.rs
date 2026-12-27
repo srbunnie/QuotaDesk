@@ -437,6 +437,7 @@ pub async fn verify_provider_connection(
     id: String,
     db: State<'_, LocalDatabase>,
     mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
+    antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
 ) -> Result<ConnectionVerification, String> {
     let connection = db
         .list()?
@@ -465,10 +466,10 @@ pub async fn verify_provider_connection(
         ("claude", "subscription") => {
             quota_for_verification(crate::claude::cached_plan_history(true))
         }
-        ("antigravity", "subscription") => crate::antigravity::read_local_status()
-            .await
-            .map_err(crate::antigravity::ReadError::message)
-            .and_then(|snapshot| quota_for_verification(snapshot.quota)),
+        ("antigravity", "subscription") => {
+            antigravity_cache.refresh_if_due(true).await;
+            quota_for_verification(antigravity_cache.snapshot().quota)
+        }
         ("openrouter", "credits") => mcp_cache
             .verify_connection(&db, &connection)
             .await
@@ -507,7 +508,7 @@ pub async fn verify_provider_connection(
         }
         Ok(_) => ConnectionVerification {
             connected: false,
-            message: "A fonte respondeu sem dados de consumo.".into(),
+            message: "Ainda não há dados de consumo disponíveis.".into(),
         },
         Err(message) => ConnectionVerification {
             connected: false,
@@ -862,6 +863,37 @@ fn db_error(error: rusqlite::Error) -> String {
 mod tests {
     use super::*;
     use std::{fs, time::SystemTime};
+
+    #[test]
+    fn quota_verification_keeps_a_stale_reading_and_distinguishes_an_empty_cache() {
+        use crate::codex::{QuotaSnapshot, QuotaWindow};
+
+        let error = "Consulta interrompida";
+        let failed = QuotaSnapshot {
+            error: Some(error.into()),
+            ..QuotaSnapshot::default()
+        };
+        assert_eq!(quota_for_verification(failed.clone()).unwrap_err(), error);
+
+        let stale = QuotaSnapshot {
+            windows: vec![QuotaWindow {
+                label: "5 horas".into(),
+                group: Some("Gemini".into()),
+                amount: None,
+                used_percent: 100.0,
+                resets_at: None,
+            }],
+            stale: true,
+            ..failed
+        };
+        let (windows, is_stale) = quota_for_verification(stale).unwrap();
+        assert!(is_stale);
+        assert_eq!(windows[0].used_percent, 100.0);
+
+        let (windows, is_stale) = quota_for_verification(QuotaSnapshot::default()).unwrap();
+        assert!(windows.is_empty());
+        assert!(!is_stale);
+    }
 
     fn temporary_database() -> (LocalDatabase, std::path::PathBuf) {
         let folder = std::env::temp_dir().join(format!(

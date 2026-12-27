@@ -1,22 +1,20 @@
-use crate::codex::QuotaSnapshot;
-#[cfg(any(windows, test))]
-use crate::codex::QuotaWindow;
+use crate::{
+    codex::{QuotaSnapshot, QuotaWindow},
+    provider_core::RefreshGate,
+};
 use serde::Serialize;
-#[cfg(windows)]
 use serde_json::Value;
 use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    process::Stdio,
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-#[cfg(windows)]
-use {
-    std::process::Stdio,
-    tokio::{process::Command, time::timeout},
-};
+use tokio::{process::Command, time::timeout};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
-#[cfg(windows)]
 const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub const SOURCE_OK: &str = "ok";
@@ -33,10 +31,10 @@ pub struct AntigravitySnapshot {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct ReadError(String);
+struct ReadError(String);
 
 impl ReadError {
-    pub fn message(self) -> String {
+    fn message(self) -> String {
         self.0
     }
 }
@@ -44,7 +42,7 @@ impl ReadError {
 #[derive(Default)]
 pub struct AntigravityQuotaCache {
     snapshot: Mutex<AntigravitySnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: RefreshGate,
 }
 
 impl AntigravityQuotaCache {
@@ -59,6 +57,16 @@ impl AntigravityQuotaCache {
     }
 
     pub async fn refresh_if_due(&self, force: bool) {
+        self.refresh_with(force, Instant::now(), read_local_status())
+            .await;
+    }
+
+    async fn refresh_with(
+        &self,
+        force: bool,
+        now: Instant,
+        read: impl Future<Output = Result<AntigravitySnapshot, ReadError>>,
+    ) {
         let interval = {
             let snapshot = self.snapshot_lock();
             if snapshot.quota.windows.is_empty() || snapshot.quota.error.is_some() {
@@ -67,25 +75,40 @@ impl AntigravityQuotaCache {
                 REFRESH_INTERVAL
             }
         };
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < interval) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire_at(now, interval, force) else {
             return;
-        }
+        };
 
-        let result = read_local_status().await;
+        let result = read.await;
+        let success = result
+            .as_ref()
+            .is_ok_and(|sample| !sample.quota.windows.is_empty());
         apply_result(&mut self.snapshot_lock(), result);
+        if success {
+            permit.mark_success();
+        } else {
+            permit.mark_error();
+        }
     }
+}
+
+fn installed_cli(home: &Path, local_data: Option<&Path>, windows: bool) -> Option<PathBuf> {
+    if !home.is_absolute() {
+        return None;
+    }
+    let primary = if windows {
+        local_data
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join("agy").join("bin").join("agy.exe"))
+    } else {
+        Some(home.join(".local").join("bin").join("agy"))
+    };
+    let binary = if windows { "agy.exe" } else { "agy" };
+    let legacy = home.join(".gemini").join("bin").join(binary);
+    primary
+        .into_iter()
+        .chain([legacy])
+        .find(|path| path.is_file())
 }
 
 /// Keeps the last real reading (marked stale) and says why a new one is missing.
@@ -109,50 +132,73 @@ fn apply_result(
     snapshot.source_state = SOURCE_ERROR.into();
 }
 
-pub async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
-    #[cfg(windows)]
-    if let Some(snapshot) = read_cli_quota().await {
-        return Ok(snapshot);
-    }
-    Err(ReadError(
-        "Cota indisponível. Use o Antigravity CLI com suporte a agy usage --json.".into(),
-    ))
+async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var_os(home_var)
+        .map(PathBuf::from)
+        .ok_or_else(|| ReadError("Perfil local do Antigravity indisponível".into()))?;
+    let local = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        None
+    };
+    let executable = installed_cli(&home, local.as_deref(), cfg!(windows))
+        .ok_or_else(|| ReadError("CLI do Antigravity não encontrada no perfil local".into()))?;
+    read_cli_quota(&executable, &home).await
 }
 
-#[cfg(windows)]
-async fn read_cli_quota() -> Option<AntigravitySnapshot> {
+async fn read_cli_quota(executable: &Path, home: &Path) -> Result<AntigravitySnapshot, ReadError> {
     use tokio::io::AsyncReadExt;
     const MAX_CLI_BYTES: usize = 256 * 1024;
 
-    let profile = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?);
-    let executable = profile.join(".gemini/bin/agy.exe");
-    if !executable.is_file() {
-        return None;
-    }
-    let mut child = Command::new(executable)
-        .current_dir(profile)
+    let mut command = Command::new(executable);
+    command
+        .current_dir(home)
         .args(["usage", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = command
         .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?.take((MAX_CLI_BYTES + 1) as u64);
+        .map_err(|_| ReadError("Não foi possível iniciar a CLI do Antigravity".into()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| ReadError("Saída da CLI do Antigravity indisponível".into()))?
+        .take((MAX_CLI_BYTES + 1) as u64);
     let mut bytes = zeroize::Zeroizing::new(Vec::new());
     timeout(CLI_TIMEOUT, async {
-        stdout.read_to_end(&mut bytes).await.ok()?;
-        if bytes.len() > MAX_CLI_BYTES || !child.wait().await.ok()?.success() {
-            return None;
+        stdout
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| ReadError("Falha ao ler a saída da CLI do Antigravity".into()))?;
+        if bytes.len() > MAX_CLI_BYTES {
+            return Err(ReadError(
+                "Saída da CLI do Antigravity acima do limite".into(),
+            ));
         }
-        let document = serde_json::from_slice(&bytes).ok()?;
+        let status = child
+            .wait()
+            .await
+            .map_err(|_| ReadError("Não foi possível concluir a consulta do Antigravity".into()))?;
+        if !status.success() {
+            return Err(ReadError(
+                "A CLI do Antigravity recusou a consulta de cota".into(),
+            ));
+        }
+        let document = serde_json::from_slice(&bytes)
+            .map_err(|_| ReadError("A CLI do Antigravity retornou JSON inválido".into()))?;
         let windows = parse_cli_quota(&document);
         if windows.is_empty() {
-            return None;
+            return Err(ReadError(
+                "A CLI do Antigravity não informou limites".into(),
+            ));
         }
         let now = unix_now();
-        Some(AntigravitySnapshot {
+        Ok(AntigravitySnapshot {
             quota: QuotaSnapshot {
                 windows,
                 checked_at: Some(now),
@@ -166,11 +212,9 @@ async fn read_cli_quota() -> Option<AntigravitySnapshot> {
         })
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|_| ReadError("A consulta de cota do Antigravity excedeu 10 segundos".into()))?
 }
 
-#[cfg(windows)]
 fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
     let mut windows = Vec::new();
     let Some(groups) = root
@@ -216,7 +260,6 @@ fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
     windows
 }
 
-#[cfg(windows)]
 fn normalize_group_name(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     let trimmed = lower.strip_suffix(" models").map_or(name.trim(), |_| {
@@ -227,7 +270,6 @@ fn normalize_group_name(name: &str) -> String {
     trimmed.replace(" and ", " e ")
 }
 
-#[cfg(windows)]
 fn parse_epoch(value: &Value) -> Option<i64> {
     if let Some(value) = value.as_i64() {
         return Some(if value > 100_000_000_000 {
@@ -251,7 +293,62 @@ fn unix_now() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
+    use super::*;
+    use std::task::{Context, Poll, Waker};
+
+    fn create_fixture_executable(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"fixture").unwrap();
+    }
+
+    #[test]
+    fn prefers_the_official_windows_install_over_the_legacy_location() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let home = root.join("profile");
+        let local = root.join("local");
+        let old = home.join(".gemini").join("bin").join("agy.exe");
+        let current = local.join("agy").join("bin").join("agy.exe");
+        create_fixture_executable(&old);
+        create_fixture_executable(&current);
+        assert_eq!(
+            installed_cli(&home, Some(&local), true),
+            Some(current.clone())
+        );
+        std::fs::remove_file(current).unwrap();
+        assert_eq!(installed_cli(&home, Some(&local), true), Some(old.clone()));
+        assert_eq!(
+            installed_cli(&home, Some(Path::new("relative")), true),
+            Some(old)
+        );
+    }
+
+    #[test]
+    fn discovers_the_standard_unix_install_without_searching_the_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let current = home.join(".local").join("bin").join("agy");
+        let old = home.join(".gemini").join("bin").join("agy");
+        create_fixture_executable(&old);
+        create_fixture_executable(&current);
+        assert_eq!(installed_cli(&home, None, false), Some(current.clone()));
+        std::fs::remove_file(current).unwrap();
+        assert_eq!(installed_cli(&home, None, false), Some(old));
+        assert_eq!(installed_cli(Path::new("relative"), None, false), None);
+    }
+
+    #[test]
+    fn a_forced_refresh_cannot_start_while_the_first_process_is_pending() {
+        let cache = AntigravityQuotaCache::default();
+        let now = Instant::now();
+        let mut first = std::pin::pin!(cache.refresh_with(false, now, std::future::pending()));
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(first.as_mut().poll(&mut context), Poll::Pending);
+        let retry = now + crate::provider_core::FORCE_COOLDOWN;
+        let mut second = std::pin::pin!(cache.refresh_with(true, retry, std::future::pending()));
+        assert_eq!(second.as_mut().poll(&mut context), Poll::Ready(()));
+    }
+
     #[test]
     fn cli_quota_accepts_percentages_and_keeps_an_unknown_reset() {
         let sample = serde_json::json!({"command": {"data": {"groups": [
@@ -272,9 +369,13 @@ mod tests {
     }
 
     #[test]
-    fn cli_failure_preserves_the_last_usable_reading_as_stale() {
-        use super::*;
+    fn keeps_the_last_measurement_through_a_failed_and_cancelled_refresh_then_recovers() {
+        let cache = AntigravityQuotaCache::default();
+        let mut context = Context::from_waker(Waker::noop());
+        let start = Instant::now();
+        let interval = crate::provider_core::FORCE_COOLDOWN;
         let mut snapshot = AntigravitySnapshot::default();
+        snapshot.quota.checked_at = Some(100);
         snapshot.quota.windows.push(QuotaWindow {
             label: "Semanal".into(),
             group: None,
@@ -283,11 +384,37 @@ mod tests {
             resets_at: None,
         });
 
-        apply_result(&mut snapshot, Err(ReadError("CLI indisponível".into())));
+        let ok = std::future::ready(Ok(snapshot.clone()));
+        assert_eq!(
+            std::pin::pin!(cache.refresh_with(true, start, ok)).poll(&mut context),
+            Poll::Ready(())
+        );
+        let error = std::future::ready(Err(ReadError("CLI indisponível".into())));
+        assert_eq!(
+            std::pin::pin!(cache.refresh_with(true, start + interval, error)).poll(&mut context),
+            Poll::Ready(())
+        );
+        let previous = cache.snapshot();
+        assert_eq!(previous.source_state, SOURCE_ERROR);
+        assert!(previous.quota.stale);
+        assert_eq!(previous.quota.checked_at, Some(100));
+        assert_eq!(previous.quota.windows[0].used_percent, 25.0);
+        assert_eq!(previous.quota.error.as_deref(), Some("CLI indisponível"));
 
-        assert_eq!(snapshot.source_state, SOURCE_ERROR);
-        assert!(snapshot.quota.stale);
-        assert_eq!(snapshot.quota.windows[0].used_percent, 25.0);
-        assert_eq!(snapshot.quota.error.as_deref(), Some("CLI indisponível"));
+        {
+            let waiting = std::future::pending();
+            let attempt = std::pin::pin!(cache.refresh_with(true, start + 2 * interval, waiting));
+            assert_eq!(attempt.poll(&mut context), Poll::Pending);
+        }
+        snapshot.quota.checked_at = Some(200);
+        let ok = std::future::ready(Ok(snapshot));
+        assert_eq!(
+            std::pin::pin!(cache.refresh_with(true, start + 3 * interval, ok)).poll(&mut context),
+            Poll::Ready(())
+        );
+        let current = cache.snapshot();
+        assert_eq!(current.quota.checked_at, Some(200));
+        assert!(!current.quota.stale);
+        assert!(current.quota.error.is_none());
     }
 }

@@ -6,6 +6,10 @@ O QuotaDesk está sendo migrado por inteiro para Tauri, fechando primeiro a expe
 
 A [CLI de leitura local](quota-reader/README.md) consulta o JSON por domínio, ambiente e rota autorizada. O binário roda sem o Tauri e distingue saldo esgotado, medição vencida e janela indisponível. A validação no Windows usa dados sintéticos, inclusive para leitura simultânea durante a substituição do arquivo. A alimentação pelos coletores do QuotaDesk, o MCP e os testes com contas autorizadas ainda estão pendentes.
 
+## Continuidade da leitura Antigravity — 2026-12-26
+
+O cartão e **Verificar consumo** compartilham a leitura `agy usage --json`. Apenas uma consulta roda por vez. Uma falha mantém o último valor disponível marcado como desatualizado, com horário original. O adaptador procura primeiro o caminho do [instalador oficial](https://antigravity.google/docs/getting-started/?tab=cli), `%LOCALAPPDATA%\agy\bin\agy.exe` no Windows ou `~/.local/bin/agy` no macOS e Linux. Instalações antigas no perfil continuam disponíveis quando o binário do caminho oficial não existe. Neste Windows, o adaptador rodou em um teste isolado com a CLI instalada e retornou quatro janelas. A validação pela interface instalada e os testes nativos no macOS e Linux seguem pendentes.
+
 ## Portado até agora
 
 - Janela flutuante, tray, navegação pelo Loft real, fixar, compactar, ocultar e preferências locais.
