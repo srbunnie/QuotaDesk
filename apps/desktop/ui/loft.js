@@ -3114,13 +3114,7 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     $("#compact-toggle")?.click();
   }
-  if (
-    event.key === "Escape" &&
-    !$("#settings-dialog").open &&
-    !$("#connections-dialog").open &&
-    !$("#welcome-dialog")?.open &&
-    !$("#exit-dialog")?.open
-  ) {
+  if (event.key === "Escape" && !event.defaultPrevented && !$("dialog[open]")) {
     window.__TAURI__.core.invoke("hide_panel");
   }
 });

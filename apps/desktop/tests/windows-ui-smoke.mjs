@@ -14,11 +14,13 @@ window.addEventListener("error", e => issues.push(e.message));
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 const sample = Array.from({length:103}, (_,i)=>({ts:1797780000+i*60,windowLabel:"Semanal",usedPercent:i/2}));
 let readingFails = false;
+let panelHideCalls = 0;
 const codexConnection = {id:"fixture-codex",providerId:"codex",optionId:"subscription",displayName:"Codex",billingMode:"subscription",enabled:true};
 const pausedConnection = {id:"fixture-magnific",providerId:"magnific",optionId:"credits",displayName:"Magnific",billingMode:"credits",enabled:true,hasSecret:true};
 const fixtureQuota = {checked_at:1797780000,windows:[{label:"Semanal",used_percent:20}]};
 window.__TAURI__ = {
   core: { invoke: async (name) => {
+    if (name==="hide_panel") panelHideCalls++;
     if (name==="ui_demo_mode") return false;
     if (name==="window_preferences") return {visible_providers:["codex","claude","antigravity"]};
     if (name==="provider_statuses") return {providers:[]};
@@ -85,6 +87,7 @@ window.addEventListener("load", async ()=>{
     assert(document.activeElement.textContent.includes("Histórico"),"seta no menu não avançou");
     key(document.activeElement,"Escape");
     assert($("#card-menu").hidden&&document.activeElement===opener,"Escape não retornou foco");
+    assert(panelHideCalls===0,"Escape consumido pelo menu do cartão ocultou o painel");
     opener.click();
     key(document.activeElement,"Tab");
     assert($("#card-menu").hidden&&document.activeElement===opener,"Tab não devolveu foco para sair do menu");
@@ -99,6 +102,15 @@ window.addEventListener("load", async ()=>{
     $("#history-samples").open=true;
     $("#history-samples-next").click();
     assert($("#history-sample-rows").children.length===3,"página seguinte divergente");
+    key($("#close-history"),"Escape");
+    assert(panelHideCalls===0,"Escape no Histórico ocultou o painel");
+    $("#history-dialog").close();
+    $("#pending-dialog").showModal();
+    key($("#pending-dialog"),"Escape");
+    assert(panelHideCalls===0,"Escape em Avisos ocultou o painel");
+    $("#pending-dialog").close();
+    key(document.body,"Escape");
+    assert(panelHideCalls===1,"Escape fora dos diálogos deixou de ocultar o painel");
     document.body.dataset.smokeResult="PASS";
   } catch(e) {
     document.body.dataset.smokeResult="FAIL "+e.message+" "+issues.join(" | ");

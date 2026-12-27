@@ -56,6 +56,15 @@ pub struct McpQuotaCache {
 }
 
 impl McpQuotaCache {
+    fn mark_read_failed(&self, id: &str, message: String) -> QuotaSnapshot {
+        if let Some(cached) = self.lock().get_mut(id) {
+            cached.snapshot.stale = !cached.snapshot.windows.is_empty();
+            cached.snapshot.error = Some(message);
+            return cached.snapshot.clone();
+        }
+        unavailable(&message)
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, CachedQuota>> {
         self.snapshots
             .lock()
@@ -145,10 +154,7 @@ impl McpQuotaCache {
                     set.insert(connection.id.clone());
                 }
                 let read_result = read_connection(db, &connection).await;
-                if let Ok(mut set) = self.in_flight.lock() {
-                    set.remove(&connection.id);
-                }
-                match read_result {
+                let snapshot = match read_result {
                     Ok(snapshot) => {
                         if let Ok(mut cooldowns) = self.error_cooldowns.lock() {
                             cooldowns.remove(&connection.id);
@@ -163,6 +169,7 @@ impl McpQuotaCache {
                         snapshot
                     }
                     Err(message) => {
+                        let last = self.mark_read_failed(&connection.id, message);
                         if let Ok(mut cooldowns) = self.error_cooldowns.lock() {
                             let prev = cooldowns
                                 .get(&connection.id)
@@ -178,12 +185,13 @@ impl McpQuotaCache {
                                 },
                             );
                         }
-                        let mut last = cached.map(|item| item.snapshot).unwrap_or_default();
-                        last.stale = !last.windows.is_empty();
-                        last.error = Some(message);
                         last
                     }
+                };
+                if let Ok(mut set) = self.in_flight.lock() {
+                    set.remove(&connection.id);
                 }
+                snapshot
             };
             result
                 .windows
@@ -1007,6 +1015,29 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::net::TcpStream;
+
+    #[test]
+    fn failed_read_keeps_cached_balance_marked_stale_on_later_reads() {
+        let cache = McpQuotaCache::default();
+        let at = Instant::now();
+        let snapshot = parse_openrouter(&json!({"total_credits":30,"total_usage":10})).unwrap();
+        cache
+            .lock()
+            .insert("credits".into(), CachedQuota { at, snapshot });
+        let failed = cache.mark_read_failed("credits", "Leitura indisponível".into());
+        let snapshots = cache.lock();
+        let reused = &snapshots["credits"];
+        assert_eq!(reused.at, at);
+        assert!(failed.stale && reused.snapshot.stale);
+        assert!(reused.snapshot.error.is_some());
+        let labels: Vec<_> = reused
+            .snapshot
+            .windows
+            .iter()
+            .map(|window| window.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Saldo", "Custo API"]);
+    }
 
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()

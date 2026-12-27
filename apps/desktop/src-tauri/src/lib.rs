@@ -1938,6 +1938,40 @@ async fn codex_quota(
     Ok(snapshot)
 }
 
+fn start_background_subscription_polling(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(120));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let panel_visible = app
+                .get_webview_window("main")
+                .is_some_and(|window| window.is_visible().unwrap_or(true));
+            if panel_visible {
+                continue;
+            }
+
+            let preferences = app.state::<WindowPreferencesState>().snapshot();
+            let database = app.state::<connections::LocalDatabase>();
+            let notifications = app.state::<renewals::RenewalNotifications>();
+            if preferences
+                .visible_providers
+                .iter()
+                .any(|id| id == "claude")
+                && database.has_enabled_connection("claude", "subscription")
+            {
+                let snapshot = claude::cached_plan_history(false);
+                notifications.observe("claude", "Claude Code", &snapshot);
+                history::record_snapshot_in_background(&database, "claude", None, &snapshot);
+            }
+            if preferences.visible_providers.iter().any(|id| id == "codex") {
+                let _ = codex_quota(false, database, app.state(), notifications).await;
+            }
+        }
+    });
+}
+
 #[tauri::command]
 async fn claude_quota(
     force: bool,
@@ -3383,6 +3417,7 @@ pub fn run() {
                     show_panel(&window);
                 }
             }
+            start_background_subscription_polling(app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| match event.id.as_ref() {

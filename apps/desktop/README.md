@@ -31,6 +31,8 @@ Nas configurações, **Avisos** controla as notificações locais quando uma ses
 
 O intervalo de consulta dos providers pode ser ajustado localmente para 15, 30 ou 60 segundos, reduzindo as leituras periódicas. A preferência fica no arquivo local de configurações; a cadência de oito segundos da tela Turing e os caches próprios de cada provider não mudam.
 
+Com o painel oculto, o app verifica a cada dois minutos as assinaturas ativas de Codex e Claude exibidas no painel para alimentar o histórico e os avisos de renovação. Os medidores da bandeja são atualizados pelo painel.
+
 Também é possível solicitar uma atualização imediatamente pelo botão ↻ na janela ou com F5, como no WinForms. A ação relê Codex, Claude e Antigravity nas fontes locais. O OpenRouter e o status público do Figma mantêm seus caches próprios para evitar consultas remotas repetidas.
 
 A consulta periódica de cotas inclui os provedores do painel visível e os selecionados em uma saída Turing ativa. Ao reexibir o painel, o QuotaDesk atualiza os dados visíveis. Os caches dos provedores continuam limitando a frequência de consulta das fontes.

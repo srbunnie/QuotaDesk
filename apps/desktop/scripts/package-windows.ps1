@@ -20,8 +20,29 @@ $conf = Get-Content (Join-Path $tauriRoot 'tauri.conf.json') -Raw | ConvertFrom-
 $version = [string]$conf.version
 if (-not $version) { throw 'Versao nao encontrada em tauri.conf.json.' }
 
+$originalTargetDir = $env:CARGO_TARGET_DIR
+$targetDir = if (-not $originalTargetDir) {
+    Join-Path $tauriRoot 'target'
+} elseif ([IO.Path]::IsPathRooted($originalTargetDir)) {
+    $originalTargetDir
+} else {
+    [IO.Path]::GetFullPath((Join-Path $desktopRoot $originalTargetDir))
+}
+$releaseDir = Join-Path $targetDir 'release'
+$bundleDir = Join-Path $releaseDir 'bundle'
+
+function Get-CurrentInstaller($Folder, $Pattern, $NotBefore) {
+    $installers = @(Get-ChildItem -LiteralPath $Folder -Filter $Pattern -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTimeUtc -ge $NotBefore })
+    if ($installers.Count -ne 1) {
+        throw "Esperado um instalador novo '$Pattern' em '$Folder'; encontrados: $($installers.Count)."
+    }
+    $installers[0]
+}
+
 Push-Location $desktopRoot
 try {
+    $env:CARGO_TARGET_DIR = $targetDir
     Write-Host "Preparando assets do QuotaDesk $version..." -ForegroundColor Cyan
     node prepare-assets.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Falha em prepare-assets.mjs.' }
@@ -37,21 +58,25 @@ try {
     }
 
     Write-Host 'Compilando Release Windows (exe, NSIS e MSI)...' -ForegroundColor Cyan
-    npm run build:windows
+    $buildStarted = [DateTime]::UtcNow
+    npm run build:windows -- --bundles 'nsis,msi'
     if ($LASTEXITCODE -ne 0) { throw 'Falha no build Windows Tauri.' }
 }
 finally {
+    $env:CARGO_TARGET_DIR = $originalTargetDir
     Pop-Location
 }
 
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $tauriRoot 'target' }
-$releaseDir = Join-Path $targetDir 'release'
 $exePath = Join-Path $releaseDir 'QuotaDesk.exe'
 if (-not (Test-Path $exePath)) { throw "Executavel nao encontrado em $exePath." }
+$nsisInstaller = Get-CurrentInstaller (Join-Path $bundleDir 'nsis') "QuotaDesk_${version}_x64-setup.exe" $buildStarted
+$msiInstaller = Get-CurrentInstaller (Join-Path $bundleDir 'msi') "QuotaDesk_${version}_x64_*.msi" $buildStarted
 
 $distDir = Join-Path $repoRoot 'dist'
-$portableStage = Join-Path $distDir 'portable-staging'
-if (Test-Path $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }
+$portableStage = Join-Path $distDir ('portable-staging-' + [Guid]::NewGuid().ToString('N'))
+if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($portableStage)) -ne $distDir) {
+    throw 'Diretorio temporario fora de dist.'
+}
 New-Item -ItemType Directory -Force $distDir, $portableStage | Out-Null
 
 try {
@@ -78,17 +103,12 @@ try {
     Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $versionedZip
     Copy-Item -LiteralPath $versionedZip -Destination $latestZip -Force
 
-    $bundleDir = Join-Path $releaseDir 'bundle'
-    $nsisInstaller = Get-ChildItem (Join-Path $bundleDir 'nsis') -Filter '*-setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($nsisInstaller) {
-        Copy-Item -LiteralPath $nsisInstaller.FullName -Destination (Join-Path $distDir "QuotaDesk-$version-win-x64-setup.exe") -Force
-    }
-    $msiInstaller = Get-ChildItem (Join-Path $bundleDir 'msi') -Filter '*.msi' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($msiInstaller) {
-        Copy-Item -LiteralPath $msiInstaller.FullName -Destination (Join-Path $distDir "QuotaDesk-$version-win-x64.msi") -Force
-    }
+    $nsisOutput = Join-Path $distDir "QuotaDesk-$version-win-x64-setup.exe"
+    $msiOutput = Join-Path $distDir "QuotaDesk-$version-win-x64.msi"
+    Copy-Item -LiteralPath $nsisInstaller.FullName -Destination $nsisOutput -Force
+    Copy-Item -LiteralPath $msiInstaller.FullName -Destination $msiOutput -Force
 
-    $artifacts = Get-ChildItem $distDir -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object Name
+    $artifacts = Get-Item -LiteralPath @((Join-Path $distDir 'QuotaDesk.exe'), $versionedZip, $latestZip, $nsisOutput, $msiOutput) | Sort-Object Name
     $checksums = foreach ($file in $artifacts) {
         $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $($file.Name)"
