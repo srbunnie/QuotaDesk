@@ -123,19 +123,17 @@ impl ProviderState {
     /// Decided by the number that agents have now: whatever leaves them without one, be it a
     /// failure, a renewal or a computer that slept, calls for the next reading.
     fn due(&self, provider: Provider, now: OffsetDateTime) -> bool {
-        let Some(asked) = self.asked.filter(|asked| *asked <= now) else {
-            return true;
-        };
+        let asked = self.asked.filter(|asked| *asked <= now);
         let reading = self.known(now);
+        let observed = reading.and_then(Reading::observed_at);
         if let Some(renewed) = reading.and_then(|reading| reading.renewed(now))
             && let Some(pause) = renewal_pause((now - renewed).whole_seconds())
         {
-            return now - asked.max(renewed) >= pause;
+            let previous = asked.or(observed).unwrap_or(renewed);
+            return now - previous.max(renewed) >= pause;
         }
-        let recent = reading
-            .and_then(Reading::observed_at)
-            .is_some_and(|at| now - at < refresh_after(provider));
-        now - asked >= SPACING && !recent
+        let recent = observed.is_some_and(|at| now - at < refresh_after(provider));
+        !recent && asked.is_none_or(|asked| now - asked >= SPACING)
     }
 
     /// Whether the question of an agent makes for a reading ahead of time. In a loop, it makes for
@@ -329,8 +327,11 @@ impl QuotaExport {
                 }
                 continue;
             };
-            // The number of a reading in flight will do.
-            let requested = waited_for && Arc::strong_count(&entry.in_flight) == 1;
+            // Let the reading in flight finish before scheduling work or answering an agent.
+            if Arc::strong_count(&entry.in_flight) > 1 {
+                continue;
+            }
+            let requested = waited_for;
             if entry.due(provider, now) || requested && entry.worth_asking(provider, now) {
                 entry.asked = Some(now);
                 if requested {
@@ -1026,6 +1027,14 @@ mod tests {
         let mut entry = ProviderState::default();
         let codex = |entry: &ProviderState, now| entry.due(Provider::Codex, at(now));
         assert!(codex(&entry, 0));
+        // A login or verification can supply the first number before any background poll.
+        entry.reading = measured(0, None);
+        assert!(!codex(&entry, 1), "the first reading is still recent");
+        assert!(codex(&entry, 60));
+        // A first reading of an expired window still follows the renewal delay.
+        entry.reading = measured(31, Some(30));
+        assert!(!codex(&entry, 44) && codex(&entry, 46));
+        entry.reading = None;
         entry.asked = Some(at(0));
         // Without an answer yet, or after a failure.
         assert!(!codex(&entry, 59) && codex(&entry, 60));
@@ -1052,6 +1061,33 @@ mod tests {
         // The clock was set back to before the question, or only to before the answer.
         assert!(codex(&entry, 10));
         assert!(entry.known(at(46)).is_none() && !codex(&entry, 46) && codex(&entry, 107));
+    }
+
+    #[test]
+    fn scheduled_reads_wait_for_the_panel_to_finish() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().canonicalize().unwrap();
+        Access::new_local().unwrap().save(&directory).unwrap();
+        let export = QuotaExport::new(directory);
+        {
+            let mut state = export.lock();
+            export.synchronize(&mut state);
+            state.providers.insert(
+                Provider::Antigravity,
+                ProviderState {
+                    connections: vec!["local".into()],
+                    ..ProviderState::default()
+                },
+            );
+        }
+
+        let panel = export.start(Provider::Antigravity).unwrap();
+        assert!(
+            export.due().is_empty(),
+            "the panel already started a reading"
+        );
+        drop(panel);
+        assert_eq!(turns(&export.due()), [(Provider::Antigravity, false)]);
     }
 
     #[test]

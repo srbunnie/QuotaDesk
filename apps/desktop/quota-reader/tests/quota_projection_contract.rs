@@ -459,6 +459,33 @@ fn an_agent_only_asks_for_what_is_old_and_learns_what_stayed_so() {
 }
 
 #[test]
+#[cfg(windows)]
+fn a_read_only_request_does_not_keep_the_agent_waiting() {
+    let mut fixture = Fixture::new();
+    fixture.publish_aged(&[("claude:local", 200)]);
+    let request = fixture.directory.join("refresh-claude");
+    fs::write(&request, []).unwrap();
+    let permissions = fs::metadata(&request).unwrap().permissions();
+    let mut read_only = permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&request, read_only).unwrap();
+
+    let mut refresh = Refresh::ask(
+        &fixture.directory,
+        Selection::Routes(&["claude:local"]),
+        std::time::Duration::from_secs(60),
+    )
+    .unwrap();
+    let settled = refresh.settled();
+    fs::set_permissions(&request, permissions).unwrap();
+    assert!(settled);
+    assert_eq!(
+        refresh.read().unwrap().compact()["not_refreshed"],
+        json!(["claude:local"])
+    );
+}
+
+#[test]
 fn the_cli_waits_for_the_new_number() {
     let mut fixture = Fixture::new();
     fixture.publish_aged(&[("claude:local", 200)]);

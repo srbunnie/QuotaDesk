@@ -1358,8 +1358,10 @@ pub fn read_projection(
 
 /// Whether an agent waits for `provider` to be read again.
 pub fn refresh_requested(directory: &Path, provider: Provider) -> bool {
-    fs::symlink_metadata(directory.join(provider.request()))
-        .is_ok_and(|metadata| bounded_regular(&metadata))
+    fs::symlink_metadata(directory.join(provider.request())).is_ok_and(|metadata| {
+        // Windows refuses to remove read-only files, so they cannot carry a request.
+        bounded_regular(&metadata) && !(cfg!(windows) && metadata.permissions().readonly())
+    })
 }
 
 /// Tells the agents that asked for `provider` not to wait any longer.
