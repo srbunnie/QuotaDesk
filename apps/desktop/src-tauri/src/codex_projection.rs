@@ -1,9 +1,23 @@
+use crate::codex::used_share;
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PersonalPlan {
-    Plus,
-    Pro,
+/// The plan and the workspace of a ChatGPT login. One e-mail may have several, each with its
+/// own limits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Subscription {
+    plan: String,
+    workspace: Option<String>,
+}
+
+impl Subscription {
+    /// Recent versions of the app-server say which workspace the limits belong to.
+    pub fn owns(&self, limits: &Value) -> bool {
+        self.workspace.is_some() && self.workspace.as_deref() == workspace_of(limits)
+    }
+}
+
+fn workspace_of(limits: &Value) -> Option<&str> {
+    limits.pointer("/result/accountId")?.as_str()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,15 +26,7 @@ pub(crate) struct AccountWindow {
     pub resets_at: Option<i64>,
 }
 
-fn personal_plan(value: &Value) -> Option<PersonalPlan> {
-    match value.as_str()? {
-        "plus" => Some(PersonalPlan::Plus),
-        "pro" => Some(PersonalPlan::Pro),
-        _ => None,
-    }
-}
-
-pub(crate) fn personal_login(reply: &Value) -> Option<(&str, PersonalPlan)> {
+pub(crate) fn chatgpt_login(reply: &Value) -> Option<(&str, Subscription)> {
     let result = reply.get("result")?;
     let account = result.get("account")?;
     if result.get("requiresOpenaiAuth").and_then(Value::as_bool) != Some(true)
@@ -32,24 +38,45 @@ pub(crate) fn personal_login(reply: &Value) -> Option<(&str, PersonalPlan)> {
     if !email.is_ascii() || !email.contains('@') {
         return None;
     }
-    Some((email, personal_plan(account.get("planType")?)?))
+    let plan = account.get("planType")?.as_str()?;
+    let workspace = result.pointer("/workspaceRouting/chatgptAccountId");
+    let subscription = Subscription {
+        plan: plan.to_owned(),
+        workspace: workspace.and_then(Value::as_str).map(str::to_owned),
+    };
+    Some((email, subscription))
 }
 
-/// `None` when the limits belong to another plan or limit group. A window that is merely
-/// absent stays `None` inside the array.
-pub(crate) fn general_windows(
-    reply: &Value,
-    plan: PersonalPlan,
-    observed_at: i64,
-) -> Option<[Option<AccountWindow>; 2]> {
-    let Some(result) = reply.get("result") else {
-        return Some([None; 2]);
-    };
-    let bucket = match result.get("rateLimitsByLimitId") {
+/// The limits of the plan itself, apart from those of a single model.
+fn general_bucket(reply: &Value) -> Option<&Value> {
+    let result = reply.get("result")?;
+    match result.get("rateLimitsByLimitId") {
         Some(groups) if !groups.is_null() => groups.get("codex"),
         _ => result.get("rateLimits"),
+    }
+}
+
+/// The service refuses the usage of the plan although no window is spent, as when the workspace
+/// reaches a limit of its own. Its schema says not to infer this from the percentages. A spent
+/// window that has just renewed still explains the refusal.
+pub(crate) fn refused_with_room(reply: &Value) -> bool {
+    let has_room = |key| {
+        let used = general_bucket(reply).and_then(|bucket| bucket.get(key)?.get("usedPercent"));
+        used.and_then(Value::as_f64).is_none_or(|used| used < 100.0)
     };
-    let Some(bucket) = bucket else {
+    reply.pointer("/result/ordinaryUsageAllowed") == Some(&Value::Bool(false))
+        && has_room("primary")
+        && has_room("secondary")
+}
+
+/// `None` when the limits belong to another plan, workspace or limit group. A window that is
+/// merely absent stays `None` inside the array.
+pub(crate) fn general_windows(
+    reply: &Value,
+    login: &Subscription,
+    observed_at: i64,
+) -> Option<[Option<AccountWindow>; 2]> {
+    let Some(bucket) = general_bucket(reply) else {
         return Some([None; 2]);
     };
     if bucket
@@ -57,12 +84,16 @@ pub(crate) fn general_windows(
         .is_some_and(|id| !id.is_null() && id.as_str() != Some("codex"))
         || bucket
             .get("planType")
-            .is_some_and(|value| !value.is_null() && personal_plan(value) != Some(plan))
+            .is_some_and(|value| !value.is_null() && value.as_str() != Some(&login.plan))
+        || (login.workspace.is_some() && workspace_of(reply).is_some() && !login.owns(reply))
     {
         return None;
     }
 
     let mut windows = [None; 2];
+    if refused_with_room(reply) {
+        return Some(windows);
+    }
     let mut seen = [false; 2];
     for key in ["primary", "secondary"] {
         let Some(window) = bucket.get(key) else {
@@ -84,10 +115,7 @@ pub(crate) fn general_windows(
 }
 
 fn account_window(window: &Value, observed_at: i64) -> Option<AccountWindow> {
-    let used = window.get("usedPercent")?.as_f64()?;
-    if !(0.0..=100.0).contains(&used) {
-        return None;
-    }
+    let used = used_share(window.get("usedPercent")?.as_f64()?)?;
     let resets_at = match window.get("resetsAt") {
         Some(value) if !value.is_null() => {
             let reset = value.as_i64()?;
@@ -110,23 +138,49 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn login(plan: &str, workspace: Option<&str>) -> Subscription {
+        Subscription {
+            plan: plan.into(),
+            workspace: workspace.map(str::to_owned),
+        }
+    }
+
     #[test]
-    fn accepts_only_an_identifiable_personal_chatgpt_subscription() {
+    fn accepts_any_plan_of_an_identifiable_chatgpt_login() {
         let mut reply = json!({"result": {
             "requiresOpenaiAuth": true,
             "account": {"type": "chatgpt", "email": "person@example.com", "planType": "pro"}
         }});
         assert_eq!(
-            personal_login(&reply),
-            Some(("person@example.com", PersonalPlan::Pro))
+            chatgpt_login(&reply),
+            Some(("person@example.com", login("pro", None)))
         );
-        reply["result"]["account"]["planType"] = json!("business");
-        assert_eq!(personal_login(&reply), None);
-        reply["result"]["account"]["planType"] = json!("plus");
+        reply["result"]["account"]["planType"] = json!("team");
+        reply["result"]["workspaceRouting"] = json!({"chatgptAccountId": "one"});
+        assert_eq!(
+            chatgpt_login(&reply),
+            Some(("person@example.com", login("team", Some("one"))))
+        );
         reply["result"]["account"]["type"] = json!("apiKey");
-        assert_eq!(personal_login(&reply), None);
+        assert_eq!(chatgpt_login(&reply), None);
         reply["result"]["account"] = json!({"type": "chatgpt", "email": null, "planType": "plus"});
-        assert_eq!(personal_login(&reply), None);
+        assert_eq!(chatgpt_login(&reply), None);
+    }
+
+    #[test]
+    fn limits_of_another_workspace_are_not_of_this_login() {
+        let mut reply = json!({"result": {"accountId": "one", "rateLimits": {
+            "planType": "team", "primary": {"windowDurationMins": 300, "usedPercent": 20}
+        }}});
+        let read = |reply: &Value, workspace| {
+            general_windows(reply, &login("team", workspace), 100).is_some()
+        };
+        assert!(read(&reply, Some("one")) && !read(&reply, Some("two")));
+        assert!(login("team", Some("one")).owns(&reply) && !login("team", None).owns(&reply));
+        // Versions that do not name the workspace keep the check by e-mail and plan.
+        assert!(read(&reply, None));
+        reply["result"]["accountId"] = json!(null);
+        assert!(read(&reply, Some("one")) && !login("team", Some("one")).owns(&reply));
     }
 
     #[test]
@@ -137,7 +191,7 @@ mod tests {
             "another-model": {"secondary": {"windowDurationMins": 10080, "usedPercent": 10}}
         }}});
         assert_eq!(
-            general_windows(&reply, PersonalPlan::Plus, 100),
+            general_windows(&reply, &login("plus", None), 100),
             Some([
                 Some(AccountWindow {
                     remaining_percent: 0.0,
@@ -146,7 +200,25 @@ mod tests {
                 None
             ]),
         );
-        assert_eq!(general_windows(&reply, PersonalPlan::Pro, 100), None);
+        assert_eq!(general_windows(&reply, &login("pro", None), 100), None);
+    }
+
+    #[test]
+    fn usage_refused_by_the_service_leaves_no_number_unless_a_window_is_spent() {
+        let read = |allowed: Value, used: f64, now: i64| {
+            let reply = json!({"result": {"ordinaryUsageAllowed": allowed, "rateLimits": {
+                "primary": {"windowDurationMins": 300, "usedPercent": used, "resetsAt": 200},
+                "secondary": {"windowDurationMins": 10080, "usedPercent": 10, "resetsAt": 900}
+            }}});
+            let windows = general_windows(&reply, &login("team", None), now).unwrap();
+            windows.map(|window| window.map(|window| window.remaining_percent))
+        };
+        assert_eq!(read(json!(true), 20.0, 100), [Some(80.0), Some(90.0)]);
+        assert_eq!(read(json!(null), 20.0, 100), [Some(80.0), Some(90.0)]);
+        assert_eq!(read(json!(false), 20.0, 100), [None; 2]);
+        assert_eq!(read(json!(false), 101.0, 100), [Some(0.0), Some(90.0)]);
+        assert_eq!(read(json!(false), 100.0, 205), [None, Some(90.0)]);
+        assert_eq!(read(json!(true), -1.0, 100), [None, Some(90.0)]);
     }
 
     #[test]
@@ -155,7 +227,7 @@ mod tests {
             "limitId": "other",
             "primary": {"windowDurationMins": 300, "usedPercent": 20}
         }}});
-        assert_eq!(general_windows(&reply, PersonalPlan::Pro, 100), None);
+        assert_eq!(general_windows(&reply, &login("pro", None), 100), None);
 
         let mut reply = json!({"result": {"rateLimits": {
             "limitId": "codex",
@@ -163,7 +235,7 @@ mod tests {
             "secondary": {"windowDurationMins": 10080, "usedPercent": 20}
         }}});
         assert_eq!(
-            general_windows(&reply, PersonalPlan::Pro, 100),
+            general_windows(&reply, &login("pro", None), 100),
             Some([
                 None,
                 Some(AccountWindow {
@@ -176,7 +248,7 @@ mod tests {
         reply["result"]["rateLimits"]["primary"] =
             json!({"windowDurationMins": 10080, "usedPercent": 5});
         assert_eq!(
-            general_windows(&reply, PersonalPlan::Pro, 100),
+            general_windows(&reply, &login("pro", None), 100),
             Some([None; 2])
         );
     }

@@ -4,4 +4,4 @@ Magnific is paused in QuotaDesk while the terms for automated balance monitoring
 
 ## Remove a previous connection
 
-Go to **Settings › Connections › Manage** and select **Remove** on the Magnific connection to delete the local credential. You can revoke authorization in your Magnific account settings.
+In **Settings › Accounts** (`Contas`), click **Remove** (`Remover`) on the Magnific row to delete the local credential. To revoke the authorization on the service, use your Magnific account settings.

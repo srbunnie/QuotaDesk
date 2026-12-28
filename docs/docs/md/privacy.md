@@ -5,8 +5,8 @@ O QuotaDesk guarda preferências e histórico no dispositivo. O app não envia p
 ## O que o QuotaDesk lê
 
 - **Codex:** limites da conta pelo `codex app-server` (`account/rateLimits/read`) e apenas tipos de eventos/metadados locais dos logs de sessão em `%USERPROFILE%\.codex\sessions`. O app extrai metadados, sem usar o conteúdo das mensagens para exibição, histórico ou transmissão. Só quando você abre **Histórico de uso…** no card do Codex, o QuotaDesk também consulta, em modo somente leitura, o banco local de estado do Codex (`%USERPROFILE%\.codex\state_*.sqlite`), e apenas as colunas de modelo, provedor do modelo, contador de tokens e datas das threads. Títulos, primeiras mensagens, pastas de projeto e conteúdo de mensagens nunca são consultados, e esses totais são exibidos na janela sem serem gravados pelo QuotaDesk.
-- **Arquivo de cotas para agentes (opcional):** desligado por padrão. Só quando você cria `access.json` na pasta `quota-reader` do perfil, com o bloco `codex_personal`, o app também pede `account/read` ao `codex app-server` para conferir se a conta conectada é a autorizada. O e-mail é comparado em memória com um hash e não é gravado. O arquivo recebe apenas o percentual restante das janelas de 5 horas e semanal, os horários e um marcador derivado. Contas de workspace são recusadas.
-- **Claude Code:** o cache gravado pelo `statusLine` em `claude-limits.json`, o histórico local do app Claude (somente timestamps/cadência quando aplicável) e os hooks locais. Dos hooks usa só identificador de sessão, nome da ferramenta, tipo de notificação e nome da pasta; nada é enviado ou salvo fora da memória. Se você ativar **Usar cota do T3 Code**, o QuotaDesk lê apenas a seção de limites (percentuais e renovação) do cache local do perfil padrão do T3 Code, em `%USERPROFILE%\.t3\caches\claudeAgent.json`. O resto do arquivo (login, modelos, comandos) é ignorado e nada é escrito no T3 Code. O botão **Configurar linha de status** só altera `%USERPROFILE%\.claude\settings.json` quando você clica, preserva seus hooks e se recusa a substituir uma linha de status personalizada.
+- **Cotas para agentes (opcional):** o acesso começa desligado. Quando você liga **Permitir consulta** em **Configurações › Contas**, o QuotaDesk grava quanto resta em cada conta (Codex, Claude, Antigravity e saldo do OpenRouter) em `quota-reader/snapshot.json`. O arquivo tem valores, horários e apelidos como `codex:local`. Para o Codex, o app confere a conta em uso pelo `account/read` e guarda apenas um resumo do e-mail com sal. A CLI e o MCP leem esse arquivo no próprio computador, sem rede, e deixam de informar valores quando o app não está cuidando dele. Um agente também pode pedir uma leitura nova: ele deixa um arquivo vazio na mesma pasta, e quem consulta a conta é o app, no máximo uma vez por minuto. Veja [Cotas para agentes](agent-quotas.md).
+- **Claude Code:** com a assinatura ligada, o QuotaDesk roda o comando oficial `/usage` do Claude Code a cada 5 minutos, em modo seguro, e mais vezes nos 10 minutos seguintes a uma renovação ou quando você ou um agente autorizado pedem: sem ferramentas, sem servidores MCP, sem gravar a sessão e fora das pastas dos seus projetos. Isso não chama modelos nem usa a sua cota; se o Claude Code informar qualquer consumo, a consulta para até você reabrir o app. Só os percentuais e os horários são guardados, e o resto da resposta é descartado. As fontes de apoio são o `claude-limits.json` gravado pela linha de status, o histórico local do app Claude e, se você ativar **Usar cota do T3 Code**, a seção de limites do cache do perfil padrão em `%USERPROFILE%\.t3\caches\claudeAgent.json`. O resto desse arquivo (login, modelos, comandos) é ignorado e nada é escrito no T3 Code. Dos hooks locais, o app usa só o id da sessão, o nome da ferramenta, o tipo de notificação e o nome da pasta, e apenas na memória. **Configurar linha de status** só altera `%USERPROFILE%\.claude\settings.json` quando você clica, preserva seus hooks e não troca uma linha de status personalizada.
 - **Antigravity:** A CLI oficial do Antigravity consulta cotas usando seu login existente. O QuotaDesk usa apenas os dados de cota necessários. A consulta ao servidor interno e a leitura de tokens de sessão foram desativadas.
 - **Cursor, Kimi Code e OpenCode Go:** Pausados. Esta versão não lê suas credenciais nem consulta esses serviços. Conexões e histórico anteriores podem ser removidos do perfil local.
 - **Magnific e OpenRouter:** O OpenRouter lê o saldo pelo MCP oficial após autorização OAuth no navegador. O app chama apenas a ferramenta de saldo. O Magnific está pausado enquanto se confirma o enquadramento de um monitor automatizado nos termos do serviço.
@@ -15,17 +15,17 @@ O QuotaDesk guarda preferências e histórico no dispositivo. O app não envia p
 
 ## Rede
 
-O Codex App Server e a CLI do Antigravity podem consultar seus próprios provedores usando o login existente. O QuotaDesk também faz consultas diretas aos serviços abaixo.
+O Codex, o Claude Code e a CLI do Antigravity consultam os próprios provedores com o login que você já tem. O QuotaDesk também faz consultas diretas aos serviços abaixo.
 
 - `mcp.openrouter.ai` (saldo da conta, quando conectado);
 - `api.anthropic.com` (apenas se você cadastrar uma conexão opcional **Anthropic API**);
 - `status.figma.com` (página pública de status);
-- `api.github.com` (somente quando você clica em **Verificar atualização do QuotaDesk**, em **Configurações › Sobre**: consulta a última release pública, sem enviar identificador nem dados da sua conta);
+- `api.github.com` (somente quando você clica em **Verificar atualização**, em **Configurações › Sobre**: consulta a última release pública, sem enviar identificador nem dados da sua conta);
 - O clima online está pausado. As preferências continuam locais e o app não envia coordenadas nem buscas aos serviços de clima.
 
 O receptor de hooks escuta apenas em loopback (`127.0.0.1:32871`) e recusa requisições de navegadores web.
 
-## Dados guardados localmente (v0.5.0)
+## Dados guardados localmente
 
 Todo o armazenamento local fica isolado em **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`**:
 
@@ -35,6 +35,9 @@ Todo o armazenamento local fica isolado em **`%LOCALAPPDATA%\com.quotadesk.opens
 | `window-state.json` | Última posição e estado da janela |
 | `claude-statusline.ps1` / `claude-limits.json` | Script da linha de status e último snapshot percentual/renovação gravado pelo Claude Code |
 | `claude-use-t3-cache` | Arquivo vazio que marca que você ativou **Usar cota do T3 Code**; apague-o (ou desative a opção) para parar a leitura |
+| `claude-renewals.json` | Quando cada cota do Claude renovou pela última vez, para um número antigo não voltar a parecer atual |
+| `claude-usage` | Pasta vazia de onde a consulta do Claude roda, longe dos seus projetos |
+| `quota-reader` | As cotas publicadas para os agentes (`snapshot.json`), quais contas podem ser consultadas (`access.json`, ou `access-off.json` com a consulta desligada) duas travas vazias (`snapshot.lock` e `publisher.lock`) e, por alguns segundos, o pedido de leitura de um agente (`refresh-…`, também vazio) |
 
 **Histórico de uso** (tabela `usage_history` em `quotadesk.sqlite3`, usada pelo gráfico de **Histórico de uso…** no menu do card): para cada janela de cota lida com sucesso, guarda a data e hora da leitura, o provedor, o nome da janela, o percentual usado, o valor em US$ ou créditos quando o provedor informa e o horário de renovação. Não guarda leituras desatualizadas ou com erro, prompts, respostas, conteúdo de sessões nem payload bruto dos provedores. Valores iguais são gravados no máximo a cada 5 minutos por janela, e registros com mais de 90 dias são apagados automaticamente. Para apagar o histórico antes disso, feche o QuotaDesk e remova o perfil local (veja *Desconectar tudo*). Nada disso é enviado para fora da máquina.
 
@@ -42,7 +45,7 @@ Todo o armazenamento local fica isolado em **`%LOCALAPPDATA%\com.quotadesk.opens
 
 ## Desconectar tudo
 
-1. Abra **Configurações › Conexões › Gerenciar** e clique em **Remover** nas conexões que deseja apagar (isso remove as credenciais DPAPI do banco local).
+1. Em **Configurações › Contas**, clique em **Mais opções** na linha de cada conta e escolha **Remover conta**. Isso apaga do banco local as credenciais protegidas por DPAPI.
 2. Para revogar também no serviço externo, remova a autorização nas configurações da sua conta Magnific, OpenRouter ou Anthropic.
 3. Para apagar todo o perfil local, feche o QuotaDesk e remova a pasta `%LOCALAPPDATA%\com.quotadesk.opensource.dev`.
 

@@ -1,72 +1,62 @@
-# Leitura local de cotas
+# Cotas do QuotaDesk para agentes
 
-O `quotadesk-cli` lê um arquivo JSON com o QuotaDesk fechado. A consulta funciona offline, sem credenciais. O comando recebe os aliases de conta e grupo autorizados para o agente.
+O acesso é opcional e começa desligado. O QuotaDesk mantém as leituras no perfil local. A CLI ao lado do aplicativo consulta esse perfil sem rede, credenciais ou subprocessos.
 
-```text
-quotadesk-cli quota --allow codex:conta-local,claude:conta-local/grupo --json
+## Consultar
+
+```powershell
+quotadesk-cli quota --all --json
+quotadesk-cli quota --allow codex:local,claude:local --compact
+quotadesk-cli quota --all --compact --refresh
+quotadesk-cli mcp --stdio
 ```
 
-O comando escreve uma linha JSON. A saída inclui as janelas das rotas solicitadas e sempre indica `dispatch_authorized: false`. Uma medição `fresh` com `remaining: 0` indica cota esgotada naquela janela. Uma medição `stale` conserva o valor histórico após o vencimento ou o reset. Para uma janela desconhecida, o saldo é `null`. O leitor reavalia a validade ao consultar o arquivo.
+O MCP oferece a ferramenta `quota_status`. Envie `allow` para escolher de 1 a 64 rotas distintas. Omita o campo para ler todas as rotas autorizadas. `compact: true` seleciona a mesma projeção de `--compact`, e `refresh: true` equivale a `--refresh`. A ferramenta devolve o mesmo JSON como dados estruturados e como texto.
 
-| Código | Resultado |
+| Rota padrão | Medida | Nova leitura | Validade máxima |
+| --- | --- | --- | --- |
+| `codex:local` | Assinatura, percentual restante em 5 h e 7 d | 60 s | 180 s |
+| `claude:local` | Assinatura, percentual restante em 5 h e 7 d | 300 s | 600 s |
+| `antigravity:local/gemini` | Grupo Gemini, percentual restante em 5 h e 7 d | 120 s | 300 s |
+| `antigravity:local/claude-gpt` | Grupo Claude e GPT, percentual restante em 5 h e 7 d | 120 s | 300 s |
+| `openrouter:local` | Saldo pré-pago de `balance` em USD | 600 s | 1200 s |
+
+A validade começa em `observed_at` e termina antes se houver renovação. Dentro dela a janela está `fresh`, mesmo que uma consulta posterior tenha falhado. Depois dela vira `stale`, com o valor e a data originais. A nova leitura começa pela idade do número publicado e deixa folga para uma falha sem que ele vença, ou para duas seguidas no Antigravity. Depois de uma suspensão ou de uma troca de conta, ela começa na hora. Depois de uma renovação, o serviço ainda responde por alguns segundos com a janela que acabou: o Codex e o Gemini levaram de 20 a 30. Por isso a leitura se repete a cada 15 s, por até 2 minutos, e depois a cada 60 s, até a janela nova aparecer. Enquanto isso ela fica `stale`, com `reset_at` no passado. Passados 10 minutos, a conta pode não ter mais essa janela: ela vira `unknown` e o ritmo volta ao normal. `unknown`, `unavailable`, `disabled` e `ambiguous` indicam janelas sem valor. A rota resume as janelas: `fresh` quando todas estão atuais, `partial` quando só algumas estão e `unavailable` quando nenhuma está.
+
+### Leitura a pedido
+
+`--refresh` pede números medidos há menos de 60 s. Para cada provedor que não tem um, o leitor cria um arquivo vazio na pasta do perfil (`refresh-codex`, `refresh-claude`, `refresh-antigravity` ou `refresh-openrouter`) e espera ele sumir, por no máximo 30 s. O aplicativo procura esses arquivos a cada 2 s. Ele lê o provedor, se não o consultou nos últimos 60 s, e apaga o arquivo quando a leitura termina, com ou sem sucesso. Uma leitura que já estiver em andamento serve para todos os que pediram. Sem o aplicativo, ninguém espera.
+
+A resposta ganha `not_refreshed`, com as rotas ligadas que continuam sem uma medida dos últimos 60 s. O estado, a validade e o código de saída seguem as mesmas regras de uma consulta comum.
+
+### Resposta
+
+No formato compacto só aparecem números atuais. Qualquer outra janela vale `null`, e `expires_at` é o menor vencimento entre as atuais. A versão completa traz o estado de cada janela.
+
+`account: confirmed` indica que o Codex confirmou a conta vinculada. `local_login` é a conta em uso na ferramenta neste computador, sem conferência: se o login mudar, o número passa a ser o da outra conta.
+
+Dois números ficam de fora, e a janela responde `unknown`. Um é o percentual em uso sem hora de renovação, porque nada diria quando ele deixa de valer. O outro é o das janelas do Codex enquanto ele recusa o uso do plano com cota sobrando (`ordinaryUsageAllowed: false`), como em um limite do workspace.
+
+| Saída da CLI | Significado |
 | --- | --- |
-| `0` | Todas as rotas solicitadas têm medições atuais para todas as janelas aplicáveis |
-| `2` | Argumentos inválidos |
-| `3` | Escopo recusado |
-| `4` | Pelo menos uma rota contém dados incompletos, vencidos ou indisponíveis |
-| `5` | Arquivo ou diretório indisponível, formato inválido ou versão não suportada |
+| `0` | Todas as rotas estão atuais |
+| `2` | `invalid_input` |
+| `3` | `scope_denied` |
+| `4` | A consulta respondeu, com pelo menos uma rota parcial ou indisponível |
+| `5` | `invalid_snapshot` ou `local_unavailable` |
 
-## Arquivos da instalação
+Erros têm a forma `{"v":1,"error":"scope_denied"}`. Nenhuma resposta autoriza despachar trabalho ou gastar. A saída completa mantém `dispatch_authorized: false`.
 
-O diretório `com.quotadesk.opensource.dev/quota-reader` fica sob `%LOCALAPPDATA%` no Windows, `$XDG_DATA_HOME` ou `~/.local/share` no Linux, e `~/Library/Application Support` no macOS. Mantenha o diretório e seus arquivos com acesso restrito às contas locais autorizadas. Processos com a mesma identidade do proprietário têm as permissões dessa conta.
+## Perfil local
 
-`access.json` define o par domínio/ambiente e as rotas que o proprietário optou por publicar. Os aliases são identificadores locais sem e-mail, token ou nome de usuário do provedor.
+No Windows, a pasta é `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quota-reader`. O `access.json` tem `v: 1`, `domain_id`, `environment_id` e `allowed_routes`. A configuração pode incluir `codex_account` com `route`, `salt` e `email_sha256`. O QuotaDesk vincula a conta ChatGPT em uso no Codex, de qualquer plano, e guarda somente o resumo do e-mail com sal. Um login por chave de API não tem essas cotas e fica sem vínculo. No mesmo e-mail, trocar de workspace faz a rota seguir o workspace em uso. Os apelidos identificam as rotas na configuração, sem revelar contas. Dois apelidos do mesmo provedor e grupo tornam as rotas ambíguas. Desativar salva a configuração em `access-off.json`, e toda consulta passa a responder `local_unavailable`.
 
-```json
-{
-  "v": 1,
-  "domain_id": "personal",
-  "environment_id": "pc-01",
-  "allowed_routes": ["codex:conta-local", "claude:conta-local/grupo"]
-}
-```
+O QuotaDesk regrava todo o `snapshot.json` a partir da memória e mantém `snapshot.lock` enquanto responde pelo conteúdo. Só um aplicativo publica por vez: `publisher.lock` fica com o primeiro até ele fechar. Com o app fechado ou após falha de publicação, `collector: inactive` acompanha rotas indisponíveis. O leitor confere a trava entre duas leituras iguais do arquivo. Use a CLI ou o MCP para consultar, porque o JSON sozinho pode conter uma leitura antiga.
 
-### Opt-in do Codex pessoal (`codex_personal`)
+A cota do Claude usa a consulta oficial /usage quando a versão instalada é compatível. Sem uma resposta válida, vale o cache do T3 Code, se estiver ligado. As outras fontes do cartão não são publicadas: a linha de status de uma sessão parada repete um número antigo com a hora atual, e o histórico do app Claude pode ser de outra conta e não informa renovações. [Notas da versão do Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.273).
 
-Para vincular a coleta local oficial do Codex (`codex_app_server`) a um alias específico sem gravar e-mail ou credenciais em `access.json`, `snapshot.json` ou na saída da CLI, adicione o bloco opcional `codex_personal` em `access.json` (compatível com a versão `v: 1`):
+## Mudanças no contrato
 
-```json
-{
-  "v": 1,
-  "domain_id": "personal",
-  "environment_id": "pc-01",
-  "allowed_routes": ["codex:conta-local", "claude:conta-local/grupo"],
-  "codex_personal": {
-    "route": "codex:conta-local",
-    "salt": "0123456789abcdef0123456789abcdef",
-    "email_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-  }
-}
-```
+O disco agora usa `snapshot.json` v2. A CLI anterior recusa v2 e esta CLI recusa v1. A autorização e as duas projeções continuam v1. A trava vale para todas as rotas. As marcas e a trava antigas do Codex já não participam da leitura. A validade depende do provedor e da medição original. `QUOTADESK_IDENTIFIER` é uma opção de compilação para perfis isolados de teste.
 
-Regras de configuração (use apenas valores gerados localmente; os exemplos acima são fictícios):
-
-- O aplicativo publica somente contas ChatGPT Plus ou Pro. Uma conta de workspace (Team, Business ou Enterprise) é recusada e a rota fica `unavailable`, mesmo que o e-mail seja o configurado.
-- Com o opt-in ativo e a conexão do Codex ligada, o aplicativo consulta o Codex ao iniciar e verifica a cada minuto se há nova leitura a fazer, inclusive com o painel aberto ou o Codex oculto nele. Entre duas leituras passam no máximo cerca de dois minutos, dentro da validade de 180 segundos. Desligar, editar para desligada ou remover a conexão retira o saldo do arquivo na hora; uma leitura em andamento não o traz de volta.
-- `route`: alias explícito no formato `codex:<id>` (sem sufixo `/grupo`) que também deve constar em `allowed_routes`. Não use endereço de e-mail no alias.
-- `salt`: string hexadecimal com pelo menos 32 caracteres (normalizada para ASCII lowercase ao calcular o hash).
-- `email_sha256`: digest SHA-256 em 64 dígitos hexadecimais de `<salt_lowercase>:<email_lowercase_sem_espacos_externos>`.
-- O snapshot grava apenas um token de vínculo derivado com separação de domínio (nunca o e-mail, o salt nem o hash configurado). Esse marcador interno é validado pela CLI contra o `access.json` atual e nunca aparece na resposta JSON da CLI.
-- Se `codex_personal` for alterado ou removido, ou se uma rota `codex_app_server` não apresentar marcador válido para o vínculo atual, a CLI devolve a rota como `unavailable` sem expor saldos.
-- A publicação de `publish_codex` grava as janelas `5h` e `7d` separadamente (`billing: "subscription"`, `unit: "percent"`, TTL de 180s a partir de `observed_at`, `0` preservado, janela ausente como `unknown`, `reset_at` preservado apenas quando `>= observed_at`). Em `Stale`, mantém a última leitura válida do mesmo vínculo com os timestamps originais; em `Unavailable`, invalida os valores anteriores do vínculo.
-
-`snapshot.json` usa o mesmo domínio e ambiente. Cada rota tem `id`, `billing` e `limits`. Cada limite tem `limit_id`, `window`, `unit`, `state` e `source`. O `cycle_id`, quando disponível, identifica o ciclo da janela. As medições numéricas incluem `remaining`, `observed_at` e `expires_at`. Use timestamps RFC 3339. `reset_at` informa o próximo reset conhecido, que deve ser igual ou posterior a `observed_at`. `source_updated_at` identifica a data da medição na origem quando disponível. Reutilize `limit_id` entre rotas apenas quando ambas descrevem o mesmo limite e trazem os mesmos dados. O coletor deve incluir as janelas esperadas com estado `unknown` quando faltar uma medição para elas.
-
-Os módulos `publish_snapshot` e `publish_codex` substituem o arquivo atomicamente mantendo apenas rotas autorizadas com vínculo válido e descartando rotas revogadas ou projeções de vínculos antigos. Revogar o acesso ou alterar `codex_personal` bloqueia imediatamente novas consultas pela CLI. Revogar a leitura direta do arquivo também requer remover ou substituir o snapshot existente e aplicar as permissões do sistema operacional.
-
-## Build e testes
-
-```text
-cargo build --locked --manifest-path apps/desktop/quota-reader/Cargo.toml
-cargo test --locked --manifest-path apps/desktop/quota-reader/Cargo.toml
-```
+A consulta normal lê o último arquivo confirmado pelo app em execução. A janela do QuotaDesk pode ficar oculta. Os argumentos são `--allow` ou `--all`, depois `--json` ou `--compact` e, se for o caso, `--refresh` no fim. Catálogo, projeção de demanda e reservas ficam fora dessa interface.

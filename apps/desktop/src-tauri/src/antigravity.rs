@@ -15,7 +15,9 @@ use tokio::{process::Command, time::timeout};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
-const CLI_TIMEOUT: Duration = Duration::from_secs(10);
+/// The CLI took 29.5 s on a Windows PC short of memory; giving up earlier loses the reading
+/// exactly when the machine is busy. The gate still allows a single process at a time.
+pub const CLI_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub const SOURCE_OK: &str = "ok";
 pub const SOURCE_ERROR: &str = "error";
@@ -53,12 +55,52 @@ impl AntigravityQuotaCache {
     }
 
     pub fn snapshot(&self) -> AntigravitySnapshot {
-        self.snapshot_lock().clone()
+        let mut numbered = self.snapshot_lock();
+        numbered.quota.sequence = crate::codex::next_sequence();
+        numbered.clone()
     }
 
-    pub async fn refresh_if_due(&self, force: bool) {
-        self.refresh_with(force, Instant::now(), read_local_status())
+    /// The connection was turned on or off, or removed: the login may be another one by now.
+    pub fn forget(&self) {
+        let mut snapshot = self.snapshot_lock();
+        self.gate.forget();
+        *snapshot = AntigravitySnapshot::default();
+    }
+
+    pub fn make_due(&self) {
+        self.gate.make_due();
+    }
+
+    /// False when a reading is still running after its own time limit.
+    pub async fn settled(&self) -> bool {
+        self.gate
+            .settled(CLI_TIMEOUT + Duration::from_secs(5))
+            .await
+    }
+
+    pub async fn refresh_if_due(&self, force: bool, enabled: impl Fn() -> bool) {
+        self.refresh_until_read(force, enabled, read_local_status)
             .await;
+    }
+
+    async fn refresh_until_read(
+        &self,
+        force: bool,
+        enabled: impl Fn() -> bool,
+        read: impl AsyncFn() -> Result<AntigravitySnapshot, ReadError>,
+    ) {
+        let nothing_yet = || self.snapshot_lock().quota.last_attempt_at.is_none();
+        for _ in 0..2 {
+            self.refresh_with(force, Instant::now(), read()).await;
+            // Another caller is making the first reading: its result, not an empty card.
+            if nothing_yet() {
+                self.settled().await;
+            }
+            // Still nothing: that one was of the account before a change.
+            if !nothing_yet() || !enabled() {
+                return;
+            }
+        }
     }
 
     async fn refresh_with(
@@ -83,11 +125,17 @@ impl AntigravityQuotaCache {
         let success = result
             .as_ref()
             .is_ok_and(|sample| !sample.quota.windows.is_empty());
-        apply_result(&mut self.snapshot_lock(), result);
+        {
+            let mut snapshot = self.snapshot_lock();
+            if !permit.is_current() {
+                return;
+            }
+            apply_result(&mut snapshot, result);
+        }
         if success {
             permit.mark_success();
         } else {
-            permit.mark_error();
+            permit.mark_slow_error();
         }
     }
 }
@@ -132,16 +180,26 @@ fn apply_result(
     snapshot.source_state = SOURCE_ERROR.into();
 }
 
-async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
+fn local_folders() -> Option<(PathBuf, Option<PathBuf>)> {
     let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let home = std::env::var_os(home_var)
-        .map(PathBuf::from)
-        .ok_or_else(|| ReadError("Perfil local do Antigravity indisponível".into()))?;
+    let home = std::env::var_os(home_var).map(PathBuf::from)?;
     let local = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
         None
     };
+    Some((home, local))
+}
+
+pub fn is_installed() -> bool {
+    local_folders()
+        .and_then(|(home, local)| installed_cli(&home, local.as_deref(), cfg!(windows)))
+        .is_some()
+}
+
+async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
+    let (home, local) = local_folders()
+        .ok_or_else(|| ReadError("Perfil local do Antigravity indisponível".into()))?;
     let executable = installed_cli(&home, local.as_deref(), cfg!(windows))
         .ok_or_else(|| ReadError("CLI do Antigravity não encontrada no perfil local".into()))?;
     read_cli_quota(&executable, &home).await
@@ -191,13 +249,8 @@ async fn read_cli_quota(executable: &Path, home: &Path) -> Result<AntigravitySna
         }
         let document = serde_json::from_slice(&bytes)
             .map_err(|_| ReadError("A CLI do Antigravity retornou JSON inválido".into()))?;
-        let windows = parse_cli_quota(&document);
-        if windows.is_empty() {
-            return Err(ReadError(
-                "A CLI do Antigravity não informou limites".into(),
-            ));
-        }
         let now = unix_now();
+        let windows = current_windows(parse_cli_quota(&document), now)?;
         Ok(AntigravitySnapshot {
             quota: QuotaSnapshot {
                 windows,
@@ -212,7 +265,28 @@ async fn read_cli_quota(executable: &Path, home: &Path) -> Result<AntigravitySna
         })
     })
     .await
-    .map_err(|_| ReadError("A consulta de cota do Antigravity excedeu 10 segundos".into()))?
+    .map_err(|_| {
+        ReadError(format!(
+            "A consulta de cota do Antigravity excedeu {} segundos",
+            CLI_TIMEOUT.as_secs()
+        ))
+    })?
+}
+
+/// A percentage measured before the reset says nothing about the window that followed it.
+fn current_windows(mut windows: Vec<QuotaWindow>, now: i64) -> Result<Vec<QuotaWindow>, ReadError> {
+    if windows.is_empty() {
+        return Err(ReadError(
+            "A CLI do Antigravity não informou limites".into(),
+        ));
+    }
+    windows.retain(|window| window.resets_at.is_none_or(|reset| reset > now));
+    if windows.is_empty() {
+        return Err(ReadError(
+            "Os limites do Antigravity já renovaram; aguardando nova medição".into(),
+        ));
+    }
+    Ok(windows)
 }
 
 fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
@@ -338,6 +412,65 @@ mod tests {
     }
 
     #[test]
+    fn whoever_asks_during_the_first_reading_gets_its_result() {
+        tauri::async_runtime::block_on(async {
+            let cache = AntigravityQuotaCache::default();
+            let first = cache.refresh_with(false, Instant::now(), async {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                Err(ReadError("sem resposta".into()))
+            });
+            let second = async {
+                cache.refresh_if_due(false, || true).await;
+                cache.snapshot().quota.error
+            };
+            let (_, seen) = tokio::join!(first, second);
+            assert!(seen.is_some());
+        });
+    }
+
+    #[test]
+    fn a_change_of_account_discards_the_cache_and_the_reading_in_flight() {
+        let login = std::cell::Cell::new(80.0);
+        let read = async || {
+            let used_percent = login.get();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            let mut sample = AntigravitySnapshot::default();
+            sample.quota.last_attempt_at = Some(100);
+            sample.quota.windows.push(QuotaWindow {
+                label: "Semanal".into(),
+                group: None,
+                amount: None,
+                used_percent,
+                resets_at: None,
+            });
+            Ok(sample)
+        };
+        tauri::async_runtime::block_on(async {
+            let cache = AntigravityQuotaCache::default();
+            let used = || {
+                let windows = cache.snapshot().quota.windows;
+                windows.first().map(|window| window.used_percent)
+            };
+            cache.refresh_until_read(false, || true, read).await;
+            login.set(10.0);
+            cache.refresh_until_read(true, || true, read).await;
+            assert_eq!(used(), Some(80.0));
+            cache.forget();
+            assert_eq!(used(), None);
+            let change = async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                login.set(33.0);
+                cache.forget();
+                cache.refresh_until_read(false, || true, read).await;
+                used()
+            };
+            let first = cache.refresh_until_read(false, || true, read);
+            assert_eq!(tokio::join!(first, change).1, Some(33.0));
+            assert_eq!(used(), Some(33.0));
+        });
+    }
+
+    #[test]
     fn a_forced_refresh_cannot_start_while_the_first_process_is_pending() {
         let cache = AntigravityQuotaCache::default();
         let now = Instant::now();
@@ -347,6 +480,56 @@ mod tests {
         let retry = now + crate::provider_core::FORCE_COOLDOWN;
         let mut second = std::pin::pin!(cache.refresh_with(true, retry, std::future::pending()));
         assert_eq!(second.as_mut().poll(&mut context), Poll::Ready(()));
+    }
+
+    #[test]
+    fn what_agents_need_does_not_wait_for_the_pace_of_the_panel() {
+        let cache = AntigravityQuotaCache::default();
+        let start = Instant::now();
+        let mut sample = AntigravitySnapshot::default();
+        sample.quota.windows.push(QuotaWindow {
+            label: "5 horas".into(),
+            group: None,
+            amount: None,
+            used_percent: 25.0,
+            resets_at: None,
+        });
+        let asked = |seconds: u64, works: bool| {
+            let asked = std::cell::Cell::new(false);
+            let read = async {
+                asked.set(true);
+                let failure = || ReadError("CLI indisponível".into());
+                works.then(|| sample.clone()).ok_or_else(failure)
+            };
+            let now = start + Duration::from_secs(seconds);
+            tauri::async_runtime::block_on(cache.refresh_with(false, now, read));
+            asked.get()
+        };
+        assert!(asked(0, true) && !asked(1, true));
+        cache.make_due();
+        assert!(asked(1, false));
+        // The rest after a failure, which may have taken all its time, stays.
+        cache.make_due();
+        assert!(!asked(4, true) && asked(6, true));
+    }
+
+    #[test]
+    fn windows_measured_before_their_reset_are_not_current() {
+        let window = |resets_at| QuotaWindow {
+            label: "5 horas".into(),
+            group: None,
+            amount: None,
+            used_percent: 50.0,
+            resets_at,
+        };
+        let kept = current_windows(
+            [Some(99), Some(100), Some(101), None].map(window).to_vec(),
+            100,
+        );
+        let resets: Vec<_> = kept.unwrap().iter().map(|w| w.resets_at).collect();
+        assert_eq!(resets, [Some(101), None]);
+        assert!(current_windows(vec![window(Some(100))], 100).is_err());
+        assert!(current_windows(Vec::new(), 100).is_err());
     }
 
     #[test]

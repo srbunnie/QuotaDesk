@@ -44,7 +44,7 @@
   <nav class="sidebar" id="sidebar" aria-label="Documentação">
 <div class="nav-group"><h2 class="nav-title" id="grp-start">Começar</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Visão geral</a></li><li><a href="install.html">Instalar</a></li><li><a href="desktop.html">Nova geração desktop (Tauri 2 · v0.5.1)</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-connect">Conectar</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Conectar o Codex</a></li><li><a href="connect-claude.html">Conectar o Claude Code</a></li><li><a href="connect-antigravity.html" aria-current="page">Conectar o Antigravity</a></li><li><a href="connect-magnific.html">Conectar a Magnific</a></li><li><a href="connect-openrouter.html">Conectar a OpenRouter</a></li><li><a href="connect-figma.html">Conectar o Figma</a></li></ul></div>
-<div class="nav-group"><h2 class="nav-title" id="grp-use">Usar</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Usar o painel</a></li><li><a href="settings.html">Configurações</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-use">Usar</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Usar o painel</a></li><li><a href="settings.html">Configurações</a></li><li><a href="agent-quotas.html">Cotas para agentes</a></li></ul></div>
 <div class="nav-group"><h2 class="nav-title" id="grp-more">Mais</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacidade e segurança</a></li><li><a href="develop.html">Desenvolver</a></li><li><a href="add-provider.html">Adicionar provedor</a></li></ul></div>
     <p class="nav-empty" hidden>Nenhum resultado</p>
   </nav>
@@ -69,10 +69,10 @@
 </div>
       <div class="prose">
 <h2 id="no-windows">No Windows<a class="anchor" href="#no-windows" aria-hidden="true" tabindex="-1">#</a></h2>
-<ol><li>Entre na CLI do Antigravity e confira se <code>agy usage --json</code> retorna os limites.</li><li>No QuotaDesk, adicione ou habilite a assinatura Antigravity em <strong>Configurações › Conexões</strong> e clique em <strong>Atualizar leitura</strong>.</li></ol>
+<ol><li>Entre na CLI do Antigravity e confira se <code>agy usage --json</code> retorna os limites.</li><li>No QuotaDesk, abra <strong>Configurações › Contas</strong>. Se o Antigravity não estiver na lista, clique em <strong>+ Adicionar conta</strong>. Depois, clique em <strong>Verificar agora</strong>.</li></ol>
 <p>Use <strong>Próximo grupo / modelo</strong> no menu do cartão para alternar entre os grupos disponíveis.</p>
 <h2 id="quando-a-leitura-estiver-indisponivel">Quando a leitura estiver indisponível<a class="anchor" href="#quando-a-leitura-estiver-indisponivel" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>O leitor de cotas procura <code>agy.exe</code> em <code>%USERPROFILE%&#92;.gemini&#92;bin</code>. Confira o login na CLI e o resultado do comando. Depois, clique em <strong>Tentar novamente</strong> no cartão. Quando a consulta falha, a última leitura válida aparece como desatualizada.</p>
+<p>O QuotaDesk procura <code>agy.exe</code> em <code>%LOCALAPPDATA%&#92;agy&#92;bin</code>, a pasta do instalador oficial, e depois em <code>%USERPROFILE%&#92;.gemini&#92;bin</code>, das versões antigas. Confira o login na CLI e o resultado do comando. Depois, clique em <strong>Tentar novamente</strong> no cartão. Quando a consulta falha, a última leitura válida aparece como desatualizada.</p>
       </div>
       <nav class="pager" aria-label="Navegação entre páginas"><a class="pager-prev" href="connect-claude.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Anterior</span><span class="pager-title">Conectar o Claude Code</span></a><a class="pager-next" href="connect-magnific.html" rel="next"><span class="pager-label">Próxima <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Conectar a Magnific</span></a></nav>
     </article>

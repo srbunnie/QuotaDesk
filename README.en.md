@@ -17,7 +17,7 @@
 
 </div>
 
-> **New desktop version (Tauri 2 + Rust).** The main app is now the [`apps/desktop`](apps/desktop/README.md) implementation — lighter, with 6-tab settings, 9 supported tools, Retro look, 3.5" Turing screen customization + live desktop simulator, and dedicated installers. The previous **.NET 10.0 WinForms** edition (`src/QuotaDesk`, `v0.4.0`) stays preserved in a dedicated legacy branch before deprecation.
+> **New desktop version (Tauri 2 + Rust).** The main app is now the [`apps/desktop`](apps/desktop/README.md) implementation — lighter, with 7-tab settings, quotas for agents, Retro look, 3.5" Turing screen customization + live desktop simulator, and dedicated installers. The previous **.NET 10.0 WinForms** edition (`src/QuotaDesk`, `v0.4.0`) stays preserved in a dedicated legacy branch before deprecation.
 
 Each AI has a room in the office and a character. It types when the AI works, thinks when it waits for you, drinks coffee or naps when idle, and looks for signal on its phone when there is no reading. Cards show the 5-hour and weekly limits, how fast you are using them, when the limit runs out at that pace, when it resets and any available **reset credits** (when provided by the account, such as Codex).
 
@@ -62,14 +62,14 @@ The executable is not digitally signed. On first run Windows may show *Windows p
 | Tool | Data | Source |
 |---|---|---|
 | **Codex** | 5-hour and weekly limits, reset credits (`↻ N`) and status | `codex app-server` (`account/rateLimits/read`) and local session logs |
-| **Claude Code** | 5-hour and weekly limits, live status and pending requests | Claude Code statusLine, Claude app history, local hooks and optional **Anthropic API** (30d cost) |
+| **Claude Code** | 5-hour and weekly limits, live status and pending requests | Claude Code's official `/usage` command, with local fallback sources, local hooks and optional **Anthropic API** (30d cost) |
 | **Antigravity** | limits per model group | official CLI (`agy usage --json`, Windows) |
 | **OpenRouter** | account credit balance | official MCP (`get-credits`) with browser OAuth |
 | **Figma** | global service availability | public status page (`Figma Agent`) |
 
 Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 
-`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal". QuotaDesk never makes up a number.
+Old readings show as stale, and a source that changes format shows "no signal". QuotaDesk never makes up a number. `~` marks pace forecasts.
 
 ## Use cases
 
@@ -78,6 +78,8 @@ Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 ![Codex 5-hour limit used up, Claude at 93% and one pending permission request](docs/assets/screens/panel-waiting.png)
 
 **Know when an agent is waiting for you.** When a Claude Code session asks for permission or asks a question, the character starts thinking, the card shows a badge with the number of pending requests and Windows shows a notification. Click it to see the list.
+
+**Let your agents see the quotas.** Claude Code, Codex and T3 Code can check how much is left on each account before splitting the work, with no browser and no quota spent. Access starts turned off. See [Quotas for agents](docs/en/docs/md/agent-quotas.md).
 
 **Retro look or modern Office.** Switch in **Settings › Appearance** between the modern **Office**, the classic three-desk **Retro** look or **Cards only**, plus customize fonts, border glow and scale (80% to 120%).
 
@@ -111,12 +113,12 @@ The office windows follow your local clock. Online weather is paused.
 Step-by-step instructions for each tool, including what to do when something doesn't show up, are in **[tutorials/connect-tools.md](tutorials/connect-tools.md)**. In short:
 
 - **Codex:** just have the Codex CLI or desktop app installed and signed in. QuotaDesk looks for the executable in `AI_MONITOR_CODEX_EXE`, in `PATH` and in the app folder.
-- **Claude Code:** exact limits come from `statusLine`, which runs in terminal Claude Code. Point `statusLine` in `%USERPROFILE%\.claude\settings.json` to `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` (maintained automatically by the app) and optionally merge `hooks` for live activity. See [Connect Claude Code](https://srbunnie.github.io/QuotaDesk/en/docs/connect-claude.html).
+- **Claude Code:** just have Claude Code 2.1.273 or newer installed and signed in. QuotaDesk reads the limits through the official `/usage` command, with no open terminal and no quota spent. The optional `hooks` show live activity. See [Connect Claude Code](https://srbunnie.github.io/QuotaDesk/en/docs/connect-claude.html).
 - **Antigravity:** sign into the official CLI on Windows and check that `agy usage --json` returns quota data.
-- **OpenRouter:** use **Settings › Connections › + Add** (or the card menu) and sign in via your browser. **Switch account…** on the card clears the active login.
-- **Settings (6 tabs):** General, Connections, Monitors, Appearance, Alerts and Data.
+- **OpenRouter:** in **Settings › Accounts** (`Contas`), click **Connect** (`Conectar`) and sign in in your browser. The login lasts 7 days; after that, the account shows **Reconnect** (`Reconectar`).
+- **Settings (7 tabs):** Accounts, Cards, Appearance, Window, USB screen, Alerts and About.
 
-<p align="center"><img src="docs/assets/screens/settings.png" alt="QuotaDesk v0.5.1 six-tab Settings dialog" width="470"></p>
+<p align="center"><img src="docs/assets/screens/settings.png" alt="Settings window on the Accounts tab, with the state and main action of each account (Portuguese UI, simulated data)" width="620"></p>
 
 ## Privacy and security
 
@@ -127,13 +129,13 @@ Step-by-step instructions for each tool, including what to do when something doe
 - See the [privacy policy](docs/en/docs/md/privacy.md) for active sources and network destinations.
 - Tauri app connections and preferences live in `%LOCALAPPDATA%\com.quotadesk.opensource.dev` (`quotadesk.sqlite3` with DPAPI-protected credentials and `window-state.json`). No prompts or responses are ever stored.
 
-Open **Settings › Connections › Manage** (or `+ Add`) to add connections. A provider can have independent connections: Claude subscription and Anthropic API stay on separate rows, each with its own billing mode, status, and local configuration.
+Use **Settings › Accounts › + Add account** (`+ Adicionar conta`) to track another tool. The Claude subscription and the Anthropic API are separate accounts, each with its own state, and both can be on at the same time.
 
 Security issues: see [SECURITY.md](SECURITY.md#english).
 
 ## Add a tool
 
-For coding agents, the full guide, with the project rules and the adapter skeleton, is in **[AGENTS.md](AGENTS.md#tutorial-adicionar-uma-ferramenta)** (in Portuguese). Codex, Cursor and others read that file on their own; Claude Code gets it through `CLAUDE.md`.
+For coding agents, the full guide, with the project rules and the adapter skeleton, is in **[AGENTS.md](AGENTS.md#tutorial-legado-adicionar-uma-ferramenta-no-winforms)** (in Portuguese). Codex, Cursor and others read that file on their own; Claude Code gets it through `CLAUDE.md`.
 
 The [`skills/add-provider`](skills/add-provider/SKILL.md) skill teaches an agent (Claude Code, Codex…) to add a new tool end to end: the reader, the office room and the character with 12 poses. It includes the generation prompts, the chroma-key rules and the scripts that cut, align and validate the art:
 
@@ -154,7 +156,8 @@ The primary desktop app lives in `apps/desktop` (Tauri 2 + Rust in `src-tauri` a
 | `apps/desktop/src-tauri/src/lib.rs`, `main.rs`, `startup.rs` | Tauri entry point, single instance, tray, edge dock, Turing simulator, preferences and lifecycle |
 | `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs` | quota readers, hooks, local discovery and OAuth/MCP |
 | `apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs` | SQLite/DPAPI store, safe profile migration, renewal alerts and USB Turing RGB565 protocol |
-| `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | voxel/retro office, minimal edge dock, 6-tab settings and Turing simulator |
+| `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | voxel/retro office, minimal edge dock, 7-tab settings and Turing simulator |
+| `apps/desktop/quota-reader` | command-line reader and local MCP server that give the quotas to agents |
 | `apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}` | Rust test runner and Windows packaging (`.exe`, `.zip`, `-setup.exe`, `.msi`) |
 | `src/QuotaDesk` *(legacy .NET 10.0)* | original WinForms implementation kept during branch transition |
 

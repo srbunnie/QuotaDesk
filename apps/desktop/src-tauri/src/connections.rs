@@ -111,6 +111,8 @@ impl ConnectionProvider {
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionVerification {
     connected: bool,
+    /// The account works, but what it shows was measured some time ago.
+    stale: bool,
     message: String,
 }
 
@@ -126,7 +128,9 @@ impl LocalDatabase {
         let connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(3))?;
         connection.execute_batch(
+            // One transaction: an interrupted first run leaves an empty file, never half a profile.
             "PRAGMA foreign_keys = ON;
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS app_metadata (
                 key TEXT PRIMARY KEY NOT NULL,
                 value TEXT NOT NULL
@@ -166,7 +170,8 @@ impl LocalDatabase {
             CREATE INDEX IF NOT EXISTS usage_history_ts
                 ON usage_history(ts);
             INSERT INTO app_metadata (key, value) VALUES ('schema_version', '3')
-                ON CONFLICT(key) DO UPDATE SET value = '3';",
+                ON CONFLICT(key) DO UPDATE SET value = '3';
+            COMMIT;",
         )?;
         Ok(Self {
             connection: std::sync::Arc::new(Mutex::new(connection)),
@@ -232,7 +237,7 @@ impl LocalDatabase {
         let transaction = connection.transaction().map_err(db_error)?;
         let existing = transaction
             .query_row(
-                "SELECT provider_id, option_id, created_at, protected_secret IS NOT NULL
+                "SELECT provider_id, option_id, created_at, protected_secret IS NOT NULL, enabled
                  FROM provider_connections WHERE id = ?1",
                 [&input.id],
                 |row| {
@@ -241,18 +246,20 @@ impl LocalDatabase {
                         row.get::<_, String>(1)?,
                         row.get::<_, i64>(2)?,
                         row.get::<_, bool>(3)?,
+                        row.get::<_, bool>(4)?,
                     ))
                 },
             )
             .optional()
             .map_err(db_error)?;
-        if existing.as_ref().is_some_and(|(provider, option, _, _)| {
+        if existing.as_ref().is_some_and(|(provider, option, ..)| {
             provider != &input.provider_id || option != &input.option_id
         }) {
             return Err("Crie outra conexão para usar um provedor ou método diferente".into());
         }
+        let was_enabled = existing.as_ref().map(|(.., enabled)| *enabled);
         let (created_at, has_secret) = existing
-            .map(|(_, _, created, has_secret)| (created, has_secret))
+            .map(|(_, _, created, has_secret, _)| (created, has_secret))
             .unwrap_or_else(|| (unix_now(), false));
         if option.requires_credential && protected_secret.is_none() && !has_secret {
             return Err("Informe a chave necessária para este método".into());
@@ -310,6 +317,15 @@ impl LocalDatabase {
                 ],
             )
             .map_err(db_error)?;
+        // A new name alone is not another account.
+        if was_enabled != Some(candidate.enabled) {
+            record_account_change(
+                &transaction,
+                &candidate.provider_id,
+                &candidate.option_id,
+                was_enabled.is_none(),
+            )?;
+        }
         transaction.commit().map_err(db_error)?;
         Ok(candidate)
     }
@@ -317,39 +333,48 @@ impl LocalDatabase {
     pub fn set_enabled(&self, id: String, enabled: bool) -> Result<(), String> {
         let mut connection = self.lock();
         let transaction = connection.transaction().map_err(db_error)?;
-        if enabled {
-            let (provider, option) = transaction
-                .query_row(
-                    "SELECT provider_id, option_id FROM provider_connections WHERE id = ?1",
-                    [&id],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-                )
-                .optional()
-                .map_err(db_error)?
-                .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
-            if find_option(&provider, &option).is_none() {
-                return Err("Esta integração está pausada".into());
-            }
+        let (provider, option) = method_of(&transaction, &id)?
+            .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
+        if enabled && find_option(&provider, &option).is_none() {
+            return Err("Esta integração está pausada".into());
         }
-        let changed = transaction
+        transaction
             .execute(
                 "UPDATE provider_connections SET enabled = ?2 WHERE id = ?1",
                 params![id, enabled],
             )
             .map_err(db_error)?;
-        if changed == 0 {
-            return Err("Conexão local não encontrada".into());
-        }
+        record_account_change(&transaction, &provider, &option, false)?;
         validate_active_connections(&list_from(&transaction)?)?;
         transaction.commit().map_err(db_error)
     }
 
     pub fn remove(&self, id: String) -> Result<(), String> {
-        let connection = self.lock();
-        connection
-            .execute("DELETE FROM provider_connections WHERE id = ?1", [id])
-            .map_err(db_error)?;
-        Ok(())
+        let mut connection = self.lock();
+        let transaction = connection.transaction().map_err(db_error)?;
+        if let Some((provider, option)) = method_of(&transaction, &id)? {
+            transaction
+                .execute("DELETE FROM provider_connections WHERE id = ?1", [id])
+                .map_err(db_error)?;
+            record_account_change(&transaction, &provider, &option, false)?;
+        }
+        transaction.commit().map_err(db_error)
+    }
+
+    /// When the Claude account was last turned on or off, or removed. If the database does not
+    /// say, everything measured until now may be from before it.
+    pub fn claude_account_since(&self) -> Option<i64> {
+        self.lock()
+            .query_row(
+                "SELECT value FROM app_metadata WHERE key = ?1",
+                [CLAUDE_ACCOUNT_SINCE],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_or_else(
+                |_| Some(unix_now()),
+                |value| value.map(|since| since.parse().unwrap_or_else(|_| unix_now())),
+            )
     }
 
     pub(crate) fn credential(&self, id: &str) -> Result<Option<SecretValue>, String> {
@@ -397,6 +422,46 @@ impl LocalDatabase {
     }
 }
 
+const CLAUDE_ACCOUNT_SINCE: &str = "claude_account_since";
+
+fn method_of(connection: &Connection, id: &str) -> Result<Option<(String, String)>, String> {
+    connection
+        .query_row(
+            "SELECT provider_id, option_id FROM provider_connections WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(db_error)
+}
+
+/// The local files of Claude do not say whose numbers they are, so the moment of the change has
+/// to survive a restart: it is saved together with the change, or neither is. A connection just
+/// `added` matters only after one of the others.
+fn record_account_change(
+    transaction: &Connection,
+    provider: &str,
+    option: &str,
+    added: bool,
+) -> Result<(), String> {
+    if (provider, option) != ("claude", "subscription") {
+        return Ok(());
+    }
+    let statement = if added {
+        "UPDATE app_metadata SET value = ?2 WHERE key = ?1"
+    } else {
+        "INSERT INTO app_metadata (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    };
+    transaction
+        .execute(
+            statement,
+            params![CLAUDE_ACCOUNT_SINCE, unix_now().to_string()],
+        )
+        .map(drop)
+        .map_err(db_error)
+}
+
 #[tauri::command]
 pub fn connection_catalog() -> Vec<ConnectionProvider> {
     crate::provider_core::ProviderRegistry::builtin().catalog()
@@ -409,11 +474,48 @@ pub fn provider_connections(
     db.list()
 }
 
-/// Agents must stop seeing a balance as soon as the owner turns its connection off.
-async fn withdraw_disabled_export(db: &LocalDatabase, codex: &crate::codex::CodexQuotaCache) {
-    if !db.has_enabled_connection("codex", "subscription") {
-        codex.withdraw_export().await;
+/// Turned on or off, added or removed: whoever is signed in to the tool now may be someone else,
+/// so nothing read until here is reused.
+async fn forget_readings(
+    db: &LocalDatabase,
+    connection: &ProviderConnection,
+    codex: &crate::codex::CodexQuotaCache,
+    antigravity: &crate::antigravity::AntigravityQuotaCache,
+    mcp: &crate::mcp::McpQuotaCache,
+    export: &crate::quota_export::QuotaExport,
+) {
+    use quotadesk_quota_reader::Provider;
+    let provider = match (
+        connection.provider_id.as_str(),
+        connection.option_id.as_str(),
+    ) {
+        ("codex", "subscription") => Provider::Codex,
+        ("claude", "subscription") => Provider::Claude,
+        ("antigravity", "subscription") => Provider::Antigravity,
+        ("openrouter", "credits") => Provider::OpenRouter,
+        _ => return,
+    };
+    let _changing = export.connection_changed(db, provider);
+    match (
+        connection.provider_id.as_str(),
+        connection.option_id.as_str(),
+    ) {
+        ("codex", "subscription") => codex.forget(),
+        ("antigravity", "subscription") => antigravity.forget(),
+        ("openrouter", "credits") => mcp.forget(&connection.id),
+        ("claude", "subscription") => {
+            let since = db.claude_account_since();
+            // Waits for a file being read.
+            let _ =
+                tauri::async_runtime::spawn_blocking(move || crate::claude::account_changed(since))
+                    .await;
+        }
+        _ => {}
     }
+}
+
+fn find_connection(db: &LocalDatabase, id: &str) -> Option<ProviderConnection> {
+    db.list().ok()?.into_iter().find(|item| item.id == id)
 }
 
 #[tauri::command]
@@ -422,10 +524,30 @@ pub async fn save_provider_connection(
     secret: Option<String>,
     db: State<'_, LocalDatabase>,
     codex_cache: State<'_, crate::codex::CodexQuotaCache>,
+    antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
+    api_cost: State<'_, AnthropicCostCache>,
+    mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
+    export: State<'_, std::sync::Arc<crate::quota_export::QuotaExport>>,
 ) -> Result<ProviderConnection, String> {
-    let saved = db.save(connection, secret)?;
-    withdraw_disabled_export(&db, &codex_cache).await;
-    Ok(saved)
+    let before = find_connection(&db, &connection.id);
+    let connection = db.save(connection, secret)?;
+    api_cost.forget(&connection.id);
+    // A new name alone keeps the readings.
+    if before
+        .as_ref()
+        .is_none_or(|before| before.enabled != connection.enabled)
+    {
+        forget_readings(
+            &db,
+            &connection,
+            &codex_cache,
+            &antigravity_cache,
+            &mcp_cache,
+            &export,
+        )
+        .await;
+    }
+    Ok(connection)
 }
 
 #[tauri::command]
@@ -434,9 +556,24 @@ pub async fn set_provider_connection_enabled(
     enabled: bool,
     db: State<'_, LocalDatabase>,
     codex_cache: State<'_, crate::codex::CodexQuotaCache>,
+    antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
+    api_cost: State<'_, AnthropicCostCache>,
+    mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
+    export: State<'_, std::sync::Arc<crate::quota_export::QuotaExport>>,
 ) -> Result<(), String> {
-    db.set_enabled(id, enabled)?;
-    withdraw_disabled_export(&db, &codex_cache).await;
+    db.set_enabled(id.clone(), enabled)?;
+    api_cost.forget(&id);
+    if let Some(connection) = find_connection(&db, &id) {
+        forget_readings(
+            &db,
+            &connection,
+            &codex_cache,
+            &antigravity_cache,
+            &mcp_cache,
+            &export,
+        )
+        .await;
+    }
     Ok(())
 }
 
@@ -445,9 +582,25 @@ pub async fn remove_provider_connection(
     id: String,
     db: State<'_, LocalDatabase>,
     codex_cache: State<'_, crate::codex::CodexQuotaCache>,
+    antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
+    api_cost: State<'_, AnthropicCostCache>,
+    mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
+    export: State<'_, std::sync::Arc<crate::quota_export::QuotaExport>>,
 ) -> Result<(), String> {
-    db.remove(id)?;
-    withdraw_disabled_export(&db, &codex_cache).await;
+    let removed = find_connection(&db, &id);
+    db.remove(id.clone())?;
+    api_cost.forget(&id);
+    if let Some(connection) = removed {
+        forget_readings(
+            &db,
+            &connection,
+            &codex_cache,
+            &antigravity_cache,
+            &mcp_cache,
+            &export,
+        )
+        .await;
+    }
     Ok(())
 }
 
@@ -458,7 +611,11 @@ pub async fn verify_provider_connection(
     mcp_cache: State<'_, crate::mcp::McpQuotaCache>,
     codex_cache: State<'_, crate::codex::CodexQuotaCache>,
     antigravity_cache: State<'_, crate::antigravity::AntigravityQuotaCache>,
+    api_cost: State<'_, AnthropicCostCache>,
+    export: State<'_, std::sync::Arc<crate::quota_export::QuotaExport>>,
 ) -> Result<ConnectionVerification, String> {
+    // Before the list, as in `read_enabled`.
+    let started = api_cost.lock().generation;
     let connection = db
         .list()?
         .into_iter()
@@ -467,12 +624,14 @@ pub async fn verify_provider_connection(
     if !connection.enabled {
         return Ok(ConnectionVerification {
             connected: false,
-            message: "Ative esta conexÃ£o antes de verificÃ¡-la".into(),
+            stale: false,
+            message: "Ative esta conexão antes de verificá-la".into(),
         });
     }
     if !verification_is_implemented(&connection.provider_id, &connection.option_id) {
         return Ok(ConnectionVerification {
             connected: false,
+            stale: false,
             message: "Consulta indisponível para esta integração. As preferências e a opção de remover foram preservadas.".into(),
         });
     }
@@ -484,22 +643,37 @@ pub async fn verify_provider_connection(
             codex_cache
                 .refresh_if_due(true, || db.has_enabled_connection("codex", "subscription"))
                 .await;
-            quota_for_verification(codex_cache.snapshot())
+            settled_reading(codex_cache.settled().await, codex_cache.snapshot())
         }
         ("claude", "subscription") => {
-            quota_for_verification(crate::claude::cached_plan_history(true))
+            quota_for_verification(crate::read_claude_plan(true, &export).await)
         }
         ("antigravity", "subscription") => {
-            antigravity_cache.refresh_if_due(true).await;
-            quota_for_verification(antigravity_cache.snapshot().quota)
+            let request = export.start(quotadesk_quota_reader::Provider::Antigravity);
+            antigravity_cache
+                .refresh_if_due(true, || {
+                    db.has_enabled_connection("antigravity", "subscription")
+                })
+                .await;
+            let settled = antigravity_cache.settled().await;
+            let snapshot = antigravity_cache.snapshot().quota;
+            if settled && let Some(request) = request {
+                export.snapshot(request, &snapshot);
+            }
+            settled_reading(settled, snapshot)
         }
-        ("openrouter", "credits") => mcp_cache
-            .verify_connection(&db, &connection)
-            .await
-            .and_then(quota_for_verification),
-        ("claude", "api") => fetch_anthropic_cost(&db, &connection)
-            .await
-            .and_then(quota_for_verification),
+        ("openrouter", "credits") => {
+            let request = export.start(quotadesk_quota_reader::Provider::OpenRouter);
+            let result = mcp_cache.verify_connection(&db, &connection).await;
+            if let (Some(request), Ok(snapshot)) = (request, &result) {
+                export.balance(&request, &connection.id, snapshot);
+            }
+            result.and_then(quota_for_verification)
+        }
+        ("claude", "api") => {
+            let snapshot = api_cost.read_one(&db, &connection, true, started).await;
+            quota_for_verification(snapshot)
+        }
         _ => Err("O verificador deste método ainda está sendo migrado".into()),
     };
     Ok(match result {
@@ -522,6 +696,7 @@ pub async fn verify_provider_connection(
                 .join(" · ");
             ConnectionVerification {
                 connected: !stale,
+                stale,
                 message: if stale {
                     format!("Leitura desatualizada · {readings}")
                 } else {
@@ -531,13 +706,25 @@ pub async fn verify_provider_connection(
         }
         Ok(_) => ConnectionVerification {
             connected: false,
+            stale: false,
             message: "Ainda não há dados de consumo disponíveis.".into(),
         },
         Err(message) => ConnectionVerification {
             connected: false,
+            stale: false,
             message,
         },
     })
+}
+
+fn settled_reading(
+    settled: bool,
+    snapshot: crate::codex::QuotaSnapshot,
+) -> Result<(Vec<crate::codex::QuotaWindow>, bool), String> {
+    if !settled {
+        return Err("A consulta ainda está em andamento. Tente de novo em instantes.".into());
+    }
+    quota_for_verification(snapshot)
 }
 
 fn quota_for_verification(
@@ -551,18 +738,168 @@ fn quota_for_verification(
 
 const ANTHROPIC_COST_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
+/// After a failure, so that an expired entry is not asked for again on every panel refresh.
+const ANTHROPIC_COST_RETRY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+struct CostEntry {
+    ended: std::time::Instant,
+    next_attempt: std::time::Instant,
+    snapshot: crate::codex::QuotaSnapshot,
+}
+
+#[derive(Default)]
+struct CostEntries {
+    /// Goes up when a connection is edited, turned on or off, or removed: a reading that
+    /// started before that is thrown away.
+    generation: u64,
+    /// Goes up with each reading kept.
+    readings: u64,
+    by_connection: std::collections::HashMap<String, CostEntry>,
+}
+
 #[derive(Default)]
 pub struct AnthropicCostCache {
-    entries:
-        Mutex<std::collections::HashMap<String, (std::time::Instant, crate::codex::QuotaSnapshot)>>,
+    entries: Mutex<CostEntries>,
+    /// One request at a time, so an older answer never lands on top of a newer one.
+    reading: tokio::sync::Mutex<()>,
+}
+
+fn changed_during_reading() -> crate::codex::QuotaSnapshot {
+    crate::codex::QuotaSnapshot {
+        error: Some("A conexão mudou durante a consulta; aguardando nova leitura".into()),
+        last_attempt_at: Some(unix_now()),
+        ..Default::default()
+    }
 }
 
 impl AnthropicCostCache {
+    fn lock(&self) -> MutexGuard<'_, CostEntries> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn forget(&self, id: &str) {
+        let mut entries = self.lock();
+        entries.generation += 1;
+        entries.by_connection.remove(id);
+    }
+
+    fn current(&self, id: &str) -> Option<crate::codex::QuotaSnapshot> {
+        self.lock()
+            .by_connection
+            .get(id)
+            .filter(|entry| std::time::Instant::now() < entry.next_attempt)
+            .map(|entry| entry.snapshot.clone())
+    }
+
+    fn store(
+        &self,
+        id: &str,
+        generation: u64,
+        result: Result<crate::codex::QuotaSnapshot, String>,
+    ) -> crate::codex::QuotaSnapshot {
+        let mut entries = self.lock();
+        if entries.generation != generation {
+            return changed_during_reading();
+        }
+        let (snapshot, wait) = match result {
+            Ok(fresh) => (fresh, ANTHROPIC_COST_CACHE_TTL),
+            Err(error) => {
+                let mut last = entries
+                    .by_connection
+                    .get(id)
+                    .map(|entry| entry.snapshot.clone())
+                    .unwrap_or_default();
+                last.stale = !last.windows.is_empty();
+                last.error = Some(error);
+                last.last_attempt_at = Some(unix_now());
+                (last, ANTHROPIC_COST_RETRY)
+            }
+        };
+        entries.readings += 1;
+        entries.by_connection.insert(
+            id.to_owned(),
+            CostEntry {
+                ended: std::time::Instant::now(),
+                next_attempt: std::time::Instant::now() + wait,
+                snapshot: snapshot.clone(),
+            },
+        );
+        snapshot
+    }
+
+    async fn read_one(
+        &self,
+        db: &LocalDatabase,
+        connection: &ProviderConnection,
+        force: bool,
+        started: u64,
+    ) -> crate::codex::QuotaSnapshot {
+        if !force && let Some(snapshot) = self.current(&connection.id) {
+            return snapshot;
+        }
+        self.share(
+            &connection.id,
+            started,
+            fetch_anthropic_cost(db, connection),
+        )
+        .await
+    }
+
+    /// Makes the request, unless one for the same connection ended while this was waiting or
+    /// the connection changed meanwhile.
+    async fn share(
+        &self,
+        id: &str,
+        started: u64,
+        request: impl Future<Output = Result<crate::codex::QuotaSnapshot, String>>,
+    ) -> crate::codex::QuotaSnapshot {
+        let asked = std::time::Instant::now();
+        let _reading = self.reading.lock().await;
+        {
+            let entries = self.lock();
+            if entries.generation != started {
+                return changed_during_reading();
+            }
+            let shared = entries.by_connection.get(id);
+            if let Some(entry) = shared.filter(|entry| entry.ended >= asked) {
+                return entry.snapshot.clone();
+            }
+        }
+        self.store(id, started, request.await)
+    }
+
+    /// The total mixes connections read at different moments: if one of them was edited or
+    /// removed meanwhile, none of it is shown.
+    fn finish(
+        &self,
+        started: u64,
+        combined: crate::codex::QuotaByAccount,
+    ) -> crate::codex::QuotaByAccount {
+        if self.lock().generation == started {
+            combined
+        } else {
+            crate::codex::QuotaByAccount {
+                card: changed_during_reading(),
+                ..Default::default()
+            }
+        }
+    }
+
+    /// Changes whenever what `read_enabled` would answer from here may have changed.
+    pub fn version(&self) -> (u64, u64) {
+        let entries = self.lock();
+        (entries.generation, entries.readings)
+    }
+
     pub async fn read_enabled(
         &self,
         db: &LocalDatabase,
         force: bool,
-    ) -> Option<crate::codex::QuotaSnapshot> {
+    ) -> Option<crate::codex::QuotaByAccount> {
+        // Before the list: an edit made after this point discards the reading below.
+        let started = self.lock().generation;
         let connections = db
             .list()
             .ok()?
@@ -572,66 +909,26 @@ impl AnthropicCostCache {
         if connections.is_empty() {
             return None;
         }
+        let mut accounts = std::collections::BTreeMap::new();
         let mut combined = crate::codex::QuotaSnapshot::default();
         for connection in connections {
-            let cached = self
-                .entries
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get(&connection.id)
-                .cloned();
-            let snapshot = if let Some((at, snap)) = cached.as_ref() {
-                if !force && at.elapsed() < ANTHROPIC_COST_CACHE_TTL {
-                    snap.clone()
-                } else {
-                    match fetch_anthropic_cost(db, &connection).await {
-                        Ok(fresh) => {
-                            self.entries
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .insert(
-                                    connection.id.clone(),
-                                    (std::time::Instant::now(), fresh.clone()),
-                                );
-                            fresh
-                        }
-                        Err(err) => {
-                            let mut stale_snap = snap.clone();
-                            stale_snap.stale = !stale_snap.windows.is_empty();
-                            stale_snap.error = Some(err);
-                            stale_snap
-                        }
-                    }
-                }
-            } else {
-                match fetch_anthropic_cost(db, &connection).await {
-                    Ok(fresh) => {
-                        self.entries
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .insert(
-                                connection.id.clone(),
-                                (std::time::Instant::now(), fresh.clone()),
-                            );
-                        fresh
-                    }
-                    Err(err) => crate::codex::QuotaSnapshot {
-                        error: Some(err),
-                        last_attempt_at: Some(unix_now()),
-                        ..crate::codex::QuotaSnapshot::default()
-                    },
-                }
-            };
+            let snapshot = self.read_one(db, &connection, force, started).await;
+            accounts.insert(connection.id, snapshot.clone());
             combined.windows.extend(snapshot.windows);
-            combined.checked_at = combined.checked_at.max(snapshot.checked_at);
+            combined.checked_at = crate::codex::older(combined.checked_at, snapshot.checked_at);
             combined.last_attempt_at = combined.last_attempt_at.max(snapshot.last_attempt_at);
-            combined.source_updated_at = combined.source_updated_at.max(snapshot.source_updated_at);
+            combined.source_updated_at =
+                crate::codex::older(combined.source_updated_at, snapshot.source_updated_at);
             combined.stale |= snapshot.stale;
             if combined.error.is_none() {
                 combined.error = snapshot.error;
             }
         }
-        Some(combined)
+        let combined = crate::codex::QuotaByAccount {
+            card: combined,
+            accounts,
+        };
+        Some(self.finish(started, combined))
     }
 }
 
@@ -736,7 +1033,7 @@ async fn fetch_anthropic_cost(
         last_attempt_at: Some(now_ts),
         source_updated_at: Some(now_ts),
         stale: false,
-        error: None,
+        ..Default::default()
     })
 }
 
@@ -888,6 +1185,93 @@ mod tests {
     use std::{fs, time::SystemTime};
 
     #[test]
+    fn api_cost_of_a_previous_workspace_never_returns_after_an_edit() {
+        let cost = |amount: &str| crate::codex::QuotaSnapshot {
+            windows: vec![crate::codex::QuotaWindow {
+                label: "Custo API".into(),
+                group: None,
+                amount: Some(amount.into()),
+                used_percent: 0.0,
+                resets_at: None,
+            }],
+            ..Default::default()
+        };
+        let cache = AnthropicCostCache::default();
+        let generation = |cache: &AnthropicCostCache| cache.lock().generation;
+        let started = generation(&cache);
+        cache.store("api", started, Ok(cost("A")));
+        // A failure keeps the same workspace's number, out of date, also on the next reading.
+        let failed = cache.store("api", started, Err("falha".into()));
+        assert!(failed.stale && cache.current("api").unwrap().stale);
+
+        cache.forget("api");
+        assert!(cache.current("api").is_none());
+        // A reading of workspace A that ends after the edit is discarded.
+        let late = cache.store("api", started, Ok(cost("A")));
+        assert!(late.windows.is_empty() && cache.current("api").is_none());
+        // Nor does a total that had already taken A in while waiting for another connection.
+        let of = |amount: &str| crate::codex::QuotaByAccount {
+            accounts: [("api".to_owned(), cost(amount))].into(),
+            card: cost(amount),
+        };
+        let gone = cache.finish(started, of("A"));
+        assert!(gone.card.windows.is_empty() && gone.accounts.is_empty());
+        let kept = cache.finish(generation(&cache), of("B"));
+        assert_eq!((kept.card.windows.len(), kept.accounts.len()), (1, 1));
+        let failed = cache.store("api", generation(&cache), Err("falha".into()));
+        assert!(failed.windows.is_empty() && failed.error.is_some());
+    }
+
+    #[test]
+    fn api_cost_requests_are_shared_and_dropped_when_the_connection_changes() {
+        for failing in [false, true] {
+            let cache = AnthropicCostCache::default();
+            let requests = std::cell::Cell::new(0);
+            let read = || {
+                let request = async {
+                    requests.set(requests.get() + 1);
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    if failing {
+                        Err("falha".to_owned())
+                    } else {
+                        Ok(crate::codex::QuotaSnapshot::default())
+                    }
+                };
+                let started = cache.lock().generation;
+                cache.share("api", started, request)
+            };
+            tauri::async_runtime::block_on(async {
+                // A manual check asked for while the automatic reading runs.
+                let (first, second) = tokio::join!(read(), read());
+                assert_eq!(requests.get(), 1);
+                assert_eq!(first.error.is_some(), failing);
+                assert_eq!(second.error.is_some(), failing);
+                read().await;
+                assert_eq!(requests.get(), 2);
+
+                // Turned off during the first request: its answer is thrown away and the
+                // one waiting does not even ask.
+                let turn_off = async {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    cache.forget("api");
+                };
+                let (first, second, ()) = tokio::join!(read(), read(), turn_off);
+                assert_eq!(requests.get(), 3);
+                assert_eq!(first.error, changed_during_reading().error);
+                assert_eq!(second.error, changed_during_reading().error);
+                assert!(cache.current("api").is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn verification_does_not_confirm_a_reading_still_running() {
+        let snapshot = crate::codex::QuotaSnapshot::default();
+        assert!(settled_reading(false, snapshot.clone()).is_err());
+        assert!(settled_reading(true, snapshot).is_ok());
+    }
+
+    #[test]
     fn quota_verification_keeps_a_stale_reading_and_distinguishes_an_empty_cache() {
         use crate::codex::{QuotaSnapshot, QuotaWindow};
 
@@ -964,6 +1348,63 @@ mod tests {
         }
         assert!(!verification_is_implemented("figma", "credits"));
         assert!(!verification_is_implemented("claude", "unknown"));
+    }
+
+    #[test]
+    fn the_change_of_a_claude_account_is_saved_with_the_change() {
+        let (db, folder) = temporary_database();
+        // Something recognizable, to see whether it was written again.
+        let mark = |value: &str| {
+            db.lock()
+                .execute(
+                    "UPDATE app_metadata SET value = ?2 WHERE key = ?1",
+                    params![CLAUDE_ACCOUNT_SINCE, value],
+                )
+                .unwrap()
+        };
+        let plan = || input('a', "subscription", "subscription", None);
+        let id = plan().id;
+        // The first connection and a new name say nothing about whose numbers the files have.
+        db.save(plan(), None).unwrap();
+        db.save(plan(), None).unwrap();
+        assert_eq!(db.claude_account_since(), None);
+
+        let off = |enabled| ConnectionInput { enabled, ..plan() };
+        db.save(off(false), None).unwrap();
+        assert!(db.claude_account_since().is_some());
+        mark("5");
+        db.save(off(false), None).unwrap();
+        assert_eq!(db.claude_account_since(), Some(5));
+        db.set_enabled(id.clone(), true).unwrap();
+        assert!(db.claude_account_since() > Some(5));
+        mark("5");
+        db.remove(id.clone()).unwrap();
+        assert!(db.claude_account_since() > Some(5));
+        // Added after a removal: it may be of someone else.
+        mark("5");
+        db.save(plan(), None).unwrap();
+        assert!(db.claude_account_since() > Some(5));
+
+        // A change that is refused leaves no trace, and one that cannot be recorded is refused.
+        mark("5");
+        assert!(db.set_enabled("f".repeat(32), false).is_err());
+        assert_eq!(db.claude_account_since(), Some(5));
+        db.lock()
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE UPDATE ON app_metadata
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        assert!(db.set_enabled(id.clone(), false).is_err());
+        assert!(db.remove(id).is_err());
+        assert!(db.list().unwrap()[0].enabled);
+        db.lock().execute_batch("DROP TRIGGER refuse").unwrap();
+
+        // Damaged: nothing measured until now is called current.
+        mark("?");
+        assert!(db.claude_account_since() > Some(5));
+        drop(db);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

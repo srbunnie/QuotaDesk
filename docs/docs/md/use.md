@@ -27,7 +27,7 @@ Cada card mostra as janelas configuradas (como **5 HORAS** e **SEMANAL**, saldo 
 
 - **Marca de ritmo:** a linha vertical na barra mostra onde o gasto estaria se você consumisse a cota de forma uniforme até renovar.
 - **`↻ N` (créditos de reset):** quando a ferramenta informa créditos extras de reset disponíveis (como no Codex), o badge verde ao lado do status mostra quantos restam e quando vencem.
-- **`~`:** marca valores estimados (por exemplo, histórico do app Claude quando não há leitura recente do statusLine).
+- **`~`:** marca previsões, como *Esgota em ~2 h*. É uma conta feita com o seu ritmo, não um dado da ferramenta.
 - **Leitura desatualizada:** quando uma fonte não responde, o card preserva a última leitura e indica o estado; o QuotaDesk nunca inventa números.
 - **Sino de pendências:** no topo do painel, um contador no ícone de sino mostra quantas sessões do Claude Code aguardam sua resposta ou permissão.
 
@@ -36,12 +36,13 @@ Cada card mostra as janelas configuradas (como **5 HORAS** e **SEMANAL**, saldo 
 O botão **`⋯`** no canto de cada card reúne as ações daquela ferramenta:
 
 - **Atualizar consumo:** consulta a ferramenta agora.
-- **Conectar / Gerenciar conexões** ou **Como conectar…** (abre a página correspondente nesta documentação).
+- **Histórico de uso…:** gráfico e tabela com as leituras dos últimos 90 dias.
+- **Trocar conta…** (OpenRouter) ou **Como conectar…**, que abre a página da ferramenta nesta documentação.
 - **Ver pendências:** abre a lista de sessões aguardando você.
 - **Próximo grupo / modelo** (no Antigravity).
 - **Nível visual:** só ícone, ícone + estado ou dados completos.
 - **Janelas visíveis:** marque quais janelas exibir neste card sem alterar os alertas em segundo plano.
-- **Ocultar ferramenta:** remove o card do painel (reativável em **Configurações › Conexões**).
+- **Ocultar esta ferramenta:** remove o cartão do painel. Para trazer de volta, use **Configurações › Cartões**.
 
 ## Avisos
 
@@ -53,7 +54,7 @@ O botão **`⋯`** no canto de cada card reúne as ações daquela ferramenta:
 
 ![Barra lateral minimalista com anéis duplos e balão de previsão do Claude Code (dados simulados)](https://srbunnie.github.io/QuotaDesk/assets/screens/notch.png)
 
-A barra lateral encaixa em qualquer borda de qualquer monitor em dois estilos (**Configurações › Aparência › Estilo da barra lateral**):
+A barra lateral encaixa em qualquer borda de qualquer monitor em dois estilos (**Configurações › Janela › Estilo da barra lateral**):
 
 - **Minimalista (estilo notch):** recolhida, vira uma faixa fina na borda do monitor; ao passar o mouse, abre instantaneamente (sem atraso de animação) os anéis duplos por IA — 5 horas no anel externo e semanal no interno — e o balão com uso, ritmo, renovação e previsão de esgotamento. Clique no balão para alternar entre *Renova em* e *Esgota em*.
 - **Expandido:** lista compacta com barras horizontais/verticais.
@@ -61,7 +62,7 @@ A barra lateral encaixa em qualquer borda de qualquer monitor em dois estilos (*
 
 ## O ícone da bandeja
 
-O ícone perto do relógio traz medidores coloridos para suas ferramentas e um menu de clique direito para abrir ou minimizar o painel, atualizar agora (`F5`), ligar/desligar a barra lateral, alternar o mini monitor e abrir esta documentação.
+O ícone perto do relógio traz medidores coloridos para suas ferramentas. O clique direito abre um menu com **Abrir QuotaDesk**, **Configurações** e **Sair**.
 
 ## Mini monitor (tela Turing 3,5") e Simulador
 
@@ -70,8 +71,8 @@ O ícone perto do relógio traz medidores coloridos para suas ferramentas e um m
 Conecte uma tela USB-C de 3,5" (Turing Smart Screen e clones compatíveis via CH340) para ter um painel permanente ao lado do teclado:
 
 1. Feche o programa do fabricante da tela USB (apenas um aplicativo por vez pode abrir a porta serial).
-2. Abra **Configurações › Monitores** e ligue **Segunda tela (mini monitor)** — e, se necessário, **Tela USB deitada** (layout 480×320 girado 90°).
-3. Ajuste **Providers por tela** (`1`, `2` ou `3`), oculte personagens ou cabeçalho, amplie o tamanho das informações e escolha quais provedores paginar.
+2. Abra **Configurações › Tela USB** e ligue **Tela USB Turing**. Se ela fica na horizontal, ligue também **Tela USB deitada** (layout 480×320 girado 90°).
+3. Ajuste **Ferramentas por tela** (`1`, `2` ou `3`), oculte personagens ou cabeçalho, amplie o tamanho das informações e escolha quais ferramentas aparecem.
 4. Use **Simular tela no computador › Abrir prévia** para testar e ajustar o layout ao vivo em `1×`, `1,5×` ou `2×` antes mesmo de enviar para o hardware.
 
 ## Atalhos

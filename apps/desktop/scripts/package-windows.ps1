@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Compila e empacota o QuotaDesk Desktop para Windows em dist\:
-    - Executavel standalone (QuotaDesk.exe)
+    - Executavel standalone (QuotaDesk.exe) e leitor de cotas para agentes (quotadesk-cli.exe)
     - Pacote portatil ZIP (QuotaDesk-<versao>-win-x64.zip e QuotaDesk-win-x64.zip)
     - Instaladores NSIS (.exe) e WiX (.msi)
     - Checksums SHA256SUMS.txt
@@ -19,6 +19,12 @@ $tauriRoot = Join-Path $desktopRoot 'src-tauri'
 $conf = Get-Content (Join-Path $tauriRoot 'tauri.conf.json') -Raw | ConvertFrom-Json
 $version = [string]$conf.version
 if (-not $version) { throw 'Versao nao encontrada em tauri.conf.json.' }
+
+$readerManifest = Join-Path $desktopRoot 'quota-reader\Cargo.toml'
+$readerVersion = [regex]::Match((Get-Content -LiteralPath $readerManifest -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+if ($readerVersion -ne $version) {
+    throw "O leitor de cotas esta na versao '$readerVersion' e o aplicativo na '$version'."
+}
 
 $originalTargetDir = $env:CARGO_TARGET_DIR
 $targetDir = if (-not $originalTargetDir) {
@@ -40,9 +46,27 @@ function Get-CurrentInstaller($Folder, $Pattern, $NotBefore) {
     $installers[0]
 }
 
+# Duas builds da mesma versao so se distinguem pelo commit mostrado em Configuracoes > Sobre.
+$originalCommit = $env:GIT_COMMIT
+$originalChannel = $env:QDESK_CHANNEL
+$originalIdentifier = $env:QUOTADESK_IDENTIFIER
+$commit = $env:GIT_COMMIT
+$modified = $false
+if (-not $commit) {
+    $commit = [string](git -C $repoRoot rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0) { $commit = '' }
+    elseif (git -C $repoRoot status --porcelain) { $modified = $true }
+}
+$channel = if ($env:QDESK_CHANNEL) { $env:QDESK_CHANNEL } else { 'local' }
+if ($modified) { $channel += '-modificada' }
+
 Push-Location $desktopRoot
 try {
     $env:CARGO_TARGET_DIR = $targetDir
+    $env:GIT_COMMIT = $commit
+    $env:QDESK_CHANNEL = $channel
+    # O leitor procura os dados do aplicativo que vai no mesmo pacote.
+    $env:QUOTADESK_IDENTIFIER = [string]$conf.identifier
     Write-Host "Preparando assets do QuotaDesk $version..." -ForegroundColor Cyan
     node prepare-assets.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Falha em prepare-assets.mjs.' }
@@ -57,18 +81,30 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Falha nos testes de UI.' }
     }
 
+    Write-Host 'Compilando o leitor de cotas para agentes...' -ForegroundColor Cyan
+    cargo build --release --locked --manifest-path $readerManifest
+    if ($LASTEXITCODE -ne 0) { throw 'Falha na compilacao do leitor de cotas.' }
+    $sidecars = Join-Path $tauriRoot 'binaries'
+    New-Item -ItemType Directory -Force $sidecars | Out-Null
+    Copy-Item -LiteralPath (Join-Path $releaseDir 'quotadesk-cli.exe') -Destination (Join-Path $sidecars 'quotadesk-cli-x86_64-pc-windows-msvc.exe') -Force
+
     Write-Host 'Compilando Release Windows (exe, NSIS e MSI)...' -ForegroundColor Cyan
     $buildStarted = [DateTime]::UtcNow
-    npm run build:windows -- --bundles 'nsis,msi'
+    npm run build:windows -- --bundles 'nsis,msi' --config 'src-tauri/tauri.package.conf.json'
     if ($LASTEXITCODE -ne 0) { throw 'Falha no build Windows Tauri.' }
 }
 finally {
     $env:CARGO_TARGET_DIR = $originalTargetDir
+    $env:GIT_COMMIT = $originalCommit
+    $env:QDESK_CHANNEL = $originalChannel
+    $env:QUOTADESK_IDENTIFIER = $originalIdentifier
     Pop-Location
 }
 
 $exePath = Join-Path $releaseDir 'QuotaDesk.exe'
 if (-not (Test-Path $exePath)) { throw "Executavel nao encontrado em $exePath." }
+$readerPath = Join-Path $releaseDir 'quotadesk-cli.exe'
+if (-not (Test-Path $readerPath)) { throw "Leitor de cotas nao encontrado em $readerPath." }
 $nsisInstaller = Get-CurrentInstaller (Join-Path $bundleDir 'nsis') "QuotaDesk_${version}_x64-setup.exe" $buildStarted
 $msiInstaller = Get-CurrentInstaller (Join-Path $bundleDir 'msi') "QuotaDesk_${version}_x64_*.msi" $buildStarted
 
@@ -80,8 +116,10 @@ if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($portableStage)) -ne $dis
 New-Item -ItemType Directory -Force $distDir, $portableStage | Out-Null
 
 try {
-    Copy-Item -LiteralPath $exePath -Destination (Join-Path $portableStage 'QuotaDesk.exe') -Force
-    Copy-Item -LiteralPath $exePath -Destination (Join-Path $distDir 'QuotaDesk.exe') -Force
+    foreach ($file in @($exePath, $readerPath)) {
+        Copy-Item -LiteralPath $file -Destination $portableStage -Force
+        Copy-Item -LiteralPath $file -Destination $distDir -Force
+    }
 
     $webviewLoader = Join-Path $releaseDir 'WebView2Loader.dll'
     if (Test-Path $webviewLoader) {
@@ -108,12 +146,18 @@ try {
     Copy-Item -LiteralPath $nsisInstaller.FullName -Destination $nsisOutput -Force
     Copy-Item -LiteralPath $msiInstaller.FullName -Destination $msiOutput -Force
 
-    $artifacts = Get-Item -LiteralPath @((Join-Path $distDir 'QuotaDesk.exe'), $versionedZip, $latestZip, $nsisOutput, $msiOutput) | Sort-Object Name
+    $artifacts = Get-Item -LiteralPath @((Join-Path $distDir 'QuotaDesk.exe'), (Join-Path $distDir 'quotadesk-cli.exe'), $versionedZip, $latestZip, $nsisOutput, $msiOutput) | Sort-Object Name
     $checksums = foreach ($file in $artifacts) {
         $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $($file.Name)"
     }
     $checksums | Set-Content -LiteralPath (Join-Path $distDir 'SHA256SUMS.txt') -Encoding UTF8
+    @(
+        "versao: $version"
+        "canal: $channel"
+        "commit: $(if ($commit) { $commit } else { 'indisponivel' })"
+        "gerado em: $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+    ) | Set-Content -LiteralPath (Join-Path $distDir 'BUILD-INFO.txt') -Encoding UTF8
 
     Write-Host ''
     Write-Host "Pacotes gerados em $distDir`:" -ForegroundColor Green
@@ -122,6 +166,7 @@ try {
         Write-Host ("  - {0} ({1} MB)" -f $_.Name, $mb)
     }
     Write-Host '  - SHA256SUMS.txt'
+    Write-Host '  - BUILD-INFO.txt'
 }
 finally {
     if (Test-Path $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }

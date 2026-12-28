@@ -32,7 +32,7 @@ GROUPS = [
     ("start", ["index", "install", "desktop"]),
     ("connect", ["connect-codex", "connect-claude", "connect-antigravity",
                  "connect-magnific", "connect-openrouter", "connect-figma"]),
-    ("use", ["use", "settings"]),
+    ("use", ["use", "settings", "agent-quotas"]),
     ("more", ["privacy", "develop", "add-provider"]),
 ]
 ORDER = [slug for _, slugs in GROUPS for slug in slugs]

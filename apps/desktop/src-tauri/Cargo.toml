@@ -36,7 +36,7 @@ rmcp = { version = "=3.12.1", default-features = false, features = ["auth", "cli
 tokio = { version = "1", features = ["io-util", "net", "process", "sync", "time"] }
 zeroize = "1"
 async-trait = "0.1"
-quotadesk-quota-reader = { path = "../quota-reader" }
+quotadesk-quota-reader = { path = "../quota-reader", default-features = false }
 tauri-plugin-notification = { version = "2", optional = true }
 
 [dev-dependencies]
@@ -52,6 +52,7 @@ tempfile = "3"
 auto-launch = { version = "0.6", optional = true }
 winreg = { version = "0.56", optional = true }
 serialport = { version = "4", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -59,5 +60,4 @@ serialport = { version = "4", default-features = false }
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

@@ -1,4 +1,3 @@
-use crate::codex::QuotaSnapshot;
 use crate::connections::{ConnectionOption, ConnectionProvider};
 use serde::Serialize;
 
@@ -11,27 +10,6 @@ pub struct ProviderCapabilities {
     pub supports_live_activity: bool,
     pub supports_oauth_mcp: bool,
     pub experimental_local_probe: bool,
-}
-
-/// Normalized reason why a provider quota could not be read.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum QuotaUnavailableReason {
-    Unsupported,
-    ProbeFailed,
-    Disabled,
-    AuthRequired,
-}
-
-/// Normalized quota snapshot paired with an optional structured unavailability reason.
-#[allow(dead_code)]
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NormalizedQuotaResult {
-    pub snapshot: QuotaSnapshot,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unavailable_reason: Option<QuotaUnavailableReason>,
 }
 
 /// Metadata and connection options exposed by each quota-monitoring provider.
@@ -96,7 +74,7 @@ impl ProviderRegistry {
                                 "subscription",
                                 "Assinatura Claude",
                                 "subscription",
-                                "Amostras locais do app Claude",
+                                "Cotas via comando oficial do Claude Code",
                                 false,
                             ),
                             ConnectionOption::new(
@@ -189,6 +167,8 @@ impl ProviderRegistry {
 }
 
 pub const FORCE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(15);
+/// After an attempt that ran out of time, counted from its end.
+pub const SLOW_FAILURE_REST: std::time::Duration = std::time::Duration::from_secs(5);
 const BACKOFF_STEPS_SECS: [u64; 4] = [120, 300, 900, 1800];
 const MIN_BACKOFF: std::time::Duration = std::time::Duration::from_secs(30);
 const MAX_BACKOFF: std::time::Duration = std::time::Duration::from_secs(1800);
@@ -196,7 +176,11 @@ const MAX_BACKOFF: std::time::Duration = std::time::Duration::from_secs(1800);
 #[derive(Default)]
 struct GateState {
     in_flight: bool,
+    /// Goes up when the account behind the readings may have changed.
+    generation: u64,
     last_attempt: Option<std::time::Instant>,
+    /// When an attempt that may take long failed.
+    slow_failure: Option<std::time::Instant>,
     backoff_until: Option<std::time::Instant>,
     consecutive_rate_limits: u32,
 }
@@ -223,6 +207,19 @@ impl RefreshGate {
         self.try_acquire_at(std::time::Instant::now(), interval, force)
     }
 
+    /// Waits for a reading already in flight, so that whoever asked to check a connection
+    /// sees its result instead of the numbers from before it.
+    pub async fn settled(&self, limit: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + limit;
+        while self.lock().in_flight {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        true
+    }
+
     pub(crate) fn try_acquire_at(
         &self,
         now: std::time::Instant,
@@ -236,10 +233,11 @@ impl RefreshGate {
         if state.backoff_until.is_some_and(|until| now < until) {
             return None;
         }
+        let too_soon = |since: Option<std::time::Instant>, wait| {
+            since.is_some_and(|at| now.saturating_duration_since(at) < wait)
+        };
         let min_wait = if force { FORCE_COOLDOWN } else { interval };
-        if state
-            .last_attempt
-            .is_some_and(|at| now.saturating_duration_since(at) < min_wait)
+        if too_soon(state.last_attempt, min_wait) || too_soon(state.slow_failure, SLOW_FAILURE_REST)
         {
             return None;
         }
@@ -247,20 +245,44 @@ impl RefreshGate {
         state.last_attempt = Some(now);
         Some(RefreshPermit {
             gate: self,
+            generation: state.generation,
             finished: false,
         })
+    }
+
+    /// The next reading does not wait for the usual interval. A pause after a failure stays.
+    pub fn make_due(&self) {
+        self.lock().last_attempt = None;
+    }
+
+    /// The account may be another one: the reading in flight no longer counts, and the next one
+    /// is due as soon as that one ends.
+    pub fn forget(&self) {
+        let mut state = self.lock();
+        *state = GateState {
+            in_flight: state.in_flight,
+            generation: state.generation + 1,
+            ..GateState::default()
+        };
     }
 }
 
 pub struct RefreshPermit<'a> {
     gate: &'a RefreshGate,
+    generation: u64,
     finished: bool,
 }
 
 impl RefreshPermit<'_> {
+    /// False when the account changed after this reading started: its result is thrown away.
+    pub fn is_current(&self) -> bool {
+        self.gate.lock().generation == self.generation
+    }
+
     pub fn mark_success(mut self) {
         let mut state = self.gate.lock();
         state.in_flight = false;
+        state.slow_failure = None;
         state.backoff_until = None;
         state.consecutive_rate_limits = 0;
         self.finished = true;
@@ -270,6 +292,13 @@ impl RefreshPermit<'_> {
         let mut state = self.gate.lock();
         state.in_flight = false;
         self.finished = true;
+    }
+
+    /// There is a rest, even after `make_due`: a reading that failed by running out of time must
+    /// not be due again the moment it ends.
+    pub fn mark_slow_error(self) {
+        self.gate.lock().slow_failure = Some(std::time::Instant::now());
+        self.mark_error();
     }
 
     pub fn mark_rate_limited(self, retry_after: Option<std::time::Duration>) {
@@ -302,6 +331,8 @@ impl Drop for RefreshPermit<'_> {
     }
 }
 
+/// For the paused Cursor, Kimi and OpenCode readers.
+#[allow(dead_code)]
 pub enum QuotaFetch {
     Windows(Vec<crate::codex::QuotaWindow>),
     RateLimited {
@@ -311,6 +342,8 @@ pub enum QuotaFetch {
     Error(String),
 }
 
+/// For the paused Cursor, Kimi and OpenCode readers.
+#[allow(dead_code)]
 pub fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
     let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
     let secs = raw.trim().parse::<u64>().ok()?;
@@ -320,6 +353,18 @@ pub fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::ti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_waits_for_the_reading_in_flight_up_to_its_limit() {
+        use std::time::Duration;
+        let gate = RefreshGate::default();
+        let wait = |limit| tauri::async_runtime::block_on(gate.settled(limit));
+        assert!(wait(Duration::ZERO));
+        let permit = gate.try_acquire(Duration::ZERO, false).unwrap();
+        assert!(!wait(Duration::from_millis(150)));
+        drop(permit);
+        assert!(wait(Duration::ZERO));
+    }
 
     #[test]
     fn builtin_registry_exposes_only_supported_connection_providers() {
@@ -337,6 +382,32 @@ mod tests {
                 .get("openrouter")
                 .is_some_and(|p| p.capabilities().supports_oauth_mcp)
         );
+    }
+
+    #[test]
+    fn a_reading_that_ran_out_of_time_is_not_due_the_moment_it_ends() {
+        use std::time::{Duration, Instant};
+        let interval = Duration::from_secs(30);
+        let started = Instant::now();
+        // As if the reading had started 45 s ago, longer than the interval itself.
+        let Some(began) = started.checked_sub(Duration::from_secs(45)) else {
+            return;
+        };
+        let gate = RefreshGate::default();
+        let reading = gate.try_acquire_at(began, interval, false).expect("first");
+        reading.mark_slow_error();
+        for force in [false, true] {
+            assert!(gate.try_acquire_at(started, interval, force).is_none());
+        }
+        gate.make_due();
+        assert!(gate.try_acquire_at(started, interval, false).is_none());
+        let later = started + SLOW_FAILURE_REST + Duration::from_secs(1);
+        let reading = gate.try_acquire_at(later, interval, false);
+        // One that worked leaves no pause, only its turn.
+        reading.expect("after the pause").mark_success();
+        assert!(gate.try_acquire_at(later, interval, false).is_none());
+        gate.make_due();
+        assert!(gate.try_acquire_at(later, interval, false).is_some());
     }
 
     #[test]

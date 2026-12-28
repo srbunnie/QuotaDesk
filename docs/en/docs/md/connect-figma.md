@@ -10,4 +10,4 @@ QuotaDesk reads the public `status.figma.com` page once an hour. This reflects g
 
 ## If you don't use Figma
 
-Disable or reorder the card under **Settings › Connections**, or select **Hide tool** in the card menu `⋯`.
+Turn the card off or reorder it in **Settings › Cards** (`Cartões`), or use **Hide this tool** (`Ocultar esta ferramenta`) in its `⋯` menu.

@@ -11,20 +11,21 @@ An animated office sits in the corner of your screen. Each AI has a room and a c
 | Tool | Data | Source |
 |---|---|---|
 | **Codex** | 5-hour and weekly limits, reset credits and status | `codex app-server` and local session logs |
-| **Claude Code** | 5-hour and weekly limits, live status, pending requests and optional API spend | Claude Code statusLine, Claude app history, local hooks and Anthropic API |
+| **Claude Code** | 5-hour and weekly limits, live status, pending requests and optional API spend | Claude Code's official `/usage` command, with local fallback sources, local hooks and Anthropic API |
 | **Antigravity** | limits per model group | official CLI (`agy usage --json`, Windows) |
 | **OpenRouter** | account credit balance | official MCP (`get-credits`) with browser OAuth |
 | **Figma** | global service availability | public status page |
 
 Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 
-`~` marks estimated values. Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number, and each reading tracks when it was checked, last attempted and updated at the source.
+Old readings show as stale, and a source that changes format shows "no signal": QuotaDesk never makes up a number, and each reading tracks when it was checked, last attempted and updated at the source. `~` marks pace forecasts.
 
 ## What it's for
 
 - **Don't hit the limit in the middle of a task.** Each card's bar has a pace marker. If you're spending faster than the window allows, the card tells you when the limit runs out at that pace, before it resets.
 - **Know when an agent is waiting for you.** When a Claude Code session asks for permission or asks a question, the character starts thinking, the card shows a badge and Windows shows a notification.
 - **Pick the right tool for the next task.** All the limits sit side by side.
+- **Let your agents see the quotas.** Claude Code, Codex and T3 Code can check how much is left before splitting the work. See [Quotas for agents](agent-quotas.md).
 - **Track prepaid credits** for OpenRouter: balance, spending per day and when it runs out.
 - **See it at a glance, without opening anything**, through the edge bar and the tray icon.
 
@@ -37,15 +38,15 @@ Magnific, Cursor, Kimi Code and OpenCode Go are paused.
 | Tool | What you do | Time |
 |---|---|---|
 | [Codex](connect-codex.md) | Have Codex installed and signed in | — |
-| [Claude Code](connect-claude.md) | Paste a snippet into Claude Code's `settings.json` | 5 min |
+| [Claude Code](connect-claude.md) | Have Claude Code installed and signed in | — |
 | [Antigravity](connect-antigravity.md) | Use the official CLI on Windows | — |
-| [OpenRouter](connect-openrouter.md) | **Connect OpenRouter** and sign in in your browser | 1 min |
+| [OpenRouter](connect-openrouter.md) | Click **Connect** (`Conectar`) and sign in in your browser | 1 min |
 | [Figma](connect-figma.md) | Nothing | — |
 
 ## Where to find the actions in these docs
 
-- **Tray menu:** right-click the QuotaDesk icon near the clock. It has **Help and documentation**, which opens this page.
-- **Launcher:** the start window, with the *Open panel* and *Connect* buttons.
+- **Tray menu:** right-click the QuotaDesk icon near the clock. It opens the panel, the settings or quits the app.
+- **Accounts** (`Contas`)**:** the first settings tab. It is where you connect, check and remove each tool.
 - **Card menu:** the menu button in the corner of each card in the panel.
 - **Settings:** the settings button at the top of the panel.
 

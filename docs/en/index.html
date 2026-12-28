@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuotaDesk — know how much of your AI you can still use</title>
-<meta name="description" content="QuotaDesk shows how much of Codex, Claude Code, Antigravity, OpenRouter, Magnific and Figma you can still use, warns you before a limit runs out and tells you when an agent is waiting for you. Free, open source, and nothing leaves your computer.">
+<meta name="description" content="QuotaDesk shows how much of Codex, Claude Code, Antigravity and OpenRouter you can still use, warns you before a limit runs out and tells you when an agent is waiting for you. Free, open source, and nothing leaves your computer.">
 <meta property="og:title" content="QuotaDesk">
 <meta property="og:description" content="Know how much of your AI you can still use, without opening any of it. A tiny animated office in your Windows tray.">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -236,7 +236,7 @@
             <a class="btn primary" href="#instalar">Install for free</a>
             <a class="btn ghost" href="#telas">See it in action</a>
           </div>
-          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter, Magnific, Figma, Cursor, Kimi Code and OpenCode Go (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
+          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter and Figma (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
         </div>
         <figure style="margin:0">
           <img class="shot" src="../assets/screens/panel-working.png" width="888" height="494"
@@ -256,7 +256,7 @@
       <h2>How it works</h2>
       <p class="sub">Install it and use your AIs as usual. QuotaDesk keeps track on its own. Each AI gets a room, a character and a card with what matters.</p>
       <div class="cards">
-        <div class="card"><span class="tag">What's left</span><p>How much you can still use in the next 5 hours and this week, and when the limit resets. For Magnific and OpenRouter, your credit balance.</p></div>
+        <div class="card"><span class="tag">What's left</span><p>How much you can still use in the next 5 hours and this week, and when the limit resets. For OpenRouter, your credit balance.</p></div>
         <div class="card"><span class="tag">When it runs out</span><p>QuotaDesk follows your pace and works out when the limit will run out. If that's before it resets, you'll know in time to switch AIs.</p></div>
         <div class="card"><span class="tag">Who needs you</span><p>When an agent asks for permission or has a question, its character calls you and Windows shows a notification. One click opens the list.</p></div>
       </div>
@@ -267,16 +267,15 @@
           <thead><tr><th scope="col">AI</th><th scope="col">What you see</th><th scope="col">What you do</th></tr></thead>
           <tbody>
             <tr><td>Codex</td><td>5-hour and weekly limits, what it's doing right now</td><td>nothing, if you already use Codex</td></tr>
-            <tr><td>Claude Code</td><td>5-hour and weekly limits, what it's doing, permission requests</td><td>a 5-minute setup</td></tr>
-            <tr><td>Antigravity</td><td>limit for each group of models</td><td>nothing, just keep it open</td></tr>
-            <tr><td>Magnific</td><td>credit balance and daily spend</td><td>sign in once</td></tr>
-            <tr><td>OpenRouter</td><td>balance in dollars and daily spend</td><td>sign in once</td></tr>
+            <tr><td>Claude Code</td><td>5-hour and weekly limits, what it's doing, permission requests</td><td>nothing, if you already use Claude Code</td></tr>
+            <tr><td>Antigravity</td><td>limit for each group of models</td><td>nothing, if you already use the CLI on Windows</td></tr>
+            <tr><td>OpenRouter</td><td>balance in dollars and daily spend</td><td>sign in once a week</td></tr>
             <tr><td>Figma</td><td>whether the service is up</td><td>nothing</td></tr>
-            <tr><td>Cursor / Kimi Code / OpenCode Go</td><td>usage limit and reset</td><td>local reader with protected credentials</td></tr>
+            <tr><td>Magnific / Cursor / Kimi Code / OpenCode Go</td><td>reading paused</td><td>nothing</td></tr>
           </tbody>
         </table>
       </div>
-      <p style="margin-top:14px;color:var(--muted)">When a number is an estimate, it shows a <code>~</code>. If an AI doesn't answer, its card says "no signal". QuotaDesk never makes up a number.</p>
+      <p style="margin-top:14px;color:var(--muted)">The <code>~</code> sign marks a forecast based on your pace. If an AI doesn't answer, its card says "no signal". QuotaDesk never makes up a number.</p>
     </div>
   </section>
 
@@ -346,7 +345,7 @@
           <span class="num">03</span>
           <h3>Pick the look that fits your desk</h3>
           <p>Switch in one click between the modern <strong>Office</strong>, the classic three-desk <strong>Retro</strong> look, or <strong>Cards only</strong> for a low-key compact strip.</p>
-          <p>For Magnific and OpenRouter, you see your balance, how much you spend per day and how long it will last.</p>
+          <p>For OpenRouter, you see your balance, how much you spend per day and how long it will last.</p>
         </div>
         <figure>
           <img class="shot" src="../assets/screens/panel-compact.png" width="888" height="350" loading="lazy"
@@ -380,14 +379,14 @@
   <section class="alt">
     <div class="wrap">
       <h2>An office that follows your day</h2>
-      <p class="sub">Pick your city and the windows show the real sky: sunrise, sunshine, rain, storms and the moon in its right phase. When the AIs stop, the characters take a coffee break.</p>
+      <p class="sub">The windows follow your computer's clock: sunrise, day, sunset and night. When the AIs stop, the characters take a coffee break.</p>
       <div class="gallery">
         <figure><img class="shot" src="../assets/screens/sky-sunset.png" width="888" height="494" loading="lazy" alt="The office at sunset."><figcaption>Sunset</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/sky-storm.png" width="888" height="494" loading="lazy" alt="The office during heavy rain."><figcaption>Storm</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/idle-sleep.png" width="888" height="494" loading="lazy" alt="Idle characters resting at night."><figcaption>After hours</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/sky-night.png" width="888" height="494" loading="lazy" alt="The office at night, with the moon."><figcaption>Night</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/panel-no-signal.png" width="888" height="494" loading="lazy" alt="Tools with no signal, with characters looking for signal on their phones."><figcaption>No signal</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/settings.png" width="470" height="420" loading="lazy" alt="The v0.5.0 Settings dialog with six tabs: General, Connections, Monitors, Appearance, Alerts and Data (Portuguese UI)."><figcaption>Settings (6 tabs)</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/settings.png" width="780" height="468" loading="lazy" alt="Settings window on the Accounts tab, with the state and main action of each account (Portuguese UI)."><figcaption>Settings</figcaption></figure>
       </div>
     </div>
   </section>
@@ -490,9 +489,9 @@
 
       <h3 style="margin-top:44px">After you install</h3>
       <ol class="steps" style="margin-top:14px">
-        <li><h3>Codex and Antigravity show up on their own</h3><p>Just have them installed and signed in. Antigravity needs to be open.</p></li>
-        <li><h3>Connect Claude Code</h3><p>A 5-minute setup shows the exact limit and tells you when Claude Code asks for your permission.</p></li>
-        <li><h3>Sign in to Magnific and OpenRouter</h3><p>Click the QuotaDesk icon next to the clock, choose <strong>Connect</strong> and sign in to your account.</p></li>
+        <li><h3>Codex, Claude Code and Antigravity show up on their own</h3><p>Just have them installed and signed in. None of them needs to be open.</p></li>
+        <li><h3>Sign in to OpenRouter, if you use it</h3><p>In <strong>Settings › Accounts</strong> (<code>Contas</code>), click <strong>Connect</strong> (<code>Conectar</code>) and sign in to your account.</p></li>
+        <li><h3>Let your agents see the quotas</h3><p>Optional. Claude Code, Codex and T3 Code can check how much is left before they start a task. <a href="docs/agent-quotas.html">See how to turn it on</a>.</p></li>
       </ol>
       <p style="margin-top:14px"><a href="https://github.com/srbunnie/QuotaDesk/blob/main/tutorials/connect-tools.md">Step-by-step guide for each AI</a>, including what to do if something doesn't show up.</p>
     </div>
@@ -529,10 +528,10 @@
       <p class="sub">QuotaDesk runs entirely on your computer and only looks at what it needs to show limits and status.</p>
       <div class="cards">
         <div class="card"><span class="tag">Doesn't read your chats</span><p>It never reads or sends what you ask your AIs or what they answer. What the characters say comes only from the type of action, like "Ran the command".</p></div>
-        <div class="card"><span class="tag">Sign-ins kept safe</span><p>Your Magnific and OpenRouter sign-ins are encrypted by Windows. Only your account, on this computer, can open them.</p></div>
+        <div class="card"><span class="tag">Sign-ins kept safe</span><p>Your OpenRouter sign-in is encrypted by Windows. Only your account, on this computer, can open it.</p></div>
         <div class="card"><span class="tag">No open doors</span><p>The link to Claude Code only accepts calls from your own computer. Websites can't talk to it.</p></div>
       </div>
-      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your Magnific and OpenRouter balance, query optional Anthropic API spend, check whether Figma is up and get the weather (Open-Meteo / MET Norway), if you turn it on. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your OpenRouter balance, query optional Anthropic API spend, check whether Figma is up and look for updates when you ask. Codex, Claude Code and Antigravity report the limits through their own programs, with the sign-in you already have. <a href="docs/privacy.html">See the details</a>. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
     </div>
   </section>
 

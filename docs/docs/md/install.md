@@ -6,7 +6,7 @@ Instale a versão desktop **0.5.1** (Tauri 2) pelo instalador Windows, pelo paco
 
 - **Instalador Windows (`QuotaDesk-0.5.1-win-x64-setup.exe`):** baixe em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
 - **Instalador MSI (`QuotaDesk-0.5.1-win-x64.msi`):** pacote corporativo / por máquina (`perMachine`), também com WebView2 offline embutido.
-- **Portátil (`.zip`):** baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`.
+- **Portátil (`.zip`):** baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`. Deixe o `quotadesk-cli.exe` na mesma pasta: é ele que os agentes usam para [consultar as cotas](agent-quotas.md).
 
 ## Instalação em um clique (PowerShell)
 
@@ -41,13 +41,15 @@ npm run package:windows  # gera .exe, .zip portátil, -setup.exe, .msi e SHA256S
 
 Execute o novo instalador (NSIS/MSI) ou rode o comando de instalação novamente. Preferências, banco SQLite (`quotadesk.sqlite3`) e conexões protegidas por DPAPI ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev` e são preservados entre atualizações.
 
+O instalador comum avisa que já existe outra versão. Deixe marcada a opção **Do not uninstall**: assim o **Iniciar com o Windows** continua ligado e os agentes que estão usando o `quotadesk-cli.exe` não são interrompidos. O comando do PowerShell também não interrompe os agentes. Antes de usar o MSI ou o ZIP, feche o `quotadesk-cli.exe`.
+
 ## "O Windows protegeu o computador"
 
 O executável não é assinado digitalmente. Na primeira execução o Windows pode mostrar *O Windows protegeu o computador*: clique em **Mais informações › Executar assim mesmo**.
 
 ## Iniciar com o Windows
 
-Ligue em **Configurações › Geral › Iniciar com o Windows** (disponível na versão empacotada para Windows; grava apenas no Registro do usuário atual `HKCU` e é limpo na desinstalação).
+Ligue em **Configurações › Janela › Iniciar com o Windows** (disponível na versão empacotada para Windows; grava apenas no Registro do usuário atual `HKCU` e é limpo na desinstalação).
 
 ## Desinstalar
 
@@ -57,4 +59,4 @@ Ligue em **Configurações › Geral › Iniciar com o Windows** (disponível na
 
 ## Próximo passo
 
-[Conecte a primeira ferramenta](connect-codex.md). Codex, Antigravity e Figma funcionam sozinhos; o Claude Code precisa de uma configuração única.
+[Conecte a primeira ferramenta](connect-codex.md). Codex, Claude Code, Antigravity e Figma funcionam sozinhos se você já está logado neles. O OpenRouter pede um login no navegador.

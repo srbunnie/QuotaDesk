@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quotas for agents · QuotaDesk Docs</title>
+<meta name="description" content="Let Claude Code, Codex and T3 Code see how much is left on each account before they start a task.">
+<link rel="canonical" href="https://srbunnie.github.io/QuotaDesk/en/docs/agent-quotas.html">
+<link rel="alternate" hreflang="pt-BR" href="https://srbunnie.github.io/QuotaDesk/docs/agent-quotas.html">
+<link rel="alternate" hreflang="en" href="https://srbunnie.github.io/QuotaDesk/en/docs/agent-quotas.html">
+<link rel="alternate" hreflang="x-default" href="https://srbunnie.github.io/QuotaDesk/docs/agent-quotas.html">
+<link rel="alternate" type="text/markdown" href="md/agent-quotas.md">
+<meta property="og:title" content="Quotas for agents · QuotaDesk Docs">
+<meta property="og:description" content="Let Claude Code, Codex and T3 Code see how much is left on each account before they start a task.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://srbunnie.github.io/QuotaDesk/en/docs/agent-quotas.html">
+<meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
+<link rel="icon" href="../../assets/screens/tray.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../docs/assets/docs.css">
+<script src="../../docs/assets/docs.js" defer></script>
+</head>
+<body data-title="Quotas for agents" data-url="https://srbunnie.github.io/QuotaDesk/en/docs/agent-quotas.html" data-no-results="No results">
+<a class="skip" href="#conteudo">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-row">
+    <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="sidebar"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg><span class="sr-only">Docs menu</span></button>
+    <a class="logo" href="../">QUOTA<b>DESK</b></a>
+    <a class="docs-home" href="index.html">Docs</a>
+    <div class="search" role="search">
+      <label class="sr-only" for="doc-search">Search</label>
+      <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off" spellcheck="false" aria-controls="sidebar">
+    </div>
+    <a class="gh-stars" href="https://github.com/srbunnie/QuotaDesk" target="_blank" rel="noopener" aria-label="GitHub (opens in a new tab)"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span class="star-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.3l-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9Z"/></svg></span><span class="gh-stars-count" data-repo="srbunnie/QuotaDesk">12</span></a>
+    <p class="lang" role="group" aria-label="Language / Idioma"><span aria-current="true" lang="en">EN<span class="sr-only"> (English)</span></span><a href="../../docs/agent-quotas.html" lang="pt-BR" hreflang="pt-BR">PT<span class="sr-only"> (Português)</span></a></p>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation">
+<div class="nav-group"><h2 class="nav-title" id="grp-start">Get started</h2><ul aria-labelledby="grp-start"><li><a href="index.html">Overview</a></li><li><a href="install.html">Install</a></li><li><a href="desktop.html">Desktop generation (Tauri 2 · v0.5.1)</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-connect">Connect</h2><ul aria-labelledby="grp-connect"><li><a href="connect-codex.html">Connect Codex</a></li><li><a href="connect-claude.html">Connect Claude Code</a></li><li><a href="connect-antigravity.html">Connect Antigravity</a></li><li><a href="connect-magnific.html">Connect Magnific</a></li><li><a href="connect-openrouter.html">Connect OpenRouter</a></li><li><a href="connect-figma.html">Connect Figma</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-use">Use</h2><ul aria-labelledby="grp-use"><li><a href="use.html">Use the panel</a></li><li><a href="settings.html">Settings</a></li><li><a href="agent-quotas.html" aria-current="page">Quotas for agents</a></li></ul></div>
+<div class="nav-group"><h2 class="nav-title" id="grp-more">More</h2><ul aria-labelledby="grp-more"><li><a href="privacy.html">Privacy and security</a></li><li><a href="develop.html">Develop</a></li><li><a href="add-provider.html">Add a provider</a></li></ul></div>
+    <p class="nav-empty" hidden>No results</p>
+  </nav>
+
+  <main id="conteudo" class="content" tabindex="-1">
+    <article>
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Use</li><li><span aria-current="page">Quotas for agents</span></li></ol></nav>
+      <h1>Quotas for agents</h1>
+      <p class="lead">Let Claude Code, Codex and T3 Code see how much is left on each account before they start a task.</p>
+      <div class="page-actions" role="group" aria-label="Page actions">
+  <div class="ask">
+    <button type="button" class="action" id="ask-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ask-menu"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span>Ask about this page</span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+    <ul class="ask-menu" id="ask-menu" role="menu" aria-label="Ask an AI" hidden>
+      <li role="none"><a role="menuitem" href="https://claude.ai/new?q=Read%20the%20QuotaDesk%20docs%20at%20https%3A%2F%2Fsrbunnie.github.io%2FQuotaDesk%2Fen%2Fdocs%2Fmd%2Fagent-quotas.md%20and%20help%20me%20with%3A%20" target="_blank" rel="noopener">Ask Claude<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/></svg><span class="sr-only"> (opens in a new tab)</span></a></li>
+      <li role="none"><a role="menuitem" href="https://chatgpt.com/?q=Read%20the%20QuotaDesk%20docs%20at%20https%3A%2F%2Fsrbunnie.github.io%2FQuotaDesk%2Fen%2Fdocs%2Fmd%2Fagent-quotas.md%20and%20help%20me%20with%3A%20" target="_blank" rel="noopener">Ask ChatGPT<svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/></svg><span class="sr-only"> (opens in a new tab)</span></a></li>
+    </ul>
+  </div>
+  <button type="button" class="action" id="copy-btn" data-md="md/agent-quotas.md" data-label="Copy for AI" data-done="Copied" data-fail="Could not copy"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>Copy for AI</span></button>
+  <a class="action" href="md/agent-quotas.md" target="_blank" rel="noopener"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>View as Markdown</span><span class="sr-only"> (opens in a new tab)</span></a>
+  <a class="action" href="https://github.com/srbunnie/QuotaDesk/edit/main/docs/en/docs/md/agent-quotas.md" target="_blank" rel="noopener"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span>Edit on GitHub</span><span class="sr-only"> (opens in a new tab)</span></a>
+  <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
+</div>
+      <div class="prose">
+<p>QuotaDesk already tracks your quotas. With this option on, the agents on this computer get the same numbers in one short answer, with no browser, no password and no quota spent. Access starts turned off and exists only on Windows. The app is in Portuguese, so button names appear here as they do on screen.</p>
+<h2 id="1-turn-access-on">1. Turn access on<a class="anchor" href="#1-turn-access-on" aria-hidden="true" tabindex="-1">#</a></h2>
+<ol><li>Open <strong>Configurações › Contas</strong>.</li><li>Under <strong>Cotas para agentes</strong>, turn on <strong>Permitir consulta</strong>.</li><li>Wait for the list to fill. It shows exactly what agents receive.</li></ol>
+<p>QuotaDesk links the Codex account in use at that moment. If you sign in with another one later, the Codex row tells you and offers <strong>Vincular esta conta</strong>. Until then agents get no Codex number, rather than one from the wrong account.</p>
+<p>For Claude, agents get Claude Code&#x27;s answer to the official query or, if you turned that option on, the T3 Code cache. The status line and the Claude app appear only on the card.</p>
+<h2 id="2-add-quotadesk-to-the-agent">2. Add QuotaDesk to the agent<a class="anchor" href="#2-add-quotadesk-to-the-agent" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The easiest way is to ask the agent itself:</p>
+<ol><li>Click <strong>Copiar configuração</strong>.</li><li>Paste it into a conversation and write <em>add this MCP server</em>.</li><li>Start a new conversation. The ones already open cannot see the server.</li></ol>
+<p>To do it by hand, follow the step for your tool.</p>
+<p><strong>Claude Code</strong>, in PowerShell:</p>
+<pre data-lang="powershell"><code class="language-powershell">claude mcp add --scope user quotadesk -- &quot;$env:LOCALAPPDATA&#92;QuotaDesk&#92;quotadesk-cli.exe&quot; mcp --stdio</code></pre>
+<p><strong>Codex</strong>, in PowerShell:</p>
+<pre data-lang="powershell"><code class="language-powershell">codex mcp add quotadesk -- &quot;$env:LOCALAPPDATA&#92;QuotaDesk&#92;quotadesk-cli.exe&quot; mcp --stdio</code></pre>
+<p><strong>T3 Code:</strong> in settings, open <strong>MCP servers</strong> and click <strong>Add server</strong>. The name is <code>quotadesk</code>, the command is the path to <code>quotadesk-cli.exe</code> and there are two arguments: <code>mcp</code> and <code>--stdio</code>. If you already added the server to Claude Code or Codex, it shows up in the list of servers your agents use and you only click <strong>Add</strong>.</p>
+<p>The path above is the one used by the regular installer. With the PowerShell command the file is in <code>%LOCALAPPDATA%&#92;Programs&#92;QuotaDesk</code>. With the MSI it is in <code>%ProgramFiles%&#92;QuotaDesk</code>. When in doubt, use the path from <strong>Copiar configuração</strong>.</p>
+<h2 id="3-ask">3. Ask<a class="anchor" href="#3-ask" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Write <em>how much of my quotas is left?</em> The agent calls the <code>quota_status</code> tool and gets something like this (made-up data):</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;v&quot;: 1,
+  &quot;collector&quot;: &quot;active&quot;,
+  &quot;routes&quot;: {
+    &quot;claude:local&quot;: {
+      &quot;5h&quot;: 35.0,
+      &quot;7d&quot;: 71.0,
+      &quot;state&quot;: &quot;fresh&quot;,
+      &quot;expires_at&quot;: &quot;2026-12-28T15:59:10Z&quot;,
+      &quot;account&quot;: &quot;local_login&quot;,
+      &quot;billing&quot;: &quot;subscription&quot;
+    },
+    &quot;openrouter:local&quot;: {
+      &quot;balance&quot;: null,
+      &quot;state&quot;: &quot;unavailable&quot;,
+      &quot;expires_at&quot;: null,
+      &quot;account&quot;: &quot;local_login&quot;,
+      &quot;billing&quot;: &quot;prepaid&quot;
+    }
+  }
+}</code></pre>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Field</th><th scope="col">What it says</th></tr></thead><tbody><tr><td><code>5h</code> and <code>7d</code></td><td>How much is <strong>left</strong>, in %, of the overall 5-hour and weekly limits. A limit on a single model does not appear here</td></tr><tr><td><code>balance</code></td><td>How much prepaid credit is left, in USD</td></tr><tr><td><code>null</code></td><td>No number to rely on right now. It never means zero</td></tr><tr><td><code>state</code></td><td><code>fresh</code>: every number is valid now. <code>partial</code>: only the ones shown. <code>unavailable</code>: none</td></tr><tr><td><code>expires_at</code></td><td>How long the numbers are valid</td></tr><tr><td><code>collector</code></td><td><code>active</code>: QuotaDesk is looking after the data. <code>inactive</code>: it is not, and nothing should be used</td></tr><tr><td><code>account</code></td><td><code>confirmed</code>: Codex account checked. <code>local_login</code>: the account in use in the tool, which QuotaDesk does not check</td></tr></tbody></table></div>
+<p>The full answer (<code>compact: false</code>) also has when each window resets, the source and the time of the reading.</p>
+<h3 id="ask-for-a-new-reading">Ask for a new reading<a class="anchor" href="#ask-for-a-new-reading" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>QuotaDesk keeps the numbers up to date by itself. When the decision depends on the value right now, the agent can ask for another reading in the same call, with <code>refresh: true</code>. The answer comes when the reading ends: usually a few seconds, and never more than 30.</p>
+<ul><li>Only accounts measured more than 1 minute ago are read again. Several agents asking at the same time share one reading.</li><li><code>not_refreshed</code> lists the routes left without a new number. The last one still stands for them, for as long as it is valid.</li></ul>
+<h2 id="use-it-to-split-the-work">Use it to split the work<a class="anchor" href="#use-it-to-split-the-work" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Paste this rule into your agents&#x27; instructions, such as <code>CLAUDE.md</code> or <code>AGENTS.md</code>:</p>
+<pre data-lang="text"><code class="language-text">Before delegating a task or switching models, call quota_status with compact: true.
+If the task is long, also use refresh: true, to decide with the number of right now.
+Choose only among routes with state &quot;fresh&quot; and room left in both 5h and 7d.
+If a number is null, or collector is &quot;inactive&quot;, treat the quota as unknown and say so.
+The answer shows what is left. It does not authorize spending and does not reserve quota.</code></pre>
+<p>In scripts, the same query works without an agent:</p>
+<pre data-lang="powershell"><code class="language-powershell">&amp; &quot;$env:LOCALAPPDATA&#92;QuotaDesk&#92;quotadesk-cli.exe&quot; quota --all --compact
+&amp; &quot;$env:LOCALAPPDATA&#92;QuotaDesk&#92;quotadesk-cli.exe&quot; quota --allow codex:local,claude:local --json
+&amp; &quot;$env:LOCALAPPDATA&#92;QuotaDesk&#92;quotadesk-cli.exe&quot; quota --all --compact --refresh</code></pre>
+<p>The exit code is <code>0</code> when every requested route is current, <code>4</code> when a number is missing and any other value on error.</p>
+<h2 id="how-long-each-number-is-valid">How long each number is valid<a class="anchor" href="#how-long-each-number-is-valid" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">Account</th><th scope="col">Valid for</th></tr></thead><tbody><tr><td>Codex</td><td>3 minutes</td></tr><tr><td>Antigravity</td><td>5 minutes</td></tr><tr><td>Claude</td><td>10 minutes</td></tr><tr><td>OpenRouter</td><td>20 minutes</td></tr></tbody></table></div>
+<p>QuotaDesk reads again before that, even with the panel hidden in the tray. A single failure does not take the number away. If the tool stops answering, the number leaves the answer instead of growing old.</p>
+<p>When a limit resets, the old number goes away at once and the field stays <code>null</code> until the tool shows the new limit. That usually takes less than a minute.</p>
+<h2 id="more-than-one-computer">More than one computer<a class="anchor" href="#more-than-one-computer" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each computer reads its own accounts, through its own QuotaDesk. In the full answer, <code>environment_id</code> says which one the reading came from. Two computers with the same account show the same quota: do not add them up. QuotaDesk does not reserve quota across computers.</p>
+<h2 id="if-it-does-not-work">If it does not work<a class="anchor" href="#if-it-does-not-work" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table-scroll" tabindex="0"><table><thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead><tbody><tr><td><code>local_unavailable</code></td><td>Turn on <strong>Permitir consulta</strong> in <strong>Configurações › Contas</strong></td></tr><tr><td><code>collector: &quot;inactive&quot;</code></td><td>Open QuotaDesk. If it is already open, the Contas tab says what is missing</td></tr><tr><td><code>scope_denied</code></td><td>The requested route is not in your configuration. Ask for all of them, without <code>allow</code></td></tr><tr><td><em>A conta em uso não é a vinculada</em></td><td>Click <strong>Vincular esta conta</strong> or go back to the previous account in Codex</td></tr><tr><td><em>Entre no Codex com sua conta do ChatGPT</em> (sign in with ChatGPT)</td><td>Codex is signed out or uses an API key, which does not have these limits</td></tr><tr><td><em>Sem leitura</em> (no reading) for Claude, with a number on the card</td><td>The number is from the status line or the Claude app. Install or update <a href="connect-claude.html">Claude Code</a></td></tr><tr><td><em>Sem leitura</em> (no reading) for Codex, with a number on the card</td><td>Codex is refusing the plan&#x27;s usage, even with quota left. See <a href="connect-codex.html">Connect Codex</a></td></tr><tr><td><em>Não conectada</em></td><td>Add or enable the account in <strong>Configurações › Contas</strong></td></tr><tr><td><em>Mais de uma conta ligada</em></td><td>Keep only one account of that tool enabled</td></tr><tr><td>The agent cannot find the tool</td><td>Start a new conversation after adding the server or updating QuotaDesk</td></tr></tbody></table></div>
+<h2 id="privacy">Privacy<a class="anchor" href="#privacy" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The answer has percentages, balance, times and nicknames such as <code>codex:local</code>. It has no email, key, conversation or project. The reader looks at a local file, does not access the network and spends no quota. When an agent asks for a new reading, it is QuotaDesk that queries the account, the same way it already does by itself. When you turn <strong>Permitir consulta</strong> off, agents stop getting numbers right away. See <a href="privacy.html">Privacy</a>.</p>
+<p>To remove the server from your agents:</p>
+<pre data-lang="powershell"><code class="language-powershell">claude mcp remove quotadesk --scope user
+codex mcp remove quotadesk</code></pre>
+      </div>
+      <nav class="pager" aria-label="Page navigation"><a class="pager-prev" href="settings.html" rel="prev"><span class="pager-label"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Previous</span><span class="pager-title">Settings</span></a><a class="pager-next" href="privacy.html" rel="next"><span class="pager-label">Next <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="pager-title">Privacy and security</span></a></nav>
+    </article>
+  </main>
+
+  <aside class="toc" aria-labelledby="toc-title"><div class="toc-inner"><p class="toc-title" id="toc-title">On this page</p><ul><li class="toc-l2"><a href="#1-turn-access-on">1. Turn access on</a></li><li class="toc-l2"><a href="#2-add-quotadesk-to-the-agent">2. Add QuotaDesk to the agent</a></li><li class="toc-l2"><a href="#3-ask">3. Ask</a></li><li class="toc-l3"><a href="#ask-for-a-new-reading">Ask for a new reading</a></li><li class="toc-l2"><a href="#use-it-to-split-the-work">Use it to split the work</a></li><li class="toc-l2"><a href="#how-long-each-number-is-valid">How long each number is valid</a></li><li class="toc-l2"><a href="#more-than-one-computer">More than one computer</a></li><li class="toc-l2"><a href="#if-it-does-not-work">If it does not work</a></li><li class="toc-l2"><a href="#privacy">Privacy</a></li></ul></div></aside>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <p><strong>QuotaDesk</strong> · by <a href="https://github.com/edirsooo">@edirsooo</a> and <a href="https://github.com/srbunnie">@srbunnie</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/README.en.md">GitHub</a> · <a href="https://github.com/srbunnie/QuotaDesk/blob/main/LICENSE">MIT</a></p>
+    <p>Independent project. Claude, Codex, Antigravity, Figma, Magnific and OpenRouter are trademarks of their owners; QuotaDesk isn&#x27;t affiliated with any of them.</p>
+  </div>
+</footer>
+</body>
+</html>

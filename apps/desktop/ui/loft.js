@@ -1,7 +1,7 @@
 import { createLoftAnimation } from "./loft-animation.js";
 import { filterVisibleWindows, formatResetCredits, quotaForecast, quotaWindowKind, windowDurationSeconds } from "./dock-model.js";
 import { dropsFor, hash, isLively, lightning, mix, rgb, skyState } from "./sky-model.js";
-import { buildMonitorModel, buildQuotaRows, formatTemperature, historySamplePage, isSettingsPageVisible, menuNavigationIndex, parseCoordinates, quotaReadingState, recordValidReading, transitionPanelState } from "./monitor-model.js";
+import { buildMonitorModel, buildQuotaRows, createAnswerOrder, formatTemperature, historySamplePage, isSettingsPageVisible, isUsableOffice, menuNavigationIndex, parseCoordinates, quotaReadingState, recordValidReading, transitionPanelState } from "./monitor-model.js";
 import {
   computeCardBodyRect,
   computeCardTypography,
@@ -13,12 +13,31 @@ import {
   sliceTuringPage,
   turingPageCount,
 } from "./turing-model.js";
+import { readingAge, trayTooltip, wholePercent } from "./tray-model.js";
+import {
+  accountReading,
+  accountRowState,
+  buildOnboardingItems,
+  editorFieldState,
+  friendlyBillingLabel,
+  normalizeLocalToolsDetection,
+  onboardingNextAction,
+  onboardingPrimaryLabel,
+  sanitizeUserError,
+} from "./onboarding-model.js";
+import { buildAgentAccessView, codexLinkPrompt, formatAgentMcpConfig } from "./agent-access-model.js";
 
 const $ = (selector) => document.querySelector(selector);
+// Before the first await: events and a restored form may need it while the page still loads.
+const settingsDialog = $("#settings-dialog");
+let activeSettingsTab = "conexoes";
 const uiDemoMode = await window.__TAURI__.core.invoke("ui_demo_mode").catch(() => false);
 if (uiDemoMode) $("#demo-label").hidden = false;
 let traySettingsRequested = false, settingsHandlerReady = false;
-let panelVisible = !document.hidden, providerUiReady = false, refreshRequestedWhileLoading = false;
+let panelVisible = !document.hidden, panelChanges = 0, providerUiReady = false, refreshRequestedWhileLoading = false;
+let agentAccess = null, agentAccessFailed = false, agentAccessBusy = false;
+let agentAccessRead = 0, agentAccessReading = false, agentAccessAgain = false;
+const agentReadingUntil = { all: 0, codex: 0 };
 let notifyPending = true, notifyRenewals = true, soundOnAttention = false;
 let attentionAudioContext = null;
 let refreshIntervalSeconds = 15, providerPollTimers = [], nextPollDeadline = 0, refreshRingTimer = null;
@@ -28,6 +47,9 @@ let weatherEnabled = false, weatherCity = null, weatherSnapshot = null, weatherT
 let weatherGeneration = 0, weatherBusy = false;
 // The weather clock: only while the panel is visible and it is raining, drizzling, snowing or storming.
 let weatherTick = 0, weatherAnimation = null;
+// The Windows setting also stops the drawn scene, which CSS does not reach.
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+reducedMotion.addEventListener("change", () => { if (panelVisible) startLoftAnimation(); render(); });
 let pendingSessions = [];
 // Per-tool card choices from the "⋯" menu (saved in the profile): detail level and hidden quota windows.
 let cardDensity = {}, hiddenWindows = {};
@@ -37,19 +59,36 @@ void window.__TAURI__.event.listen("quotadesk:open-settings", () => {
   if (settingsHandlerReady) void openSettings();
   else traySettingsRequested = true;
 }).catch(() => {});
-void window.__TAURI__.event.listen("quotadesk:panel-hidden", () => {
-  panelVisible = false;
+function setPanelVisible(visible) {
+  panelVisible = visible;
+  panelChanges += 1;
   syncRefreshRingTimer();
-  stopLoftAnimation();
-  ensureWeatherAnimation();
-}).catch(() => {});
-void window.__TAURI__.event.listen("quotadesk:panel-shown", () => {
-  panelVisible = true;
-  syncRefreshRingTimer();
+  if (!visible) {
+    stopLoftAnimation();
+    ensureWeatherAnimation();
+    return;
+  }
   startLoftAnimation();
   if (providerUiReady) refreshAllProviders();
   else refreshRequestedWhileLoading = true;
+  refreshAgentAccess();
+}
+void window.__TAURI__.event.listen("quotadesk:panel-hidden", () => setPanelVisible(false)).catch(() => {});
+void window.__TAURI__.event.listen("quotadesk:panel-shown", () => setPanelVisible(true)).catch(() => {});
+// The app keeps reading while the panel is hidden; without this the tray icon would freeze.
+void window.__TAURI__.event.listen("quotadesk:background-reading", (event) => {
+  applyBackgroundReading(event.payload);
+  refreshAgentAccess();
 }).catch(() => {});
+// The app reloads this page when it stops answering, so answer before the slow images load. In return
+// it says whether the panel is open: WebView2 reports a window that started hidden as visible.
+async function answerPanelCheck() {
+  const before = panelChanges;
+  const visible = await window.__TAURI__.core.invoke("panel_alive").catch(() => null);
+  if (typeof visible === "boolean" && visible !== panelVisible && before === panelChanges) setPanelVisible(visible);
+}
+void window.__TAURI__.event.listen("quotadesk:panel-check", () => void answerPanelCheck()).catch(() => {});
+void answerPanelCheck();
 window.addEventListener("focus", startLoftAnimation);
 const canvas = $("#loft"), ctx = canvas.getContext("2d", { alpha: false });
 const turingCanvas = $("#turing-frame"), turingCtx = turingCanvas.getContext("2d");
@@ -59,13 +98,19 @@ const landscapeCtx = landscapeCanvas.getContext("2d");
 const order = ["codex", "claude", "magnific", "antigravity", "figma", "openrouter"];
 let providerOrder = [...order], visibleProviders = [...order];
 const labels = { codex: "ChatGPT Codex", claude: "Claude Code", antigravity: "Antigravity", magnific: "Magnific", figma: "Figma Agent", openrouter: "OpenRouter" };
-const manifest = await fetch("assets/office/manifest.json").then((r) => r.json());
-const plate = await loadImage("assets/office/voxel-loft.png"), sprites = new Map(), logos = new Map();
+// A missing or damaged scene file must not take the readings down with it: only the cards are shown then.
+const office = await Promise.all([
+  fetch("assets/office/manifest.json").then((r) => r.json()),
+  loadImage("assets/office/voxel-loft.png"),
+]).catch(() => null);
+const manifest = isUsableOffice(office?.[0]) ? office[0] : { height: 224, floorY: 206, providers: order.map((_, index) => ({ room: [index * 363, 363] })) };
+const plate = isUsableOffice(office?.[0]) ? office[1] : null, sprites = new Map(), logos = new Map();
 const RETRO_POSES = ["type-a", "type-b", "blink", "look", "wait", "coffee", "sip", "sleep", "stretch", "nosig-a", "nosig-b", "chair"];
-for (const id of order) {
-  try { logos.set(id, await loadImage(`assets/logos/${id}.png`)); } catch {}
-  for (const pose of RETRO_POSES) { try { sprites.set(`${id}:${pose}`, await loadImage(`assets/providers/${id}/poses/${pose}.png`)); } catch {} }
-}
+const loadInto = (images, key, src) => loadImage(src).then((image) => images.set(key, image)).catch(() => {});
+await Promise.all(order.flatMap((id) => [
+  loadInto(logos, id, `assets/logos/${id}.png`),
+  ...RETRO_POSES.map((pose) => loadInto(sprites, `${id}:${pose}`, `assets/providers/${id}/poses/${pose}.png`)),
+]));
 // The "Retrô" look (WinForms ClassicOffice): optional, the Loft still draws when the plate is missing.
 const retroPlate = await loadImage("assets/office/voxel-office.png").catch(() => null);
 let page = 0, frame = 0, turingPage = 0, turingFrame = 0, turingEnabled = false, turingSimulatorOpen = false, turingFrameInFlight = false, turingPushQueued = false, turingRetryAfter = 0, lastTuringFrameKey = null;
@@ -121,7 +166,7 @@ const TEXT_FONTS = { roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"Je
 const TITLE_FONTS = { exo2: '"Exo 2", sans-serif', roboto: '"Roboto", "Segoe UI", sans-serif', jetbrains: '"JetBrains Mono", Consolas, monospace' };
 let providerStates = new Map();
 let categoryMembers = {};
-let antigravityGroup = null, antigravityGroups = [], lastAntigravitySnapshot = null, lastManualGroupStep = 0;
+let antigravityGroup = null, lastManualGroupStep = 0;
 let lastPersistedAntigravityGroup, preferencesLoaded = false;
 function loadImage(src) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = src; }); }
 function updatePanelClock() {
@@ -150,7 +195,7 @@ const LOFT_CANVAS_HEIGHT = canvas.height;
 const AMBIENT_PROVIDERS = new Set(["magnific", "figma", "openrouter"]);
 
 function quotaPauseKind(id) {
-  const quota = providerCards.get(id)?.lastQuota;
+  const quota = shownQuota(id);
   const now = Date.now() / 1000;
   for (const w of quota?.windows ?? []) {
     if (Number.isFinite(w.resets_at) && w.resets_at <= now) continue;
@@ -319,7 +364,9 @@ function render() {
    item.icon.src = `assets/logos/${member.id}.png`;
    item.icon.alt = "";
    item.name.textContent = slot.category ? slot.label : member.label;
+   item.name.title = item.name.textContent;
    item.pill.textContent = slot.category ? member.label.toUpperCase() : statusPill(providerStates.get(member.id));
+   item.pill.title = item.pill.textContent;
    item.card.title = item.detail.title;
    item.cycle.hidden = !slot.category || slot.members.length < 2;
    if (!item.cycle.hidden) item.cycleLabel.textContent = `${slot.members.findIndex((entry) => entry.id === member.id) + 1}/${slot.members.length}`;
@@ -465,7 +512,7 @@ function drawSceneSky(target, width, height, tick) {
 
 function ensureWeatherAnimation() {
   const drivenByLoft = sceneMode !== "cards" && (animatePersonas || animateMonitors) && loftAnimationReady;
-  const wanted = panelVisible && sceneMode !== "cards" && isLively(currentSky().kind) && !drivenByLoft;
+  const wanted = !reducedMotion.matches && (panelVisible && sceneMode !== "cards" && isLively(currentSky().kind) && !drivenByLoft);
   if (wanted && weatherAnimation === null) weatherAnimation = setInterval(() => { weatherTick++; render(); }, 125);
   else if (!wanted && weatherAnimation !== null) { clearInterval(weatherAnimation); weatherAnimation = null; }
 }
@@ -697,7 +744,7 @@ function cycleCategory(category, step) {
   else if (next.id === "figma") void refreshFigmaHealth();
 }
 function startLoftAnimation() {
-  if (sceneMode !== "cards" && (animatePersonas || animateMonitors)) loftAnimation?.start();
+  if (sceneMode !== "cards" && !reducedMotion.matches && (animatePersonas || animateMonitors)) loftAnimation?.start();
   else loftAnimation?.stop();
 }
 
@@ -720,11 +767,25 @@ function resolveQuotaFreshness(quota) {
 
 function updateConnectionReading(element, id, quota) {
   const state = quotaReadingState(quota);
-  const label = { live: "Leitura válida", stale: "Leitura desatualizada", pending: "Aguardando leitura", offline: "Leitura indisponível" };
-  const at = validQuotaReadings.get(id);
-  element.textContent = label[state] + (at ? ` · última válida às ${formatFreshnessTimestamp(at)}` : "");
+  const label = {
+    live: "Leitura válida",
+    stale: "Leitura desatualizada",
+    pending: "Aguardando leitura",
+    offline: `Leitura indisponível${quota?.error ? ` · ${sanitizeUserError(quota.error)}` : ""}`,
+  };
+  // With more than one account on the card, the last valid time may be of another one.
+  const at = Number(quota?.checked_at) || (["claude", "openrouter"].includes(id) ? 0 : validQuotaReadings.get(id)) || 0;
+  const age = state === "stale" && at ? readingAge(at, Math.floor(Date.now() / 1000)) : "";
+  element.textContent = label[state]
+    + (age ? ` (${age})` : "")
+    + (at ? ` · última válida às ${formatFreshnessTimestamp(at)}` : "");
   element.classList.toggle("is-warning", state === "stale" || state === "offline");
-  element.title = quota?.error ?? "";
+  element.title = quota?.error ? actionableQuotaError(id, quota.error) : element.textContent;
+}
+
+/** The rows of Contas say what the card says: a new reading redraws state, text and action. */
+function syncAccountRows(providerId) {
+  for (const row of document.querySelectorAll(`#provider-link-settings-list [data-provider-id="${providerId}"]`)) row.paint?.();
 }
 
 function applyCardFreshness(card, quota) {
@@ -735,8 +796,8 @@ function applyCardFreshness(card, quota) {
   recordValidReading(validQuotaReadings, providerId, quota);
   const lastValid = Math.max(0, ...validQuotaReadings.values());
   $("#last-valid-refresh").textContent = lastValid ? formatFreshnessTimestamp(lastValid) : "—";
-  const health = document.getElementById(`connection-reading-${providerId}`);
-  if (health) updateConnectionReading(health, providerId, quota);
+  syncAccountRows(providerId);
+  syncWelcomeResult(providerId);
   const lines = [];
   if (card.card.dataset.sourceLabel) lines.push(`Fonte: ${card.card.dataset.sourceLabel}`);
   lines.push(`Última leitura válida: ${formatFreshnessTimestamp(validQuotaReadings.get(providerId))}`);
@@ -744,6 +805,8 @@ function applyCardFreshness(card, quota) {
   if (quota?.source_updated_at && quota.source_updated_at !== quota.checked_at) {
     lines.push(`Atualizado na origem: ${formatFreshnessTimestamp(quota.source_updated_at)}`);
   }
+  if (quota?.error) lines.push(`Aviso: ${quota.error}`);
+  if (quota?.notice) lines.push(`Aviso: ${quota.notice}`);
   card.card.title = lines.join("\n");
 }
 
@@ -897,7 +960,7 @@ function renderPendingSessions() {
   const count = $("#pending-count");
   count.textContent = String(visible.length);
   count.hidden = visible.length === 0;
-  button.title = visible.length ? `${visible.length} sessÃ£o(Ãµes) aguardando vocÃª` : "Avisos pendentes";
+  button.title = visible.length ? `${visible.length} sessão(ões) aguardando você` : "Avisos pendentes";
   button.classList.toggle("has-pending", visible.length > 0);
   button.setAttribute("aria-label", `${visible.length} sessão(ões) aguardando você`);
   dismissAll.disabled = visible.length === 0;
@@ -966,13 +1029,89 @@ $("#dismiss-all-pending").addEventListener("click", () => {
   renderPendingSessions();
 });
 
+// A reading asked before an account was changed, turned off or removed describes what is gone.
+const accountChanges = new Map();
+const accountEpoch = (providerId) => accountChanges.get(providerId) ?? 0;
+const accountChanged = (providerId) => accountChanges.set(providerId, accountEpoch(providerId) + 1);
+
+const answerOrder = createAnswerOrder();
+/** Call before asking; the result says what to do with the answer when it arrives. */
+function askReading(providerId) {
+  const epoch = accountEpoch(providerId);
+  const verdict = answerOrder.ask(providerId);
+  return (quota) => epoch === accountEpoch(providerId) ? verdict(quota?.sequence) : "old";
+}
+
+/** Asks the app for a reading and shows the answer, unless something newer was shown meanwhile. */
+async function readProvider(providerId, command, args, { show, fail, quotaOf = (answer) => answer }) {
+  const verdict = askReading(providerId);
+  try {
+    const answer = await window.__TAURI__.core.invoke(command, args);
+    const next = verdict(quotaOf(answer));
+    if (next === "confirm") {
+      const again = "force" in args ? { ...args, force: false } : args;
+      return readProvider(providerId, command, again, { show, fail, quotaOf });
+    }
+    if (next !== "show") return;
+    show(answer);
+    return quotaOf(answer);
+  } catch {
+    if (verdict() === "show") fail();
+  }
+}
+
+/**
+ * `card.lastQuota` is the only copy of a reading: the tray, the groups of Antigravity, the rows
+ * of Contas and the assistant are drawn from it. This is the only place that drops it when an
+ * account changes.
+ */
+function forgetReading(providerId, message, remaining = { windows: [], error: message }) {
+  accountChanged(providerId);
+  validQuotaReadings.delete(providerId);
+  const card = providerCards.get(providerId);
+  if (!card) return;
+  if (["antigravity", "openrouter"].includes(providerId)) {
+    providerStates.set(providerId, "unknown");
+    card.card.dataset.state = "unknown";
+    card.detail.textContent = message;
+  }
+  renderQuota(card, remaining);
+}
+
+/** Saves a change of account and discards the readings asked before it. */
+async function changeAccount(providerId, command, args) {
+  const result = await window.__TAURI__.core.invoke(command, args);
+  const before = connections.find((item) => item.id === (args.connection?.id ?? args.id));
+  const optionId = args.connection?.optionId ?? before?.optionId;
+  if (optionId === "api") {
+    // The cost may be of the previous key or workspace. The plan limits are of another account.
+    const plan = providerCards.get(providerId)?.lastQuota?.subscription;
+    const message = "Conta de API alterada. Aguardando nova leitura";
+    forgetReading(providerId, message, plan?.windows?.length
+      ? { ...plan, subscription: plan, error: plan.error ?? message }
+      : { windows: [], ...(plan && { subscription: plan }), error: message });
+  } else if (command === "save_provider_connection" && (!before || before.enabled === args.connection.enabled)) {
+    // A new name alone keeps the reading, and so does one more account.
+    accountChanged(providerId);
+  } else {
+    forgetReading(providerId, {
+      remove_provider_connection: "Conta removida",
+      set_claude_t3_source: "Fonte alterada. Aguardando a leitura",
+    }[command] ?? ((args.enabled ?? args.connection?.enabled) ? "Conta ativada. Aguardando a leitura" : "Conta desativada"));
+  }
+  refreshAgentAccess();
+  return result;
+}
+
 function showQuotaReadFailure(card, message) {
   const cached = card.lastQuota;
+  const failed = (quota) => ({ ...quota, windows: quota?.windows ?? [], stale: Boolean(quota?.windows?.length), error: message });
   renderQuota(card, {
-    ...cached,
-    windows: cached?.windows ?? [],
-    stale: Boolean(cached?.windows?.length),
-    error: message,
+    ...failed(cached),
+    ...(cached?.subscription && { subscription: failed(cached.subscription) }),
+    ...(cached?.accounts && {
+      accounts: Object.fromEntries(Object.entries(cached.accounts).map(([id, quota]) => [id, failed(quota)])),
+    }),
     last_attempt_at: Math.floor(Date.now() / 1000),
   });
 }
@@ -981,13 +1120,10 @@ async function refreshProviderQuota(id, command, force = false) {
   if (uiDemoMode) return;
   const card = providerCards.get(id);
   if (!card) return;
-  try {
-    const quota = await window.__TAURI__.core.invoke(command, { force });
-    renderQuota(card, quota);
-    return quota;
-  } catch {
-    showQuotaReadFailure(card, "Limites locais indisponíveis");
-  }
+  return readProvider(id, command, { force }, {
+    show: (quota) => renderQuota(card, quota),
+    fail: () => showQuotaReadFailure(card, "Limites locais indisponíveis"),
+  });
 }
 
 async function refreshFigmaHealth() {
@@ -1046,10 +1182,11 @@ function closeCardMenu(restoreFocus = false) {
   if (restoreFocus && opener?.isConnected) opener.focus();
 }
 
-function refreshOneProvider(id) {
-  if (id === "codex") return refreshProviderQuota("codex", "codex_quota", true);
-  if (id === "claude") return refreshProviderQuota("claude", "claude_quota", true);
-  if (id === "antigravity") return refreshAntigravity(true);
+/** `force: false` shows what the app has just read, without asking the provider again. */
+function refreshOneProvider(id, { force = true } = {}) {
+  if (id === "codex") return refreshProviderQuota("codex", "codex_quota", force);
+  if (id === "claude") return refreshProviderQuota("claude", "claude_quota", force);
+  if (id === "antigravity") return refreshAntigravity(force);
   if (id === "figma") return refreshFigmaHealth();
   if (id === "magnific" || id === "openrouter") return refreshMcpQuota(id);
   return Promise.resolve();
@@ -1064,7 +1201,7 @@ async function saveCardPreferences(id, density, hidden) {
     const card = providerCards.get(id);
     if (card?.lastQuota) renderQuota(card, card.lastQuota);
     if (turingActive()) void pushTuringFrame();
-  } catch (error) { $("#settings-status").textContent = String(error); }
+  } catch (error) { $("#settings-status").textContent = sanitizeUserError(error, "Não foi possível salvar a preferência do cartão."); }
 }
 
 function menuItem(label, action, { checked = null, disabled = false, hint = "" } = {}) {
@@ -1090,19 +1227,23 @@ function openCardMenu(id, button) {
   if (!cardMenu.hidden && cardMenu.dataset.provider === id) { closeCardMenu(); return; }
   closeCardMenu();
   const card = providerCards.get(id);
-  const quota = card?.lastQuota;
+  const quota = shownQuota(id);
   const hasReading = Boolean(quota?.windows?.length) && !quota?.error;
   const items = [menuItem("Atualizar consumo", () => refreshOneProvider(id))];
   if (id !== "figma") items.push(menuItem("Histórico de uso…", () => openHistoryDialog(id, button)));
-  if (id === "claude") items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
-    { hint: "O app Claude só registra a cota a cada ~15 min e enquanto está aberto; o Claude Code no terminal informa a cota exata." }));
-  if (id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => $("#manage-connections").click()));
+  // Claude Code says when each limit renews; only the samples of the desktop app come without it.
+  const plan = id === "claude" ? quota?.subscription?.windows ?? [] : [];
+  if (plan.length && plan.every((window) => !window.resets_at)) {
+    items.push(menuItem("Como ter a cota exata…", () => window.__TAURI__.core.invoke("open_guide", { topic: "connect-claude" }),
+      { hint: "Esta leitura vem do app Claude, que só registra a cota de tempos em tempos e enquanto está aberto. Com o Claude Code instalado, ela é exata." }));
+  }
+  if (id === "openrouter") items.push(menuItem(hasReading ? "Trocar conta…" : `Conectar ${labels[id]}…`, () => void openSettings("conexoes")));
   if (!hasReading) items.push(menuItem(`Como conectar: ${labels[id]}…`, () => window.__TAURI__.core.invoke("open_guide", { topic: `connect-${id}` })));
   if (id === "claude") {
     const count = pendingSessions.length;
     items.push(menuItem(count ? `Ver pendências (${count})` : "Nenhuma pendência", () => $("#pending-open").click(), { disabled: !count }));
   }
-  if (id === "antigravity" && antigravityGroups.length > 1) items.push(menuItem("Próximo grupo / modelo", () => stepAntigravityGroup(1)));
+  if (id === "antigravity" && quotaGroups(card?.lastQuota).length > 1) items.push(menuItem("Próximo grupo / modelo", () => stepAntigravityGroup(1)));
   if (card?.card.dataset.category === "criativos") items.push(menuItem("Próxima ferramenta de Criativos", () => cycleCategory("criativos", 1)));
 
   const density = cardDensity[id] ?? "full";
@@ -1123,7 +1264,7 @@ function openCardMenu(id, button) {
     for (const [kind, label, globalOn] of windowChoices) {
       const shown = globalOn && !hidden.includes(kind);
       items.push(menuItem(label, () => saveCardPreferences(id, density, shown ? [...hidden, kind] : hidden.filter((other) => other !== kind)),
-        { checked: shown, disabled: !globalOn, hint: !globalOn ? "Desativado nas Configurações → Aparência" : "" }));
+        { checked: shown, disabled: !globalOn, hint: !globalOn ? "Desativado nas Configurações › Cartões" : "" }));
     }
   }
   if (visibleProviders.length > 1) items.push(menuItem("Ocultar esta ferramenta", () => saveProviderPreferences(providerOrder, visibleProviders.filter((other) => other !== id))));
@@ -1201,7 +1342,12 @@ function renderClassicBody(card, quota, windows) {
   const week = windows.find((window) => quotaWindowKind(window.label, window) === "weekly");
   const both = Boolean(five && week);
   const left = (window) => 100 - (Number(window?.used_percent) || 0);
-  const kind = both ? (classicView[id] ?? (left(week) < left(five) ? "weekly" : "five_hour")) : five ? "five_hour" : week ? "weekly" : quotaWindowKind(windows[0]?.label, windows[0]);
+  const isExpired = (window) => Number.isFinite(window?.resets_at) && window.resets_at <= Date.now() / 1000;
+  // A window that has already renewed says nothing about the balance, so it is not the tightest.
+  const tightest = isExpired(five) !== isExpired(week)
+    ? (isExpired(five) ? "weekly" : "five_hour")
+    : left(week) < left(five) ? "weekly" : "five_hour";
+  const kind = both ? (classicView[id] ?? tightest) : five ? "five_hour" : week ? "weekly" : quotaWindowKind(windows[0]?.label, windows[0]);
   const main = kind === "weekly" ? week : kind === "five_hour" ? five : windows[0];
   const mainKind = quotaWindowKind(main?.label, main);
   const isMeteredApiCost = mainKind === "api_cost" && main?.group === "Anthropic API";
@@ -1229,18 +1375,20 @@ function renderClassicBody(card, quota, windows) {
   }
   body.append(top);
 
-  const used = Math.round(Math.max(0, Math.min(100, Number(main?.used_percent) || 0)));
-  const expired = Number.isFinite(main?.resets_at) && main.resets_at <= Date.now() / 1000;
+  const used = 100 - wholePercent(left(main));
+  const expired = isExpired(main);
+  const exhausted = Boolean(main && !expired && mainKind !== "api_cost" && used >= 100);
   const figure = element("div", "classic-figure");
-  const number = element("strong", "classic-number", !main || expired ? "--" : isMeteredApiCost ? (main.amount?.replace(/\s+gastos$/, "") ?? "--") : `${used}%`);
-  if (isMeteredApiCost) number.style.fontSize = "26px";
-  number.style.color = !main || expired ? "#46506a" : stale ? "rgb(152,160,196)" : used >= 90 ? "rgb(255,72,110)" : "#f6f8fc";
+  const number = element("strong", "classic-number", !main ? "--" : expired ? "Renovada" : isMeteredApiCost ? (main.amount?.replace(/\s+gastos$/, "") ?? "--") : `${used}%`);
+  if (isMeteredApiCost || expired) number.style.fontSize = "24px";
+  number.style.color = !main || expired ? "#9aa7be" : stale ? "#ffbd60" : exhausted || used >= 90 ? "#ff7a8a" : "#f6f8fc";
   const side = element("span", "classic-side");
   if (main && !expired) {
     if (isMeteredApiCost) side.append(element("b", "", "30 dias"), element("small", "", "Anthropic API"));
     else if (mainKind === "api_cost") side.append(element("b", "", main.amount ?? `${used}%`), element("small", "", "consumido"));
+    else if (exhausted) side.append(element("b", "", "0%"), element("small", "", stale ? "na última leitura" : "esgotada"));
     else side.append(element("b", "", main.amount ?? `${100 - used}%`), element("small", "", main.amount ? "disponível" : "restante"));
-  } else side.append(element("small", "", quota?.error ? "sem dados" : expired ? "aguardando" : "não informado"));
+  } else side.append(element("small", "", quota?.error ? "sem dados" : expired ? "aguardando leitura" : "sem dados"));
   figure.append(number, side);
   body.append(figure);
 
@@ -1256,12 +1404,18 @@ function renderClassicBody(card, quota, windows) {
   body.append(bar);
 
   const status = element("div", "classic-status");
-  const read = quota?.checked_at ? new Date(quota.checked_at * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
-  const freshness = element("span", stale ? "is-stale" : "", read ? `${stale ? "DESATUALIZADO" : "LEITURA"} ${read}` : "AGUARDANDO DADOS");
-  if (id === "antigravity" && main) freshness.textContent = (main.group ?? main.label ?? "").slice(0, 35);
+  const checkedAt = Number(quota?.checked_at) || validQuotaReadings.get(id) || 0;
+  const read = checkedAt ? new Date(checkedAt * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
+  const staleAge = stale && checkedAt ? readingAge(checkedAt, Math.floor(Date.now() / 1000)) : "";
+  const freshness = element("span", stale ? "is-stale" : "", stale ? `⚠ DESATUALIZADO ${staleAge || read || ""}`.trim() : read ? `LEITURA ${read}` : "SEM DADOS");
+  if (read) freshness.title = stale ? `Última leitura válida às ${read} (${staleAge || "antiga"}) · pressione F5 para atualizar` : `Leitura às ${read}`;
+  if (id === "antigravity" && main && !stale) { freshness.textContent = (main.group ?? main.label ?? "").slice(0, 35); freshness.title = main.group ?? main.label ?? ""; }
+  const notice = main && !stale && quota?.error;
+  if (notice) { freshness.className = "is-stale"; freshness.textContent = `⚠ ${notice}`; freshness.title = notice; }
   status.append(freshness);
-  if (mainPace) { const pace = element("b", "", PACE_LABEL(mainPace.delta)); pace.style.color = PACE_COLOR(mainPace.delta); status.append(pace); }
+  if (mainPace && !notice) { const pace = element("b", "", PACE_LABEL(mainPace.delta)); pace.style.color = PACE_COLOR(mainPace.delta); status.append(pace); }
   body.append(status);
+  if (quota?.notice) body.append(quotaNotice(quota.notice));
 
   // The other window as a thin bar, so both stay visible at once.
   const other = both ? (kind === "weekly" ? five : week) : windows.find((item) => item !== main) ?? null;
@@ -1270,14 +1424,15 @@ function renderClassicBody(card, quota, windows) {
     const row = element("div", "classic-other");
     const thin = element("div", "classic-thin");
     const fill = element("span");
-    const otherUsed = Math.round(Number(other.used_percent) || 0);
+    const otherExpired = isExpired(other);
+    const otherUsed = otherExpired ? 0 : 100 - wholePercent(left(other));
     fill.style.width = `${otherUsed}%`;
     fill.style.background = stale ? "rgb(104,110,150)" : otherUsed >= 90 ? "rgb(255,72,110)" : `color-mix(in srgb, ${accent} 70%, white)`;
     thin.append(fill);
-    const otherPace = paceFlag(other, stale);
+    const otherPace = otherExpired ? null : paceFlag(other, stale);
     if (otherPace) thin.append(otherPace.flag);
     const tag = otherKind === "five_hour" ? "5H" : otherKind === "weekly" ? "SEM" : otherKind === "api_cost" ? "API" : "SALDO";
-    const text = otherKind === "api_cost" && other.amount ? `${tag} ${other.amount}` : `${tag} ${otherUsed}%${otherPace && Math.abs(otherPace.delta) > 3 ? ` ${otherPace.delta > 0 ? "+" : "-"}${Math.round(Math.abs(otherPace.delta))}` : ""}`;
+    const text = otherExpired ? `${tag} renovada` : otherKind === "api_cost" && other.amount ? `${tag} ${other.amount}` : `${tag} ${otherUsed}%${otherPace && Math.abs(otherPace.delta) > 3 ? ` ${otherPace.delta > 0 ? "+" : "-"}${Math.round(Math.abs(otherPace.delta))}` : ""}`;
     const label = element("b", "", text);
     if (otherPace) label.style.color = PACE_COLOR(otherPace.delta);
     row.append(thin, label);
@@ -1287,9 +1442,9 @@ function renderClassicBody(card, quota, windows) {
   const box = element("div", "classic-reset");
   const clock = element("i", "classic-clock"); clock.style.borderColor = accent; clock.style.setProperty("--hand", accent);
   const copy = element("div", "classic-reset-copy");
-  copy.append(element("small", "", mainKind === "api_cost" || mainKind === "credits" ? "COBRANÇA" : "RENOVA EM"));
+  copy.append(element("small", "", mainKind === "api_cost" || mainKind === "credits" ? "COBRANÇA" : expired ? "JANELA" : "RENOVA EM"));
   const when = Number.isFinite(main?.resets_at) && !expired ? new Date(main.resets_at * 1000) : null;
-  copy.append(element("strong", "", quota?.error && !main ? "sem dados" : when ? formatResetDuration(main.resets_at) : expired ? "renovando" : mainKind === "api_cost" ? "Por uso" : mainKind === "credits" ? "Pré-pago" : "--"));
+  copy.append(element("strong", "", quota?.error && !main ? "sem dados" : when ? formatResetDuration(main.resets_at) : expired ? "Já renovada" : mainKind === "api_cost" ? "Por uso" : mainKind === "credits" ? "Pré-pago" : "--"));
   const date = element("div", "classic-reset-date");
   if (when) {
     date.append(element("span", "", when.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "").replace(/^\w/, (c) => c.toUpperCase())),
@@ -1314,7 +1469,7 @@ const BRAND_STATE_COLOR = {
   idle: "#9655ff",
   unknown: "#686e96",
 };
-let lastTrayPayloadKey = "", lastBrandMarkKey = "";
+let lastTrayPayloadKey = "", lastTrayRequest = 0, lastBrandMarkKey = "";
 
 function tightestRemainingPercent(id, quota) {
   const raw = quota?.windows ?? [];
@@ -1337,27 +1492,33 @@ function buildTrayGauges() {
   const visible = providerOrder.filter((id) => visibleProviders.includes(id));
   const ids = visible.length ? visible : ["codex", "claude"];
   const gauges = [];
-  const tipLines = [];
+  const entries = [];
   for (const id of ids) {
     const density = cardDensity[id] ?? "full";
     const state = providerStates.get(id) ?? "unknown";
-    const quota = providerCards.get(id)?.lastQuota;
+    const quota = shownQuota(id);
     const remaining = density === "full" ? tightestRemainingPercent(id, quota) : null;
+    const stale = remaining !== null && Boolean(quota?.stale);
     gauges.push({
       accent: BRAND_ACCENT[id] ?? providerAccent[id] ?? "#55b9ff",
       remaining,
       state,
       density,
+      stale,
     });
     if (density !== "icon") {
-      const shortName = (labels[id] ?? id).replace(" Code", "").replace("ChatGPT ", "");
-      const stateWord = (stateLabels[state] ?? "Sem sinal").toLowerCase();
-      if (density === "state") tipLines.push(`${shortName}: ${stateWord}`);
-      else if (remaining !== null) tipLines.push(`${shortName}: ${Math.round(remaining)}% restante · ${stateWord}`);
-      else tipLines.push(`${shortName}: sem dados · ${stateWord}`);
+      const shortName = (labels[id] ?? id).replace(/ Code$/, "").replace("ChatGPT ", "");
+      entries.push({
+        name: shortName,
+        density,
+        remaining,
+        stale,
+        age: readingAge(quota?.checked_at, Date.now() / 1000),
+        activity: (stateLabels[state] ?? "Sem sinal").toLowerCase(),
+      });
     }
   }
-  return { gauges, tooltip: tipLines.length ? tipLines.join("\n") : "QuotaDesk" };
+  return { gauges, tooltip: trayTooltip(entries) };
 }
 
 function updateBrandMark(gauges) {
@@ -1368,7 +1529,7 @@ function updateBrandMark(gauges) {
   document.body.classList.toggle("single-monitor", single);
   const brand = mark.closest(".brand");
   if (brand) brand.title = single ? "QuotaDesk" : "";
-  const key = gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}`).join("|");
+  const key = gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}:${g.stale}`).join("|");
   if (key === lastBrandMarkKey) return;
   lastBrandMarkKey = key;
   const bars = gauges.map((g) => {
@@ -1383,7 +1544,7 @@ function updateBrandMark(gauges) {
       const fill = document.createElement("span");
       const pct = Math.max(0, Math.min(100, g.remaining));
       fill.style.setProperty("--bar-fill", pct > 0 ? `${Math.max(5, Math.round(pct))}%` : "0%");
-      fill.style.setProperty("--bar-color", pct <= 10 ? "#ff486e" : g.accent);
+      fill.style.setProperty("--bar-color", g.stale ? "#686e96" : pct <= 10 ? "#ff486e" : g.accent);
       bar.append(fill);
     }
     return bar;
@@ -1394,16 +1555,41 @@ function updateBrandMark(gauges) {
 function syncTrayIcon() {
   const { gauges, tooltip } = buildTrayGauges();
   updateBrandMark(gauges);
-  const key = `${gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}`).join(";")}|${tooltip}`;
+  const key = `${gauges.map((g) => `${g.accent}:${g.remaining == null ? "" : Math.round(g.remaining)}:${g.state}:${g.density}:${g.stale}`).join(";")}|${tooltip}`;
   if (key === lastTrayPayloadKey) return;
   lastTrayPayloadKey = key;
-  void window.__TAURI__?.core?.invoke?.("set_tray_gauges", { gauges, tooltip }).catch(() => {});
+  const request = ++lastTrayRequest;
+  void window.__TAURI__?.core?.invoke?.("set_tray_gauges", { gauges, tooltip })
+    .catch(() => { if (request === lastTrayRequest) lastTrayPayloadKey = ""; });
 }
 
-function renderQuota(card, quota) {
+function actionableQuotaError(providerId, rawError) {
+  const reason = String(rawError ?? "").trim();
+  if (providerId === "magnific" || /pausad/i.test(reason)) {
+    return `${reason || "Integração pausada"} · Gerencie em Configurações › Contas`;
+  }
+  if (/F5|Configurações|Verificar|Reconecte|Atualizar/i.test(reason)) return reason;
+  if (providerId === "openrouter" && /login/i.test(reason)) return `${reason} · Reconecte em Configurações › Contas`;
+  return `${reason || "Sem leitura local"} · Pressione F5 ou abra Configurações › Contas`;
+}
+
+function formatStaleAgeText(quota, providerId, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const checkedAt = Number(quota?.checked_at) || validQuotaReadings.get(providerId) || 0;
+  const age = checkedAt ? readingAge(checkedAt, nowSeconds) : "";
+  const clock = checkedAt ? formatFreshnessTimestamp(checkedAt) : "";
+  const short = age ? `Desatualizada ${age}` : "Desatualizada · idade desconhecida";
+  const tooltip = clock
+    ? `Última leitura válida às ${clock} (${age}). Pressione F5 para atualizar.`
+    : "Leitura antiga sem horário registrado. Pressione F5 para atualizar.";
+  return { short, tooltip };
+}
+
+function renderQuota(card, reading) {
   card.limits.replaceChildren();
-  card.lastQuota = quota;
+  card.lastQuota = reading;
   const id = card.card.dataset.provider;
+  const quota = shownQuota(id);
+  if (id === "antigravity") renderGroupPicker(card, reading);
   const resetInfo = formatResetCredits(quota?.resets);
   if (card.resetBadge) {
     if (resetInfo && resetInfo.available > 0) {
@@ -1442,14 +1628,32 @@ function renderQuota(card, quota) {
       const wKind = quotaWindowKind(source.label, source);
       const isMeteredApiCost = wKind === "api_cost" && source.group === "Anthropic API";
       const used = window.usedPercent;
-      const row = document.createElement("div"); row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${window.status === "expired" ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}${isMeteredApiCost ? " is-cost" : ""}`;
+      const isExpired = window.status === "expired";
+      const isStale = window.status === "stale";
+      const left = window.remainingPercent === null ? null : wholePercent(window.remainingPercent);
+      const isExhausted = wKind !== "api_cost" && !isExpired && left === 0;
+      const rowState = isExpired ? "expired" : isExhausted ? "exhausted" : window.status === "stale" ? "stale" : window.status === "partial" ? "partial" : "live";
+      const row = document.createElement("div");
+      row.className = `quota-row${window.status === "stale" ? " is-stale" : ""}${isExpired ? " is-expired" : ""}${window.status === "partial" ? " is-partial" : ""}${isExhausted ? " is-exhausted" : ""}${isMeteredApiCost ? " is-cost" : ""}`;
+      row.dataset.quotaState = rowState;
       const heading = isMeteredApiCost
         ? createQuotaHeading(source.label || "Custo API", source.amount?.replace(/\s+gastos$/, "") ?? "--", "")
-        : createQuotaHeading(source.label || "Uso", used === null ? "--" : used.toFixed(0) + "%", "usado");
+        : isExpired
+          ? createQuotaHeading(source.label || "Uso", "Renovada", "")
+          : createQuotaHeading(
+            source.label || "Uso",
+            used === null ? "--" : `${100 - left}%`,
+            isExhausted ? (isStale ? "esgotada (antigo)" : "esgotada") : isStale ? "antigo" : "usado"
+          );
       const track = document.createElement("div"); track.className = "quota-track";
-      if (!isMeteredApiCost && used !== null) { track.setAttribute("role", "meter"); track.setAttribute("aria-valuenow", String(used)); track.setAttribute("aria-valuemin", "0"); track.setAttribute("aria-valuemax", "100"); }
-      else track.setAttribute("aria-hidden", "true");
-      const fill = document.createElement("span"); fill.style.width = isMeteredApiCost || used === null ? "0%" : used + "%"; track.append(fill);
+      if (!isMeteredApiCost && !isExpired && used !== null) {
+        track.setAttribute("role", "meter");
+        track.setAttribute("aria-valuenow", String(used));
+        track.setAttribute("aria-valuemin", "0");
+        track.setAttribute("aria-valuemax", "100");
+        track.setAttribute("aria-label", `${window.label}: ${isExhausted ? "esgotada (0% restante)" : `${100 - left}% usado`}${isStale ? ", leitura antiga" : ""}`);
+      } else track.setAttribute("aria-hidden", "true");
+      const fill = document.createElement("span"); fill.style.width = isMeteredApiCost || isExpired || used === null ? "0%" : used + "%"; track.append(fill);
       // Even-pace marker (WinForms): where usage would be if spent evenly across the window.
       const duration = windowDurationSeconds(source.label);
       if (duration && window.resetAt && window.status === "available") {
@@ -1461,20 +1665,39 @@ function renderQuota(card, quota) {
         }
       }
       const footer = document.createElement("div"); footer.className = "quota-footer";
-      const baseRemaining = isMeteredApiCost ? "Anthropic Analytics API · 30 dias" : (window.amount ?? (window.remainingPercent === null ? window.resetHint : `${window.remainingPercent.toFixed(0)}% restante`));
-      const baseReset = window.resetAt ? (window.status === "expired" ? "renovação pendente" : `renova em ${formatResetDuration(window.resetAt)}`) : (wKind === "api_cost" ? "por uso" : wKind === "credits" ? "saldo" : "");
+      const baseRemaining = isMeteredApiCost
+        ? "Anthropic · 30 dias"
+        : isExpired
+          ? "aguardando leitura (F5)"
+          : isExhausted
+            ? (window.amount ?? (isStale ? "0% na última leitura" : "Esgotada · 0% restante"))
+            : (window.amount ?? (window.remainingPercent === null ? window.resetHint : `${left}% restante`));
+      const baseReset = isExpired
+        ? ""
+        : window.resetAt
+          ? `renova em ${formatResetDuration(window.resetAt)}`
+          : (wKind === "api_cost" ? "por uso" : wKind === "credits" ? "saldo" : "");
       const remaining = document.createElement("span"); remaining.textContent = baseRemaining;
+      remaining.title = isExpired && used !== null ? `Ciclo anterior: ${used.toFixed(0)}% usado · pressione F5 para atualizar` : baseRemaining;
       const reset = document.createElement("span"); reset.textContent = baseReset;
+      if (baseReset) reset.title = baseReset;
       footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
       if (window.status !== "missing" && window.detailText) {
         row.setAttribute("role", "button"); row.tabIndex = 0;
-        row.setAttribute("aria-label", `${window.label}: alternar detalhe de renovação e ritmo`);
+        // A button hides the roles inside it, so its own name carries the reading.
+        const nameRow = (...details) => row.setAttribute("aria-label",
+          `${[heading.textContent, ...details].filter(Boolean).join(", ")}. Alternar detalhe de renovação e ritmo`);
+        nameRow(baseRemaining, baseReset);
+        row.setAttribute("aria-pressed", "false");
         const toggleDetail = () => {
           const showing = row.dataset.detailOpen !== "true";
           row.dataset.detailOpen = String(showing);
           row.classList.toggle("is-detail-open", showing);
           remaining.textContent = showing ? window.detailText : baseRemaining;
+          remaining.title = remaining.textContent;
           reset.textContent = showing ? "" : baseReset;
+          row.setAttribute("aria-pressed", String(showing));
+          nameRow(remaining.textContent, reset.textContent);
         };
         row.addEventListener("click", toggleDetail);
         row.addEventListener("keydown", (event) => {
@@ -1483,7 +1706,8 @@ function renderQuota(card, quota) {
       }
     }
     if (["magnific", "openrouter"].includes(id) && sortedWindows.length < 2) appendCreditPacePlaceholder(card.limits, quota.demo_pace);
-    if (resetInfo) {
+    // Out of date or with a warning, the line goes to it; the resets stay on the card's badge.
+    if (resetInfo && !quota.stale && !quota.error) {
       const resetRow = document.createElement("div");
       resetRow.className = `quota-resets${resetInfo.available > 0 ? "" : " is-empty"}`;
       resetRow.title = resetInfo.tooltip;
@@ -1494,24 +1718,29 @@ function renderQuota(card, quota) {
       resetRow.append(left, right);
       card.limits.append(resetRow);
     }
-    if (quota.stale) { const stale = document.createElement("small"); stale.className = "quota-stale"; stale.textContent = "Leitura desatualizada"; card.limits.append(stale); }
+    card.limits.prepend(...quotaWarnings(id, quota));
   } else if (rawWindows.length) {
     card.limits.hidden = false;
-    const row = document.createElement("div"); row.className = "quota-row is-unknown";
+    const row = document.createElement("div"); row.className = "quota-row is-unknown"; row.dataset.quotaState = "hidden";
     const heading = createQuotaHeading("Janelas", "ocultas", "");
     const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
     const footer = document.createElement("div"); footer.className = "quota-footer";
-    const info = document.createElement("span"); info.textContent = "Ajuste em Configurações ou no menu ⋯";
-    footer.append(info); row.append(heading, track, footer); card.limits.append(row);
+    const info = document.createElement("span"); info.textContent = "Ajuste em Configurações ou no menu ⋯"; info.title = info.textContent;
+    footer.append(info); row.append(heading, track, footer);
+    card.limits.append(...quotaWarnings(id, quota), row);
   } else if (quota.error) {
     card.limits.hidden = false;
-    for (const window of presentedRows) {
-      const row = document.createElement("div"); row.className = "quota-row is-unknown";
-      const heading = createQuotaHeading(window.label, "--");
+    if (quota.notice) card.limits.append(quotaNotice(quota.notice));
+    const guidance = actionableQuotaError(id, quota.error);
+    for (const [index, window] of presentedRows.entries()) {
+      const row = document.createElement("div"); row.className = "quota-row is-unknown"; row.dataset.quotaState = "missing";
+      const heading = createQuotaHeading(window.label, "--", "sem dados");
       const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
       const fill = document.createElement("span"); fill.style.width = "0%"; track.append(fill);
       const footer = document.createElement("div"); footer.className = "quota-footer";
-      const remaining = document.createElement("span"); remaining.textContent = "Sem leitura local disponível";
+      const remaining = document.createElement("span");
+      remaining.textContent = index === 0 ? guidance : "Sem leitura · pressione F5 para tentar";
+      remaining.title = guidance;
       const reset = document.createElement("span"); reset.textContent = "";
       footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
     }
@@ -1522,23 +1751,45 @@ function renderQuota(card, quota) {
       ? [showFiveHour ? "5 HORAS" : null, showWeekly ? "SEMANAL" : null].filter(Boolean)
       : [id === "magnific" || id === "openrouter" ? (creditDisplayMode === "api_cost" ? "CUSTO API" : "CRÉDITOS") : "LIMITES"];
     for (const label of placeholders) {
-      const row = document.createElement("div"); row.className = "quota-row is-unknown";
-      const heading = createQuotaHeading(label, "--");
+      const row = document.createElement("div"); row.className = "quota-row is-unknown"; row.dataset.quotaState = "missing";
+      const heading = createQuotaHeading(label, "--", "sem dados");
       const track = document.createElement("div"); track.className = "quota-track"; track.setAttribute("aria-hidden", "true");
       const fill = document.createElement("span"); fill.style.width = "0%"; track.append(fill);
       const footer = document.createElement("div"); footer.className = "quota-footer";
-      const remaining = document.createElement("span"); remaining.textContent = "Conecte uma conta para consultar";
+      const remaining = document.createElement("span");
+      remaining.textContent = "Sem dados · conecte em Configurações › Contas";
+      remaining.title = remaining.textContent;
       const reset = document.createElement("span"); reset.textContent = "";
       footer.append(remaining, reset); row.append(heading, track, footer); card.limits.append(row);
     }
     if (["magnific", "openrouter"].includes(id)) appendCreditPacePlaceholder(card.limits);
   }
+  if (id === "antigravity" && !rawWindows.length && !uiDemoMode) card.limits.append(antigravityRetryButton());
   applyCardFreshness(card, quota);
   syncTrayIcon();
 }
+/** What is wrong with a reading that has windows, even when the filters hide all of them. */
+function quotaWarnings(id, quota) {
+  const warnings = quota.notice ? [quotaNotice(quota.notice)] : [];
+  if (quota.stale) {
+    const age = formatStaleAgeText(quota, id);
+    const line = quotaNotice(age.short);
+    line.title = age.tooltip;
+    warnings.push(line);
+  } else if (quota.error) warnings.push(quotaNotice(quota.error));
+  return warnings;
+}
+/** Said whatever the age or the outcome of the reading. */
+function quotaNotice(text) {
+  const notice = document.createElement("small");
+  notice.className = "quota-stale";
+  notice.textContent = `⚠ ${text}`;
+  notice.title = text;
+  return notice;
+}
 function createQuotaHeading(label, value, captionText = "usado") {
   const heading = document.createElement("div"); heading.className = "quota-heading";
-  const title = document.createElement("strong"); title.textContent = label;
+  const title = document.createElement("strong"); title.textContent = label; title.title = label;
   const used = document.createElement("span"); used.className = "quota-used";
   if (captionText) {
     const caption = document.createElement("small"); caption.textContent = captionText;
@@ -1599,36 +1850,39 @@ async function refreshMcpQuota(providerId) {
   }
   const card = providerCards.get(providerId);
   if (!card) return;
-  try {
-    const quota = await window.__TAURI__.core.invoke("mcp_quota", { providerId });
-    renderQuota(card, quota);
-    if (quota.windows?.length) {
-      card.card.dataset.state = "idle";
-      card.detail.textContent = quota.stale ? "Saldo desatualizado · mostrando a última leitura" : "Conta conectada · leitura somente de créditos";
-    } else if (quota.error) {
+  return readProvider(providerId, "mcp_quota", { providerId }, {
+    show: (quota) => {
+      renderQuota(card, quota);
+      if (quota.windows?.length) {
+        card.card.dataset.state = "idle";
+        card.detail.textContent = quota.stale ? "Saldo desatualizado · mostrando a última leitura" : "Conta conectada · leitura somente de créditos";
+      } else if (quota.error) {
+        card.card.dataset.state = "unknown";
+        card.detail.textContent = quota.error;
+      }
+    },
+    fail: () => {
       card.card.dataset.state = "unknown";
-      card.detail.textContent = quota.error;
-    }
-  } catch {
-    card.card.dataset.state = "unknown";
-    card.detail.textContent = "Não foi possível ler os créditos";
-    showQuotaReadFailure(card, "Não foi possível ler os créditos");
-  }
+      card.detail.textContent = "Não foi possível ler os créditos";
+      showQuotaReadFailure(card, "Não foi possível ler os créditos");
+    },
+  });
 }
 
 async function refreshAntigravity(force = false) {
   if (uiDemoMode) return;
   const card = providerCards.get("antigravity");
   if (!card) return;
-  try {
-    const snapshot = await window.__TAURI__.core.invoke("antigravity_quota", { force });
-    applyAntigravitySnapshot(card, snapshot);
-    return snapshot.quota;
-  } catch {
-    card.card.dataset.state = "unknown";
-    card.detail.textContent = "Estado local do Antigravity indisponível";
-    showQuotaReadFailure(card, "Limites locais indisponíveis");
-  }
+  return readProvider("antigravity", "antigravity_quota", { force }, {
+    quotaOf: (snapshot) => snapshot.quota,
+    show: (snapshot) => applyAntigravitySnapshot(card, snapshot),
+    fail: () => {
+      providerStates.set("antigravity", "unknown");
+      card.card.dataset.state = "unknown";
+      card.detail.textContent = "Estado local do Antigravity indisponível";
+      showQuotaReadFailure(card, "Limites locais indisponíveis");
+    },
+  });
 }
 
 function groupForWindow(window) {
@@ -1636,60 +1890,72 @@ function groupForWindow(window) {
   return window.label.includes(" · ") ? window.label.split(" · ", 1)[0] : window.label;
 }
 
+const quotaGroups = (quota) => [...new Set((quota?.windows ?? []).map(groupForWindow))];
+
+/** The part of the reading that is on the card: one group at a time on Antigravity. */
+function shownQuota(id) {
+  const quota = providerCards.get(id)?.lastQuota;
+  const groups = id === "antigravity" ? quotaGroups(quota) : [];
+  if (!groups.length) return quota;
+  const selected = groups.includes(antigravityGroup) ? antigravityGroup : groups[0];
+  return { ...quota, windows: quota.windows.filter((window) => groupForWindow(window) === selected) };
+}
+
+function selectAntigravityGroup(group) {
+  antigravityGroup = group;
+  if (!preferencesLoaded || antigravityGroup === lastPersistedAntigravityGroup) return;
+  lastPersistedAntigravityGroup = antigravityGroup;
+  void window.__TAURI__.core.invoke("set_antigravity_group", { group: antigravityGroup }).catch(() => {});
+}
+
 function applyAntigravitySnapshot(card, snapshot) {
   providerStates.set("antigravity", snapshot.activity_state);
   card.card.dataset.state = snapshot.activity_state;
   card.detail.textContent = snapshot.activity_detail;
-  card.card.title = snapshot.quota.error ?? "CLI oficial do Antigravity";
-  const groups = [...new Set((snapshot.quota.windows ?? []).map(groupForWindow))];
-  if (lastAntigravitySnapshot && Date.now() - lastManualGroupStep >= 30 * 60 * 1000) {
-    const previous = new Map(lastAntigravitySnapshot.quota.windows.map((window) => [window.label, window.used_percent]));
-    const increased = snapshot.quota.windows
+  const windows = snapshot.quota.windows ?? [];
+  const groups = quotaGroups(snapshot.quota);
+  let group = antigravityGroup;
+  if (Date.now() - lastManualGroupStep >= 30 * 60 * 1000) {
+    // The card follows the group in use, until someone picks one.
+    const previous = new Map((card.lastQuota?.windows ?? []).map((window) => [window.label, window.used_percent]));
+    const increased = windows
       .filter((window) => previous.has(window.label) && window.used_percent > previous.get(window.label) + 0.05)
       .sort((left, right) => right.used_percent - left.used_percent)[0];
-    if (increased) antigravityGroup = groupForWindow(increased);
+    if (increased) group = groupForWindow(increased);
   }
-  antigravityGroups = groups;
-  if (groups.length && !groups.includes(antigravityGroup)) antigravityGroup = groups[0];
-  const selected = groups.includes(antigravityGroup) ? antigravityGroup : null;
+  if (groups.length) selectAntigravityGroup(groups.includes(group) ? group : groups[0]);
+  renderQuota(card, snapshot.quota);
+}
+
+function renderGroupPicker(card, quota) {
+  const groups = quotaGroups(quota);
   card.groupPicker.hidden = groups.length < 2;
-  if (selected) {
-    const index = groups.indexOf(selected);
-    card.groupLabel.textContent = `${selected} (${index + 1}/${groups.length})`;
-    card.groupLabel.title = selected;
-    renderQuota(card, {
-      ...snapshot.quota,
-      windows: snapshot.quota.windows.filter((window) => groupForWindow(window) === selected)
-    });
-  } else if (!(snapshot.quota.windows ?? []).length) {
-    renderQuota(card, snapshot.quota);
-    const reconnect = document.createElement("button");
-    reconnect.type = "button";
-    reconnect.className = "welcome-mini-btn";
-    reconnect.textContent = "Tentar novamente";
-    reconnect.addEventListener("click", async () => {
-      reconnect.disabled = true;
-      reconnect.textContent = "Consultando…";
-      await refreshAntigravity(true);
-    });
-    card.limits.append(reconnect);
-  } else {
-    renderQuota(card, snapshot.quota);
-  }
-  if (preferencesLoaded && antigravityGroup !== lastPersistedAntigravityGroup) {
-    lastPersistedAntigravityGroup = antigravityGroup;
-    void window.__TAURI__.core.invoke("set_antigravity_group", { group: antigravityGroup }).catch(() => {});
-  }
-  lastAntigravitySnapshot = snapshot;
+  const selected = groups.includes(antigravityGroup) ? antigravityGroup : groups[0] ?? "";
+  card.groupLabel.textContent = groups.length ? `${selected} (${groups.indexOf(selected) + 1}/${groups.length})` : "";
+  card.groupLabel.title = selected;
+}
+
+function antigravityRetryButton() {
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "welcome-mini-btn";
+  retry.textContent = "Tentar novamente";
+  retry.addEventListener("click", async () => {
+    retry.disabled = true;
+    retry.textContent = "Consultando…";
+    await refreshAntigravity(true);
+  });
+  return retry;
 }
 
 function stepAntigravityGroup(step) {
-  if (antigravityGroups.length < 2) return;
-  const index = Math.max(0, antigravityGroups.indexOf(antigravityGroup));
-  antigravityGroup = antigravityGroups[(index + step + antigravityGroups.length) % antigravityGroups.length];
-  lastManualGroupStep = Date.now();
   const card = providerCards.get("antigravity");
-  if (card && lastAntigravitySnapshot) applyAntigravitySnapshot(card, lastAntigravitySnapshot);
+  const groups = quotaGroups(card?.lastQuota);
+  if (groups.length < 2) return;
+  const index = Math.max(0, groups.indexOf(antigravityGroup));
+  lastManualGroupStep = Date.now();
+  selectAntigravityGroup(groups[(index + step + groups.length) % groups.length]);
+  renderQuota(card, card.lastQuota);
 }
 
 function orderedPanelTuringCandidates() {
@@ -1808,8 +2074,7 @@ function turingConsumptionColor(used, stale, valid = true) {
 }
 
 function turingRowsForProvider(id) {
-  const card = providerCards.get(id);
-  const quota = card?.lastQuota;
+  const quota = shownQuota(id);
   const filtered = filterQuotaWindowsForProvider(id, quota?.windows ?? []);
   const rows = [];
   const five = filtered.find((w) => quotaWindowKind(w.label, w) === "five_hour");
@@ -2374,7 +2639,7 @@ $("#turing-rescan").addEventListener("click", async () => {
       await refreshTuringStatus();
     }
   } catch (error) {
-    statusLabel.textContent = `Falha ao procurar: ${error}`;
+    statusLabel.textContent = `Falha ao procurar: ${sanitizeUserError(error, "verifique o cabo USB e tente de novo.")}`;
   } finally { button.disabled = false; }
 });
 $("#turing-sim-open")?.addEventListener("click", async () => {
@@ -2387,7 +2652,7 @@ $("#turing-sim-open")?.addEventListener("click", async () => {
     lastTuringFrameKey = null;
     await pushTuringFrame();
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível abrir o simulador: ${error}`;
+    $("#settings-status").textContent = `Não foi possível abrir a prévia: ${sanitizeUserError(error, "tente novamente.")}`;
   }
 });
 
@@ -2399,394 +2664,416 @@ $("#turing-toggle").addEventListener("click", async () => {
     $("#turing-toggle").setAttribute("aria-pressed", String(turingEnabled));
     await refreshTuringStatus();
     if (turingEnabled) await pushTuringFrame();
-  } catch (error) { $("#turing-toggle").title = String(error); }
+  } catch (error) { $("#turing-toggle").title = sanitizeUserError(error, "Não foi possível alterar a tela USB."); }
 });
 
 let connectionCatalog = [], connections = [], editingConnection = null;
-const verificationResults = new Map();
 const connectionDialog = $("#connections-dialog");
-const connectionList = $("#connection-list");
-const connectionEditor = $("#connection-editor");
 const connectionStatus = $("#connections-status");
+const accountsStatus = $("#accounts-status");
+const accountMenu = $("#account-menu");
 const updatableProviders = new Set(["codex", "claude", "antigravity", "opencode"]);
-const checkingConnections = new Set();
+/** What the button of an account says while something is being done with it. */
+const busyConnections = new Map();
 let claudeT3SourceEnabled = false;
 const connectionProvider = $("#connection-provider");
 const connectionOption = $("#connection-option");
-function billingLabel(mode) { return ({ subscription: "Assinatura", token_metered: "API / Tokens", credits: "Créditos" })[mode] ?? mode; }
-let confirmingRemoveId = null, nameEditedManually = false;
+let confirmingRemoveId = null, nameEditedManually = false, returnToSettingsAfterEditor = false;
+// A browser login can outlive the form that started it; it may only close that same form.
+let editorSession = 0;
+const supportsClaudeStatusLine = () => /Win|Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
+// Only the Windows package brings the reader that agents call.
+const supportsAgentAccess = /Win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
+$("#agent-access").hidden = !supportsAgentAccess;
+
+function setAccountsStatus(message, { warning = false } = {}) {
+  if (!accountsStatus) return;
+  accountsStatus.textContent = message || "";
+  accountsStatus.classList.toggle("is-warning", Boolean(warning && message));
+}
+
 async function loadConnections() {
-  [connectionCatalog, connections, claudeT3SourceEnabled] = await Promise.all([
+  const [catalog, list, t3Source] = await Promise.all([
     window.__TAURI__.core.invoke("connection_catalog"),
     window.__TAURI__.core.invoke("provider_connections"),
-    window.__TAURI__.core.invoke("claude_t3_source_enabled")
+    window.__TAURI__.core.invoke("claude_t3_source_enabled").catch(() => false),
   ]);
-  renderConnections();
+  connectionCatalog = Array.isArray(catalog) ? catalog : [];
+  connections = Array.isArray(list) ? list : [];
+  claudeT3SourceEnabled = Boolean(t3Source);
+  renderProviderConnectionSettings();
 }
-function renderConnections() {
-  connectionList.replaceChildren();
-  if (!connections.length) {
-    const empty = document.createElement("div");
-    empty.className = "connection-empty";
-    empty.textContent = "Nenhuma conexão cadastrada neste perfil local. Clique em “+ Adicionar conexão” para começar.";
-    connectionList.append(empty);
+
+// The balance on screen belongs to the previous account from the moment the login changes.
+function discardPreviousLogin() {
+  setAccountsStatus("Troca de conta do OpenRouter em andamento…");
+  forgetReading("openrouter", "Troca de conta em andamento. Acompanhe em Configurações › Contas");
+}
+void window.__TAURI__.event.listen("quotadesk:login-changing", discardPreviousLogin).catch(() => {});
+
+function closeAccountMenu(restoreFocus = false) {
+  if (!accountMenu) return;
+  const opener = document.querySelector(".account-more-btn[aria-expanded='true']");
+  accountMenu.hidden = true;
+  accountMenu.replaceChildren();
+  document.querySelectorAll(".account-more-btn[aria-expanded='true']").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+  if (restoreFocus && opener?.isConnected) opener.focus();
+}
+
+function accountMenuItem(label, action, { checked = null, danger = false } = {}) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.tabIndex = -1;
+  item.setAttribute("role", checked === null ? "menuitem" : "menuitemcheckbox");
+  if (checked !== null) item.setAttribute("aria-checked", String(checked));
+  item.className = `card-menu-item${checked ? " is-checked" : ""}${danger ? " is-danger" : ""}`;
+  item.textContent = label;
+  item.addEventListener("click", () => { closeAccountMenu(false); void action(); });
+  return item;
+}
+
+function openAccountMenu(connection, button) {
+  if (!accountMenu) return;
+  if (!accountMenu.hidden && accountMenu.dataset.connectionId === connection.id) {
+    closeAccountMenu(true);
     return;
   }
-  for (const connection of connections) {
-    const provider = connectionCatalog.find((item) => item.id === connection.providerId);
-    const option = provider?.options.find((item) => item.id === connection.optionId);
-    const paused = !option;
-    const verified = paused ? null : verificationResults.get(connection.id);
-    const row = document.createElement("div");
-    row.className = `connection-row${connection.enabled && !paused ? "" : " is-disabled"}`;
-    row.dataset.connectionId = connection.id;
-
-    const top = document.createElement("div");
-    top.className = "connection-row-top";
-
-    const enabled = document.createElement("input");
-    enabled.type = "checkbox";
-    enabled.checked = connection.enabled && !paused;
-    enabled.disabled = paused;
-    enabled.setAttribute("aria-label", `Ativar ${connection.displayName}`);
-    enabled.addEventListener("change", async () => {
-      try { await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: connection.id, enabled: enabled.checked }); await loadConnections(); void refreshAllProviders(false); }
-      catch (error) { enabled.checked = connection.enabled; connectionStatus.textContent = String(error); }
-    });
-
-    const logo = createWelcomeLogo(connection.providerId);
-
-    const info = document.createElement("div");
-    info.className = "connection-info";
-    const titleLine = document.createElement("div");
-    titleLine.className = "connection-title-line";
-    const title = document.createElement("strong");
-    title.textContent = connection.displayName;
-    const badge = document.createElement("span");
-    badge.className = "connection-billing-badge";
-    badge.textContent = billingLabel(connection.billingMode);
-    titleLine.append(title, badge);
-
-    const detail = document.createElement("small");
-    const fallbackDetail = [
-      provider?.label ?? connection.providerId,
-      option?.label ?? connection.optionId,
-      connection.accountLabel || null,
-      connection.hasSecret ? "credencial protegida" : null
-    ].filter(Boolean).join(" · ");
-    detail.textContent = verified?.message ?? fallbackDetail;
-    detail.classList.toggle("connection-reading", Boolean(verified));
-    detail.title = detail.textContent;
-    info.append(titleLine, detail);
-
-    const statusPillEl = document.createElement("span");
-    if (paused) {
-      statusPillEl.className = "connection-status-pill is-off";
-      statusPillEl.textContent = "Pausada";
-    } else if (!connection.enabled) {
-      statusPillEl.className = "connection-status-pill is-off";
-      statusPillEl.textContent = "Desativada";
-    } else if (verified) {
-      statusPillEl.className = `connection-status-pill ${verified.connected ? "is-ok" : "is-warn"}`;
-      statusPillEl.textContent = verified.connected ? "Conectado" : "Atenção";
-    } else if (connection.optionId === "credits" && !connection.hasSecret) {
-      statusPillEl.className = "connection-status-pill is-warn";
-      statusPillEl.textContent = "Autorizar";
-    } else {
-      statusPillEl.className = "connection-status-pill";
-      statusPillEl.textContent = connection.hasSecret ? "Configurada" : "Ativa";
-    }
-
-    top.append(enabled, logo, info, statusPillEl);
-
-    const actions = document.createElement("div");
-    actions.className = "connection-actions";
-    if (connection.providerId === "claude" && connection.optionId === "subscription") {
-      const source = element("button", "", claudeT3SourceEnabled ? "Usando T3 Code" : "Usar cota do T3 Code");
-      source.type = "button";
-      source.setAttribute("aria-pressed", String(claudeT3SourceEnabled));
-      source.title = "Alterna a leitura pelo perfil padrão do T3 Code neste computador.";
-      source.addEventListener("click", async () => {
-        source.disabled = true;
-        const enabled = !claudeT3SourceEnabled;
-        try {
-          await window.__TAURI__.core.invoke("set_claude_t3_source", { enabled });
-          claudeT3SourceEnabled = enabled;
-          verificationResults.delete(connection.id);
-          renderConnections();
-          connectionStatus.textContent = enabled
-            ? "Lendo as cotas que o perfil padrão do T3 Code salva neste computador."
-            : "Voltamos a usar as fontes locais do Claude Code e do Claude Desktop.";
-          await refreshOneProvider("claude");
-        } catch (error) {
-          connectionStatus.textContent = String(error);
-        } finally { source.disabled = false; }
-      });
-      actions.append(source);
-    }
-    if (connection.providerId === "claude" && connection.optionId === "subscription" &&
-        /Win|Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
-      const setup = element("button", "", "Configurar linha de status");
-      setup.type = "button";
-      setup.addEventListener("click", async () => {
-        setup.disabled = true;
-        try {
-          connectionStatus.textContent = await window.__TAURI__.core.invoke("configure_claude_status_line");
-        } catch (error) {
-          connectionStatus.textContent = String(error);
-        } finally {
-          setup.disabled = false;
-        }
-      });
-      actions.append(setup);
-    }
-    const canReadConsumption = connection.optionId === "subscription" ||
-      ((connection.optionId === "api" || connection.optionId === "credits") && connection.hasSecret);
-    if (!paused && canReadConsumption) {
-      const verify = element("button", "", "Verificar consumo");
-      verify.type = "button";
-      verify.dataset.verifyConsumption = "";
-      verify.disabled = !connection.enabled || checkingConnections.has(connection.id);
-      verify.addEventListener("click", () => void checkConnectionConsumption(connection, verify));
-      actions.append(verify);
-      if (connection.optionId === "subscription") {
-        const refresh = element("button", "", "Atualizar leitura");
-        refresh.type = "button";
-        refresh.disabled = !connection.enabled;
-        refresh.addEventListener("click", async () => {
-          refresh.disabled = true;
-          connectionStatus.textContent = `Atualizando a leitura de ${connection.displayName}…`;
-          try {
-            const quota = await refreshOneProvider(connection.providerId);
-            connectionStatus.textContent = quota?.error ?? (quota?.windows?.length
-              ? (quota.stale ? "A fonte ainda não publicou uma amostra nova." : "Leitura atualizada no painel.")
-              : "Nenhum dado de consumo disponível nesta consulta.");
-          } finally { refresh.disabled = false; }
-        });
-        actions.append(refresh);
+  closeAccountMenu(false);
+  const items = [];
+  items.push(accountMenuItem("Editar conta", () => openAccountEditor(connection, { returnToSettings: true })));
+  if (connection.providerId === "claude" && connection.optionId === "subscription") {
+    items.push(accountMenuItem("Usar cota do T3 Code", async () => {
+      const enabled = !claudeT3SourceEnabled;
+      try {
+        await changeAccount("claude", "set_claude_t3_source", { enabled });
+        claudeT3SourceEnabled = enabled;
+        renderProviderConnectionSettings();
+        setAccountsStatus(enabled
+          ? "Lendo as cotas que o perfil padrão do T3 Code salva neste computador."
+          : "Voltamos a usar as fontes locais do Claude neste computador.");
+        await refreshOneProvider("claude");
+      } catch (error) {
+        setAccountsStatus(sanitizeUserError(error, "Não foi possível alterar a fonte do Claude."), { warning: true });
       }
+    }, { checked: claudeT3SourceEnabled }));
+    if (supportsClaudeStatusLine()) {
+      items.push(accountMenuItem("Configurar linha de status", async () => {
+        try {
+          const msg = await window.__TAURI__.core.invoke("configure_claude_status_line");
+          setAccountsStatus(sanitizeUserError(msg, "Linha de status do Claude configurada."));
+        } catch (error) {
+          setAccountsStatus(sanitizeUserError(error, "Não foi possível configurar a linha de status do Claude."), { warning: true });
+        }
+      }));
     }
-    if (updatableProviders.has(connection.providerId) && connection.optionId === "subscription") {
-      const update = element("button", "", "Atualizar instalação");
-      update.type = "button";
-      update.addEventListener("click", () => void openProviderUpdateGuide(connection.providerId));
-      actions.append(update);
-    }
+  }
+  if (updatableProviders.has(connection.providerId) && connection.optionId === "subscription") {
+    items.push(accountMenuItem("Atualizar instalação", () => void openProviderUpdateGuide(connection.providerId, accountsStatus)));
+  }
+  if (connection.providerId === "openrouter" && connection.optionId === "credits" && connection.hasSecret) {
+    items.push(accountMenuItem("Trocar conta", () => void connectOpenRouterAccount(connection)));
+  }
+  items.push(accountMenuItem(connection.enabled ? "Desativar conta" : "Ativar conta", () => void toggleAccountEnabled(connection, !connection.enabled)));
+  items.push(accountMenuItem("Remover conta", () => {
+    confirmingRemoveId = connection.id;
+    renderProviderConnectionSettings();
+    const row = document.querySelector(`[data-connection-id="${connection.id}"]`);
+    row?.querySelector(".is-confirming")?.focus();
+  }, { danger: true }));
 
-    if (!paused && connection.providerId === "openrouter" && connection.optionId === "credits") {
-      const connect = document.createElement("button"); connect.type = "button";
-      connect.className = "is-connect";
-      connect.textContent = connection.hasSecret ? "Trocar conta" : "Conectar OAuth";
-      connect.addEventListener("click", async () => {
-        connect.disabled = true;
-        connectionStatus.textContent = `Aguardando autorização OAuth do ${provider?.label ?? connection.providerId} no navegador…`;
-        try {
-          const result = await window.__TAURI__.core.invoke("connect_provider", { id: connection.id });
-          verificationResults.set(connection.id, {
-            connected: Boolean(result.windows?.length),
-            message: result.windows?.length
-              ? "OAuth aceito; saldo lido pelo MCP oficial e credencial protegida no perfil local"
-              : result.error ?? "OAuth concluído, mas o provider não retornou saldo reconhecido"
-          });
-          connectionStatus.textContent = "Conta conectada; credencial protegida no perfil local.";
-          await refreshMcpQuota(connection.providerId);
-          await loadConnections();
-        } catch (error) { connectionStatus.textContent = String(error); }
-        finally { connect.disabled = false; }
-      });
-      actions.append(connect);
-    }
-    const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "Editar";
-    edit.addEventListener("click", () => showConnectionEditor(connection));
-    if (!paused) actions.append(edit);
-    if (confirmingRemoveId === connection.id) {
-      const confirmBtn = document.createElement("button"); confirmBtn.type = "button";
-      confirmBtn.className = "is-confirming"; confirmBtn.textContent = "Confirmar remoção";
-      confirmBtn.addEventListener("click", async () => {
-        confirmingRemoveId = null;
-        try {
-          await window.__TAURI__.core.invoke("remove_provider_connection", { id: connection.id });
-          verificationResults.delete(connection.id);
-          await loadConnections();
-          connectionStatus.textContent = "Conexão e credencial local removidas.";
-          void refreshAllProviders(false);
-        } catch (error) { connectionStatus.textContent = String(error); }
-      });
-      const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Cancelar";
-      cancelBtn.addEventListener("click", () => { confirmingRemoveId = null; renderConnections(); });
-      actions.append(confirmBtn, cancelBtn);
-    } else {
-      const remove = document.createElement("button"); remove.type = "button"; remove.className = "is-danger"; remove.textContent = "Remover";
-      remove.addEventListener("click", () => { confirmingRemoveId = connection.id; renderConnections(); });
-      actions.append(remove);
-    }
-    row.append(top, actions);
-    connectionList.append(row);
+  accountMenu.replaceChildren(...items);
+  accountMenu.dataset.connectionId = connection.id;
+  accountMenu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+  const anchor = button.getBoundingClientRect();
+  const box = accountMenu.getBoundingClientRect();
+  const left = Math.min(Math.max(8, anchor.right - box.width), window.innerWidth - box.width - 8);
+  const top = anchor.bottom + 6 + box.height > window.innerHeight - 8
+    ? Math.max(8, anchor.top - box.height - 6)
+    : anchor.bottom + 6;
+  Object.assign(accountMenu.style, { left: `${left}px`, top: `${top}px` });
+  accountMenu.querySelector("button:not(:disabled)")?.focus();
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (accountMenu && !accountMenu.hidden && !accountMenu.contains(event.target) && !event.target.closest(".account-more-btn")) {
+    closeAccountMenu(false);
+  }
+});
+accountMenu?.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeAccountMenu(true);
+    return;
+  }
+  if (event.key === "Tab") {
+    closeAccountMenu(true);
+    return;
+  }
+  const items = [...accountMenu.querySelectorAll("button:not(:disabled)")];
+  const index = menuNavigationIndex(event.key, items.indexOf(document.activeElement), items.length);
+  if (index < 0) return;
+  event.preventDefault();
+  items[index].focus();
+});
+
+async function toggleAccountEnabled(connection, nextEnabled) {
+  try {
+    await changeAccount(connection.providerId, "set_provider_connection_enabled", { id: connection.id, enabled: nextEnabled });
+    await loadConnections();
+    setAccountsStatus(nextEnabled ? `${connection.displayName} ativada.` : `${connection.displayName} desativada.`);
+    void refreshAllProviders(false);
+  } catch (error) {
+    setAccountsStatus(sanitizeUserError(error, "Não foi possível atualizar a conta."), { warning: true });
   }
 }
+
+async function removeAccountConfirmed(connection) {
+  confirmingRemoveId = null;
+  try {
+    await changeAccount(connection.providerId, "remove_provider_connection", { id: connection.id });
+    await loadConnections();
+    setAccountsStatus("Conta removida deste computador.");
+    void refreshAllProviders(false);
+  } catch (error) {
+    setAccountsStatus(sanitizeUserError(error, "Não foi possível remover a conta."), { warning: true });
+  }
+}
+
+/**
+ * Keeps the button of an account busy, and gives the focus back to it only if nobody took it.
+ * The same work never runs twice; another one, as a login during a slow reading, takes over.
+ */
+async function whileBusy(connection, label, work) {
+  if (busyConnections.get(connection.id)?.label === label) return;
+  const mine = { label };
+  const primaryButton = () => document.querySelector(`[data-connection-id="${connection.id}"] .account-primary-btn`);
+  const hadFocus = document.activeElement === primaryButton();
+  busyConnections.set(connection.id, mine);
+  syncAccountRows(connection.providerId);
+  try {
+    await work();
+  } finally {
+    if (busyConnections.get(connection.id) === mine) busyConnections.delete(connection.id);
+    syncAccountRows(connection.providerId);
+    refreshAgentAccess();
+    if (hadFocus && settingsDialog.open && document.activeElement === document.body) primaryButton()?.focus();
+  }
+}
+
+/** The amounts stay out of the message: it would outlive them. They are on the card. */
+const loginOutcome = (result) => result?.windows?.length
+  ? { connected: true, message: "Conta conectada. Credencial protegida neste computador." }
+  : { connected: false, message: sanitizeUserError(result?.error, "Login concluído, mas o saldo não foi retornado. Tente verificar novamente.") };
+
+const connectOpenRouterAccount = (connection) => whileBusy(connection, "Aguardando login…", async () => {
+  const provider = connectionCatalog.find((item) => item.id === connection.providerId);
+  setAccountsStatus(`Aguardando login do ${provider?.label ?? "OpenRouter"} no navegador…`);
+  let outcome;
+  try {
+    outcome = loginOutcome(await window.__TAURI__.core.invoke("connect_provider", { id: connection.id }));
+  } catch (error) {
+    outcome = { connected: false, message: sanitizeUserError(error, "Não foi possível concluir o login no navegador.") };
+  }
+  setAccountsStatus(outcome.message, { warning: !outcome.connected });
+  // Shows whichever account is in effect: the login may have failed before or after the change.
+  await refreshMcpQuota(connection.providerId);
+  await loadConnections().catch(() => {});
+});
 
 async function verifyConnectionById(connection) {
+  const epoch = accountEpoch(connection.providerId);
   const result = await window.__TAURI__.core.invoke("verify_provider_connection", { id: connection.id });
-  verificationResults.set(connection.id, result);
-  return result;
+  return epoch === accountEpoch(connection.providerId) ? result
+    : { connected: false, message: "A conta mudou durante a verificação. Verifique de novo." };
 }
 
-async function checkConnectionConsumption(connection, button) {
-  if (checkingConnections.has(connection.id)) return;
-  checkingConnections.add(connection.id);
-  button.disabled = true;
-  connectionStatus.textContent = `Consultando consumo de ${connection.displayName}…`;
+// "Verificar agora": the app reads the account, and the card and the row show that same reading.
+const verifyAndRefreshAccount = (connection) => whileBusy(connection, "Verificando…", async () => {
+  const epoch = accountEpoch(connection.providerId);
+  setAccountsStatus(`Consultando ${connection.displayName}…`);
+  let message, warning = true;
   try {
     const result = await verifyConnectionById(connection);
-    connectionStatus.textContent = result.message;
+    warning = !result?.connected;
+    message = result?.connected ? `${connection.displayName}: leitura concluída.`
+      : result?.stale ? `${connection.displayName}: só há uma leitura antiga por enquanto.`
+      : sanitizeUserError(result?.message, "Não foi possível ler esta conta.");
   } catch (error) {
-    connectionStatus.textContent = String(error);
-  } finally {
-    checkingConnections.delete(connection.id);
-    if (connectionDialog.open) {
-      renderConnections();
-      const row = [...connectionList.children].find((item) => item.dataset.connectionId === connection.id);
-      row?.querySelector("[data-verify-consumption]")?.focus();
-    }
-    renderProviderSettings();
+    message = sanitizeUserError(error, "Não foi possível consultar agora. Tente novamente.");
   }
-}
+  if (epoch !== accountEpoch(connection.providerId)) return;
+  setAccountsStatus(message, { warning });
+  await refreshOneProvider(connection.providerId, { force: false });
+});
 
-async function openProviderUpdateGuide(provider, status = connectionStatus) {
+async function openProviderUpdateGuide(provider, status = accountsStatus) {
   try {
     await window.__TAURI__.core.invoke("open_provider_update_guide", { provider });
-    status.textContent = "Siga as instruções oficiais do provedor para atualizar seu programa.";
+    if (status) status.textContent = "Abrimos o guia oficial para atualizar a ferramenta.";
   } catch (error) {
-    status.textContent = String(error);
+    if (status) status.textContent = sanitizeUserError(error, "Não foi possível abrir o guia de atualização.");
   }
-}
-
-async function verifyAllConnections(statusTarget = connectionStatus, rerenderWelcome = false) {
-  const active = connections.filter((item) => item.enabled);
-  if (!active.length) {
-    statusTarget.textContent = "Nenhuma conexão ativa para verificar.";
-    return;
-  }
-  statusTarget.textContent = `Verificando ${active.length} conexão(ões)…`;
-  let okCount = 0;
-  for (const conn of active) {
-    try {
-      const result = await verifyConnectionById(conn);
-      if (result.connected) okCount += 1;
-    } catch (error) {
-      verificationResults.set(conn.id, { connected: false, message: String(error) });
-    }
-  }
-  renderConnections();
-  if (rerenderWelcome) renderWelcomeProviders();
-  statusTarget.textContent = `Verificação concluída: ${okCount}/${active.length} provedor(es) respondendo.`;
-  void refreshAllProviders(false);
 }
 
 function updateOptionFields() {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
-  const option = provider?.options.find((item) => item.id === connectionOption.value);
-  const isAnthropicApi = provider?.id === "claude" && option?.id === "api";
-  const isOAuthCredits = option?.billingMode === "credits";
-  $("#workspace-field").hidden = !isAnthropicApi;
-  $("#secret-field").hidden = !option?.requiresCredential;
-  $("#connection-option-desc").textContent = option?.data ?? "";
+  const option = provider?.options?.find((item) => item.id === connectionOption.value);
+  const state = editorFieldState({
+    providerId: provider?.id,
+    providerLabel: provider?.label,
+    option,
+    editing: editingConnection,
+  });
+  $("#workspace-field").hidden = !state.showWorkspace;
+  $("#secret-field").hidden = !state.showSecret;
+  // What was typed for another method must not go along unseen.
+  if (!state.showWorkspace) $("#connection-workspace").value = "";
+  if (!state.showSecret) $("#connection-secret").value = "";
+  $("#connection-option-desc").textContent = state.description;
   if (!editingConnection && !nameEditedManually) {
     $("#connection-name").value = option?.label ?? provider?.label ?? "";
   }
-  $("#save-connection").textContent = !editingConnection && isOAuthCredits
-    ? "Salvar e conectar OAuth"
-    : "Salvar conexão";
-  $("#secret-hint").textContent = option?.requiresCredential
-    ? editingConnection?.hasSecret ? "Deixe vazio para manter a chave protegida neste perfil local."
-      : "A chave é protegida pelo sistema e usada somente para consultar o consumo."
-    : isOAuthCredits
-      ? "Ao salvar uma nova conexão, o login OAuth oficial será aberto no navegador."
-      : "Somente os campos necessários ao método selecionado serão usados.";
+  $("#save-connection").textContent = state.primaryLabel;
+  $("#secret-hint").textContent = state.hint;
+  $("#editor-provider-guide").textContent = state.guideLabel;
 }
 function updateOptionChoices(providerId, selectedId) {
   const provider = connectionCatalog.find((item) => item.id === providerId);
   connectionOption.replaceChildren();
   for (const option of provider?.options ?? []) {
-    const item = document.createElement("option"); item.value = option.id; item.textContent = `${option.label} · ${billingLabel(option.billingMode)}`;
+    const item = document.createElement("option");
+    item.value = option.id;
+    item.textContent = `${option.label} · ${friendlyBillingLabel(option.billingMode)}`;
     connectionOption.append(item);
   }
   if (selectedId) connectionOption.value = selectedId;
   updateOptionFields();
 }
-function showConnectionEditor(existing = null) {
+async function openAccountEditor(existing = null, { providerId = null, optionId = null, returnToSettings = false } = {}) {
+  closeAccountMenu(false);
+  editorSession += 1;
+  $("#save-connection").disabled = false;
+  returnToSettingsAfterEditor = Boolean(returnToSettings);
+  if (settingsDialog?.open) settingsDialog.close();
+  if (!connectionDialog.open) connectionDialog.showModal();
+  connectionStatus.textContent = "";
+  try {
+    if (!connectionCatalog.length) await loadConnections();
+  } catch (error) {
+    connectionStatus.textContent = sanitizeUserError(error, "Não foi possível carregar as opções de conta.");
+    return;
+  }
   editingConnection = existing;
   nameEditedManually = Boolean(existing);
   confirmingRemoveId = null;
-  $("#connection-editor-title").textContent = existing ? "Editar conexão local" : "Nova conexão local";
+  $("#connection-editor-title").textContent = existing ? "Editar conta" : "Adicionar conta";
   connectionProvider.replaceChildren();
   for (const provider of connectionCatalog) {
-    const item = document.createElement("option"); item.value = provider.id; item.textContent = panelProviderLabel(provider);
+    const item = document.createElement("option");
+    item.value = provider.id;
+    item.textContent = panelProviderLabel(provider);
     connectionProvider.append(item);
   }
   connectionProvider.disabled = Boolean(existing);
-  connectionProvider.value = existing?.providerId ?? connectionCatalog[0]?.id ?? "";
-  updateOptionChoices(connectionProvider.value, existing?.optionId);
+  connectionProvider.value = existing?.providerId ?? providerId ?? connectionCatalog[0]?.id ?? "";
+  updateOptionChoices(connectionProvider.value, existing?.optionId ?? optionId);
   connectionOption.disabled = Boolean(existing);
   if (existing) $("#connection-name").value = existing.displayName;
   $("#connection-account").value = existing?.accountLabel ?? "";
   $("#connection-workspace").value = existing?.workspaceId ?? "";
   $("#connection-secret").value = "";
-  connectionList.hidden = true;
-  $("#add-connection").hidden = true;
-  connectionEditor.hidden = false;
-  $("#connection-name").focus();
+  if (existing) $("#connection-name").focus();
+  else connectionProvider.focus();
 }
-function hideConnectionEditor() {
+function closeAccountEditor(reopenSettings = returnToSettingsAfterEditor) {
+  const shouldReturn = Boolean(reopenSettings);
+  editorSession += 1;
+  returnToSettingsAfterEditor = false;
   editingConnection = null;
   nameEditedManually = false;
   $("#connection-secret").value = "";
-  connectionEditor.hidden = true;
-  connectionList.hidden = false;
-  $("#add-connection").hidden = false;
+  if (connectionDialog.open) connectionDialog.close();
+  keepEditorDraft(false);
+  if (shouldReturn) void openSettings("conexoes");
 }
 $("#connection-name").addEventListener("input", () => { nameEditedManually = true; });
 $("#editor-provider-guide").addEventListener("click", async () => {
   const topic = `connect-${connectionProvider.value || "add-provider"}`;
   try { await window.__TAURI__.core.invoke("open_guide", { topic }); }
-  catch (error) { connectionStatus.textContent = String(error); }
+  catch (error) { connectionStatus.textContent = sanitizeUserError(error, "Não foi possível abrir o guia."); }
 });
 connectionProvider.addEventListener("change", () => updateOptionChoices(connectionProvider.value));
 connectionOption.addEventListener("change", updateOptionFields);
-$("#add-connection").addEventListener("click", () => showConnectionEditor());
-$("#cancel-connection").addEventListener("click", hideConnectionEditor);
-$("#close-connections").addEventListener("click", () => connectionDialog.close());
-connectionDialog.addEventListener("close", () => { confirmingRemoveId = null; hideConnectionEditor(); });
-async function openConnections(connectionId) {
-  if (settingsDialog.open) settingsDialog.close();
-  if (!connectionDialog.open) connectionDialog.showModal();
-  try {
-    await loadConnections();
-    connectionStatus.textContent = "";
-    if (connectionId) {
-      const row = [...connectionList.children].find((item) => item.dataset.connectionId === connectionId);
-      row?.querySelector(".connection-actions button:not(:disabled)")?.focus();
-    }
-  }
-  catch (error) { connectionStatus.textContent = String(error); }
-}
-$("#manage-connections").addEventListener("click", () => void openConnections());
-$("#add-connection-quick")?.addEventListener("click", async () => {
-  if (settingsDialog.open) settingsDialog.close();
-  connectionDialog.showModal();
-  try {
-    await loadConnections();
-    connectionStatus.textContent = "";
-    showConnectionEditor();
-  } catch (error) { connectionStatus.textContent = String(error); }
+$("#cancel-connection").addEventListener("click", () => closeAccountEditor());
+$("#close-connections").addEventListener("click", () => closeAccountEditor());
+connectionDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeAccountEditor();
 });
+connectionDialog.addEventListener("close", () => {
+  // The event comes some time after the closing: another form may be open by then.
+  if (connectionDialog.open) return;
+  keepEditorDraft(false);
+  editingConnection = null;
+  nameEditedManually = false;
+  $("#connection-secret").value = "";
+});
+
+// The app reloads this page when it stops answering. What was being typed comes back, except the key.
+const EDITOR_DRAFT_KEY = "quotadesk.editor.draft";
+function keepEditorDraft(open = connectionDialog.open) {
+  try {
+    if (!open) { sessionStorage.removeItem(EDITOR_DRAFT_KEY); return; }
+    sessionStorage.setItem(EDITOR_DRAFT_KEY, JSON.stringify({
+      id: editingConnection?.id ?? null,
+      providerId: connectionProvider.value,
+      optionId: connectionOption.value,
+      name: nameEditedManually ? $("#connection-name").value : null,
+      account: $("#connection-account").value,
+      workspace: $("#connection-workspace").value,
+    }));
+  } catch {}
+}
+connectionDialog.addEventListener("input", () => keepEditorDraft());
+connectionDialog.addEventListener("change", () => keepEditorDraft());
+function readEditorDraft() {
+  try { return JSON.parse(sessionStorage.getItem(EDITOR_DRAFT_KEY)); } catch { return null; }
+}
+async function restoreEditorDraft(draft) {
+  const existing = draft.id ? connections.find((connection) => connection.id === draft.id) : null;
+  if (draft.id && !existing) { keepEditorDraft(false); return; }
+  await openAccountEditor(existing, { providerId: draft.providerId, optionId: draft.optionId, returnToSettings: true });
+  if (draft.name) { $("#connection-name").value = draft.name; nameEditedManually = true; }
+  $("#connection-account").value = draft.account ?? "";
+  if (!$("#workspace-field").hidden) $("#connection-workspace").value = draft.workspace ?? "";
+  connectionStatus.textContent = `O painel foi recarregado. Recuperamos o que você digitou${$("#secret-field").hidden ? "." : ", menos a chave."}`;
+}
+$("#add-connection-quick")?.addEventListener("click", () => void openAccountEditor(null, { returnToSettings: true }));
 
 const WELCOME_DISMISSED_KEY = "quotadesk.welcome.dismissed";
 const welcomeDialog = $("#welcome-dialog");
-const welcomeReadyList = $("#welcome-ready-list");
-const welcomeMoreGrid = $("#welcome-more-grid");
-const welcomeMoreToggle = $("#welcome-more-toggle");
+const welcomeTitle = $("#welcome-title");
+const welcomeSubtitle = $("#welcome-subtitle");
+const welcomeToolsList = $("#welcome-tools-list");
+const welcomeVerifyList = $("#welcome-verify-list");
+const welcomeSummaryList = $("#welcome-summary-list");
 const welcomeStatus = $("#welcome-status");
+const welcomeBackBtn = $("#welcome-back");
+const welcomeSkipBtn = $("#welcome-skip");
+const welcomeNextBtn = $("#welcome-next");
+
+const welcomeState = {
+  step: 1,
+  reopenMode: false,
+  items: [],
+  detection: new Map(),
+  selectedIds: new Set(),
+  results: new Map(),
+  runToken: 0,
+  elapsedTimer: null,
+};
 
 function createWelcomeLogo(providerId) {
   const logo = document.createElement("img");
@@ -2797,32 +3084,19 @@ function createWelcomeLogo(providerId) {
   return logo;
 }
 
-function activateWelcomeProvider(provider, option, button) {
-  return activateProviderConnection(provider, option, button, welcomeStatus, renderWelcomeProviders);
-}
-
 async function activateProviderConnection(provider, option, button, statusTarget, rerender) {
   if (option.requiresCredential || option.billingMode === "credits") {
-    // Keys and OAuth need the full editor; open it on top of everything else.
-    if (welcomeDialog.open) welcomeDialog.close();
-    if (settingsDialog.open) settingsDialog.close();
-    connectionDialog.showModal();
-    await loadConnections();
-    showConnectionEditor();
-    connectionProvider.value = provider.id;
-    updateOptionChoices(provider.id);
-    connectionOption.value = option.id;
-    updateOptionFields();
+    await openAccountEditor(null, { providerId: provider.id, optionId: option.id, returnToSettings: settingsDialog?.open });
     return;
   }
-  button.disabled = true;
-  statusTarget.textContent = `Ativando ${provider.label}…`;
+  if (button) button.disabled = true;
+  if (statusTarget) statusTarget.textContent = `Conectando ${provider.label}…`;
   try {
     const existing = connections.find((item) => item.providerId === provider.id && item.optionId === option.id);
     if (existing) {
-      await window.__TAURI__.core.invoke("set_provider_connection_enabled", { id: existing.id, enabled: true });
+      await changeAccount(provider.id, "set_provider_connection_enabled", { id: existing.id, enabled: true });
     } else {
-      await window.__TAURI__.core.invoke("save_provider_connection", {
+      await changeAccount(provider.id, "save_provider_connection", {
         connection: {
           id: crypto.randomUUID().replaceAll("-", ""),
           providerId: provider.id,
@@ -2838,208 +3112,639 @@ async function activateProviderConnection(provider, option, button, statusTarget
       });
     }
     await loadConnections();
-    rerender();
-    statusTarget.textContent = `${provider.label} conectado.`;
+    if (typeof rerender === "function") rerender();
+    if (statusTarget) {
+      statusTarget.textContent = `${provider.label} conectado.`;
+    }
     void refreshAllProviders(false);
   } catch (error) {
-    statusTarget.textContent = String(error);
-    button.disabled = false;
+    if (statusTarget) statusTarget.textContent = sanitizeUserError(error, `Não foi possível conectar ${provider.label}.`);
+    if (button) button.disabled = false;
   }
 }
 
-function renderWelcomeProviders() {
-  welcomeReadyList.replaceChildren();
-  welcomeMoreGrid.replaceChildren();
-
-  const activeByProvider = new Map();
-  for (const conn of connections) {
-    if (conn.enabled && !activeByProvider.has(conn.providerId)) {
-      activeByProvider.set(conn.providerId, conn);
-    }
-  }
-
-  for (const provider of connectionCatalog) {
-    const active = activeByProvider.get(provider.id);
-    const primaryOption = provider.options[0];
-    if (active) {
-      const row = document.createElement("div");
-      row.className = "welcome-ready-row";
-      const left = document.createElement("div");
-      left.className = "welcome-provider-id";
-      const name = document.createElement("span");
-      name.className = "welcome-provider-name";
-      name.textContent = panelProviderLabel(provider);
-      const meta = document.createElement("span");
-      meta.className = "welcome-provider-meta";
-      meta.textContent = active.displayName !== provider.label ? `· ${active.displayName}` : "";
-      left.append(createWelcomeLogo(provider.id), name, meta);
-
-      const badge = document.createElement("span");
-      const verified = verificationResults.get(active.id);
-      badge.className = verified && !verified.connected ? "welcome-ready-badge is-error" : "welcome-ready-badge";
-      badge.textContent = verified
-        ? (verified.connected ? "✓ Pronto" : "⚠ Atenção")
-        : "✓ Ativo";
-      if (verified?.message) badge.title = verified.message;
-
-      const verifyBtn = document.createElement("button");
-      verifyBtn.type = "button";
-      verifyBtn.className = "welcome-mini-btn";
-      verifyBtn.textContent = "Verificar";
-      verifyBtn.addEventListener("click", async () => {
-        verifyBtn.disabled = true;
-        welcomeStatus.textContent = `Verificando ${provider.label}…`;
-        try {
-          const result = await verifyConnectionById(active);
-          welcomeStatus.textContent = result.message;
-          renderWelcomeProviders();
-        } catch (error) {
-          welcomeStatus.textContent = String(error);
-        } finally {
-          verifyBtn.disabled = false;
-        }
-      });
-
-      const reinstallBtn = document.createElement("button");
-      reinstallBtn.type = "button";
-      reinstallBtn.className = "welcome-mini-btn";
-      reinstallBtn.textContent = updatableProviders.has(active.providerId) && active.optionId === "subscription"
-        ? "Atualizar instalação" : "Configurar";
-      reinstallBtn.addEventListener("click", () => {
-        if (updatableProviders.has(active.providerId) && active.optionId === "subscription") {
-          void openProviderUpdateGuide(active.providerId, welcomeStatus);
-          return;
-        }
-        welcomeDialog.close();
-        void openConnections(active.id);
-      });
-
-      const rightActions = document.createElement("div");
-      rightActions.className = "welcome-ready-actions";
-      rightActions.append(badge, verifyBtn, reinstallBtn);
-      row.append(left, rightActions);
-      welcomeReadyList.append(row);
-    } else if (primaryOption) {
-      const item = document.createElement("div");
-      item.className = "welcome-more-item";
-      const left = document.createElement("div");
-      left.className = "welcome-provider-id";
-      const name = document.createElement("span");
-      name.className = "welcome-provider-name";
-      name.textContent = panelProviderLabel(provider);
-      left.append(createWelcomeLogo(provider.id), name);
-
-      const turnOn = document.createElement("button");
-      turnOn.type = "button";
-      turnOn.className = "welcome-turn-on";
-      turnOn.textContent = "Ativar";
-      turnOn.addEventListener("click", () => void activateWelcomeProvider(provider, primaryOption, turnOn));
-      item.append(left, turnOn);
-      welcomeMoreGrid.append(item);
-    }
-  }
-
-  if (!welcomeReadyList.children.length) {
-    const hint = document.createElement("div");
-    hint.className = "welcome-provider-meta";
-    hint.textContent = "Nenhum provedor ativo ainda. Ative os que deseja monitorar abaixo.";
-    welcomeReadyList.append(hint);
+function stopWelcomeElapsedTimer() {
+  if (welcomeState.elapsedTimer !== null) {
+    clearInterval(welcomeState.elapsedTimer);
+    welcomeState.elapsedTimer = null;
   }
 }
 
-async function openWelcomeDialog() {
-  welcomeDialog.showModal();
+// A live region repeats itself to screen readers when the same text is written again.
+function setWelcomeStatus(message) {
+  if (welcomeStatus.textContent !== message) welcomeStatus.textContent = message;
+}
+
+function syncWelcomeStepChrome() {
+  const step = welcomeState.step;
+  for (const el of document.querySelectorAll("[data-welcome-step]")) {
+    el.hidden = Number(el.dataset.welcomeStep) !== step;
+  }
+  for (const li of document.querySelectorAll("[data-welcome-indicator]")) {
+    const num = Number(li.dataset.welcomeIndicator);
+    li.classList.toggle("is-done", num < step);
+    if (num === step) li.setAttribute("aria-current", "step");
+    else li.removeAttribute("aria-current");
+  }
+  if (step === 1) {
+    welcomeTitle.textContent = "Quais ferramentas você usa?";
+    welcomeSubtitle.textContent = "Marque as ferramentas que quer acompanhar neste computador. Somente leitura de cota, sem enviar prompts.";
+    welcomeBackBtn.hidden = true;
+    welcomeSkipBtn.hidden = false;
+    welcomeSkipBtn.textContent = "Configurar depois";
+    const count = welcomeState.selectedIds.size;
+    const detecting = !welcomeState.items.length;
+    welcomeNextBtn.textContent = detecting ? "Conectar ferramentas" : onboardingPrimaryLabel(count);
+    welcomeNextBtn.disabled = count === 0;
+    setWelcomeStatus(detecting
+      ? "Conferindo as ferramentas deste computador…"
+      : count === 0 ? "Marque ao menos uma ferramenta para continuar, ou escolha Configurar depois." : "");
+  } else if (step === 2) {
+    welcomeTitle.textContent = "Lendo suas cotas";
+    welcomeSubtitle.textContent = "Algumas leituras podem levar até 1 minuto. Uma falha não impede continuar.";
+    welcomeBackBtn.hidden = false;
+    welcomeSkipBtn.hidden = false;
+    welcomeSkipBtn.textContent = "Configurar depois";
+    welcomeNextBtn.disabled = false;
+    welcomeNextBtn.textContent = "Continuar";
+    updateWelcomeStep2SummaryStatus();
+  } else {
+    welcomeTitle.textContent = "Tudo pronto";
+    welcomeSubtitle.textContent = "Veja o resumo das ferramentas que vão aparecer no seu painel.";
+    welcomeBackBtn.hidden = false;
+    welcomeSkipBtn.hidden = true;
+    welcomeNextBtn.disabled = false;
+    welcomeNextBtn.textContent = "Abrir o painel";
+    setWelcomeStatus("Você pode ajustar as contas depois em Configurações › Contas.");
+  }
+}
+
+function renderWelcomeStep1() {
+  welcomeToolsList.replaceChildren();
+  for (const item of welcomeState.items) {
+    const row = document.createElement("div");
+    row.className = "welcome-tool-row";
+    row.dataset.welcomeTool = item.id;
+
+    const label = document.createElement("label");
+    label.className = "welcome-tool-check";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = welcomeState.selectedIds.has(item.id);
+    checkbox.dataset.toolCheckbox = item.id;
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) welcomeState.selectedIds.add(item.id);
+      else welcomeState.selectedIds.delete(item.id);
+      syncWelcomeStepChrome();
+    });
+
+    const text = document.createElement("span");
+    text.className = "welcome-tool-text";
+    const name = document.createElement("strong");
+    name.className = "welcome-tool-name";
+    name.textContent = item.label;
+    const status = document.createElement("span");
+    status.className = `welcome-tool-status is-${item.statusTone}`;
+    status.textContent = item.statusText;
+    text.append(name, status);
+
+    label.append(checkbox, createWelcomeLogo(item.id), text);
+    row.append(label);
+
+    if (item.showGuide) {
+      const guide = document.createElement("button");
+      guide.type = "button";
+      guide.className = "welcome-guide-btn";
+      guide.textContent = "Ver guia";
+      guide.setAttribute("aria-label", `Ver guia de instalação do ${item.label}`);
+      guide.addEventListener("click", async () => {
+        try { await window.__TAURI__.core.invoke("open_guide", { topic: `connect-${item.id}` }); }
+        catch (error) { welcomeStatus.textContent = sanitizeUserError(error, "Não foi possível abrir o guia."); }
+      });
+      row.append(guide);
+    }
+
+    welcomeToolsList.append(row);
+  }
+  syncWelcomeStepChrome();
+}
+
+// Going back and forward again must reuse a connection still being saved, not create another.
+const onboardingSaves = new Map();
+function ensureOnboardingConnection(item) {
+  if (!onboardingSaves.has(item.id)) {
+    onboardingSaves.set(item.id, saveOnboardingConnection(item).finally(() => onboardingSaves.delete(item.id)));
+  }
+  return onboardingSaves.get(item.id);
+}
+
+async function saveOnboardingConnection(item) {
+  // Only the method offered here: an API account turned off by the owner stays off.
+  const ofMethod = connections.filter((conn) => conn.providerId === item.id && conn.optionId === item.option.id);
+  const existing = ofMethod.find((conn) => conn.enabled) ?? ofMethod[0];
+  if (existing) {
+    if (!existing.enabled) {
+      await changeAccount(item.id, "set_provider_connection_enabled", { id: existing.id, enabled: true });
+      await loadConnections();
+    }
+    return connections.find((conn) => conn.id === existing.id) ?? existing;
+  }
+  const id = crypto.randomUUID().replaceAll("-", "");
+  await changeAccount(item.id, "save_provider_connection", {
+    connection: {
+      id,
+      providerId: item.id,
+      optionId: item.option.id,
+      displayName: item.label,
+      billingMode: item.option.billingMode || (item.kind === "browser" ? "credits" : "subscription"),
+      enabled: true,
+      accountLabel: null,
+      workspaceId: null,
+      endpoint: null,
+    },
+    secret: null,
+  });
+  await loadConnections();
+  return connections.find((conn) => conn.id === id)
+    ?? connections.find((conn) => conn.providerId === item.id && conn.optionId === item.option.id)
+    ?? { id, providerId: item.id, optionId: item.option.id, displayName: item.label };
+}
+
+function updateWelcomeStep2SummaryStatus() {
+  if (welcomeState.step !== 2) return;
+  const selected = welcomeState.items.filter((item) => welcomeState.selectedIds.has(item.id));
+  const states = selected.map((item) => welcomeResult(item));
+  const checking = states.filter((s) => s?.status === "checking").length;
+  const waitingBrowser = states.filter((s) => s?.status === "waiting_browser").length;
+  const ok = states.filter((s) => ["ok", "old"].includes(s?.status)).length;
+  const errors = states.filter((s) => s?.status === "error").length;
+  const toolsRead = selected.length === 1
+    ? (ok ? "Ferramenta conectada" : "Nenhuma leitura ainda") : `${ok} de ${selected.length} ferramentas conectadas`;
+
+  if (checking > 0) {
+    setWelcomeStatus("Verificação em andamento. Algumas leituras podem levar até 1 minuto — você pode aguardar ou continuar.");
+  } else if (waitingBrowser > 0 && errors === 0) {
+    setWelcomeStatus(ok > 0
+      ? `${toolsRead}. Você pode entrar no OpenRouter agora ou continuar sem ele.`
+      : "Entre no navegador para conectar o OpenRouter ou clique em Continuar para seguir sem ele.");
+  } else if (errors > 0) {
+    setWelcomeStatus(`${toolsRead}. Você pode tentar de novo ou continuar assim mesmo.`);
+  } else {
+    setWelcomeStatus(`${toolsRead}.`);
+  }
+}
+
+function welcomeCheckingText(item, startedAt) {
+  const secs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  return item.kind === "browser" && !item.alreadyConnected
+    ? `Aguardando login no navegador${secs >= 5 ? ` (${secs} s)` : ""}… Você pode continuar sem esperar.`
+    : `Lendo cota${secs >= 5 ? ` (${secs} s · pode levar até 1 min)` : "… Pode levar até 1 minuto."}`;
+}
+
+/** Shows the time passing without redrawing the rows, which would drop a click or the keyboard focus. */
+function startWelcomeElapsedTimer() {
+  stopWelcomeElapsedTimer();
+  welcomeState.elapsedTimer = window.setInterval(() => {
+    const checking = welcomeState.items.filter((item) => welcomeState.results.get(item.id)?.status === "checking");
+    if (welcomeState.step !== 2 || !welcomeDialog.open || !checking.length) return stopWelcomeElapsedTimer();
+    for (const item of checking) {
+      const message = welcomeVerifyList.querySelector(`[data-verify-tool="${item.id}"] .welcome-verify-msg`);
+      if (message) message.textContent = welcomeCheckingText(item, welcomeState.results.get(item.id).startedAt);
+    }
+  }, 1000);
+}
+
+/** "5 horas: 35% usado · Semanal: 20% usado", from the reading of an account. */
+function readingSummary(quota) {
+  const now = Date.now() / 1000;
+  return quota.windows.slice(0, 8).map((window) => {
+    const label = window.group && !window.label.startsWith(window.group) ? `${window.group} · ${window.label}` : window.label;
+    const renewed = Number.isFinite(window.resets_at) && window.resets_at <= now;
+    return `${label}: ${renewed ? "renovada" : window.amount ?? `${100 - wholePercent(100 - window.used_percent)}% usado`}`;
+  }).join(" · ");
+}
+
+/**
+ * What the assistant says of a tool now. It keeps only the progress; once a check is `done`, the
+ * result is the reading on the card, with `failure` explaining why there is none.
+ */
+function welcomeResult(item) {
+  const kept = welcomeState.results.get(item.id);
+  if (kept?.status !== "done") return kept;
+  const connection = connections.find((entry) => entry.id === kept.connectionId);
+  const quota = connection?.enabled ? accountReading(connection, providerCards.get(item.id)?.lastQuota) : null;
+  const state = quotaReadingState(quota);
+  const setup = quota?.setup ?? null;
+  if (state === "live") return { ...kept, status: "ok", message: readingSummary(quota), setup: null };
+  if (state === "stale") return { ...kept, status: "old", message: `Leitura desatualizada · ${readingSummary(quota)}`, setup };
+  const message = quota?.error
+    ? sanitizeUserError(quota.error, kept.failure ?? "Sem leitura desta conta. Confira de novo.")
+    : (kept.failure ?? "Sem leitura desta conta. Confira de novo.");
+  return { ...kept, status: "error", message, setup };
+}
+
+/** A new reading on the card changes the result the assistant shows, and nothing else in it. */
+function syncWelcomeResult(providerId) {
+  if (!welcomeDialog.open || welcomeState.results.get(providerId)?.status !== "done") return;
+  const item = welcomeState.items.find((tool) => tool.id === providerId);
+  if (item) redrawWelcome(item);
+}
+
+/** Redraws one tool on whichever step shows it: a slow reading may end on the summary. */
+function redrawWelcome(item) {
+  const [list, draw] = welcomeState.step === 2 ? [welcomeVerifyList, welcomeVerifyRow]
+    : welcomeState.step === 3 ? [welcomeSummaryList, welcomeSummaryRow] : [];
+  const row = list?.querySelector(`[data-verify-tool="${item.id}"]`);
+  if (!row) return;
+  const next = draw(item);
+  if (!next.isEqualNode(row)) {
+    const hadFocus = row.contains(document.activeElement);
+    row.replaceWith(next);
+    if (hadFocus) (next.querySelector("button") ?? welcomeNextBtn).focus();
+  }
+  updateWelcomeStep2SummaryStatus();
+}
+
+function setWelcomeResult(item, result) {
+  welcomeState.results.set(item.id, result);
+  redrawWelcome(item);
+}
+
+function renderWelcomeStep2() {
+  const selected = welcomeState.items.filter((item) => welcomeState.selectedIds.has(item.id));
+  welcomeVerifyList.replaceChildren(...selected.map(welcomeVerifyRow));
+  updateWelcomeStep2SummaryStatus();
+}
+
+function welcomeVerifyRow(item) {
+  const res = welcomeResult(item) ?? { status: "idle", message: "Aguardando…" };
+  const row = document.createElement("div");
+  row.className = "welcome-verify-row";
+  row.dataset.verifyTool = item.id;
+  row.dataset.verifyState = res.status;
+
+  const main = document.createElement("div");
+  main.className = "welcome-verify-main";
+  const copy = document.createElement("div");
+  copy.className = "welcome-verify-copy";
+  const head = document.createElement("div");
+  head.className = "welcome-verify-head";
+  const name = document.createElement("strong");
+  name.className = "welcome-tool-name";
+  name.textContent = item.label;
+
+  const pill = document.createElement("span");
+  pill.className = `connection-status-pill ${
+    res.status === "ok" ? "is-ok" : ["error", "old"].includes(res.status) ? "is-warn" : ""
+  }`;
+  pill.textContent = res.status === "ok" ? "Leitura confirmada"
+    : res.status === "old" ? "Conectada, leitura antiga"
+    : res.status === "error" ? "Precisa de ajuste"
+    : res.status === "waiting_browser" ? "Aguarda login"
+    : "Lendo…";
+  head.append(name, pill);
+
+  const msg = document.createElement("span");
+  msg.className = `welcome-verify-msg ${res.status === "ok" ? "is-ok" : ["error", "old"].includes(res.status) ? "is-warn" : ""}`;
+  if (res.status === "checking") {
+    msg.textContent = welcomeCheckingText(item, res.startedAt);
+  } else {
+    msg.textContent = res.message;
+  }
+
+  copy.append(head, msg);
+  main.append(createWelcomeLogo(item.id), copy);
+
+  const actionWrap = document.createElement("div");
+  actionWrap.className = "welcome-verify-action";
+  if (res.status === "checking") {
+    const spinner = document.createElement("span");
+    spinner.className = "welcome-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    actionWrap.append(spinner);
+  } else if (["waiting_browser", "error", "old"].includes(res.status)) {
+    const next = res.status === "waiting_browser"
+      ? { kind: "browser_login", label: "Entrar no navegador" }
+      : onboardingNextAction({
+        id: item.id,
+        kind: item.kind,
+        detected: item.detected,
+        setup: res.setup ?? null,
+      });
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "welcome-row-action";
+    btn.textContent = next.label;
+    btn.addEventListener("click", () => void handleWelcomeRowAction(item, next.kind));
+    actionWrap.append(btn);
+  }
+
+  row.append(main, actionWrap);
+  return row;
+}
+
+async function runOnboardingCheckForTool(item, token) {
+  setWelcomeResult(item, { status: "checking", startedAt: Date.now() });
+  startWelcomeElapsedTimer();
+  let connection = null, failure;
   try {
-    await loadConnections();
-    renderWelcomeProviders();
+    connection = await ensureOnboardingConnection(item);
+    const result = await verifyConnectionById(connection);
+    if (!result?.connected && !result?.stale) failure = sanitizeUserError(result?.message, `Não foi possível ler a cota do ${item.label} agora.`);
   } catch (error) {
-    welcomeStatus.textContent = String(error);
+    failure = sanitizeUserError(error, `Não foi possível conferir o ${item.label} agora.`);
+  }
+  await refreshOneProvider(item.id, { force: false });
+  if (token === welcomeState.runToken) setWelcomeResult(item, { status: "done", connectionId: connection?.id, failure });
+}
+
+async function runOnboardingBrowserLogin(item, token) {
+  setWelcomeResult(item, { status: "checking", startedAt: Date.now() });
+  startWelcomeElapsedTimer();
+  let connection = null, outcome;
+  try {
+    connection = await ensureOnboardingConnection(item);
+    outcome = loginOutcome(await window.__TAURI__.core.invoke("connect_provider", { id: connection.id }));
+  } catch (error) {
+    outcome = { connected: false, message: sanitizeUserError(error, "Não foi possível concluir o login no navegador.") };
+  }
+  setAccountsStatus(outcome.message, { warning: !outcome.connected });
+  // The login may end after the assistant closed, and may fail before or after changing the account.
+  await loadConnections().catch(() => {});
+  await refreshMcpQuota(item.id);
+  if (token === welcomeState.runToken) {
+    setWelcomeResult(item, { status: "done", connectionId: connection?.id, failure: outcome.connected ? undefined : outcome.message });
   }
 }
 
-welcomeMoreToggle.addEventListener("click", () => {
-  const nextHidden = !welcomeMoreGrid.hidden;
-  welcomeMoreGrid.hidden = nextHidden;
-  welcomeMoreToggle.setAttribute("aria-expanded", String(!nextHidden));
-  const chevron = welcomeMoreToggle.querySelector(".welcome-chevron");
-  if (chevron) chevron.textContent = nextHidden ? "⌄" : "⌃";
-});
-
-function dismissWelcomeDialog() {
-  try { localStorage.setItem(WELCOME_DISMISSED_KEY, "1"); } catch {}
-  welcomeDialog.close();
+async function handleWelcomeRowAction(item, actionKind) {
+  const token = welcomeState.runToken;
+  if (actionKind === "browser_login") {
+    await runOnboardingBrowserLogin(item, token);
+    return;
+  }
+  if (actionKind === "update_install") {
+    await openProviderUpdateGuide(item.id, welcomeStatus);
+    return;
+  }
+  if (actionKind === "open_guide") {
+    try { await window.__TAURI__.core.invoke("open_guide", { topic: `connect-${item.id}` }); }
+    catch (error) { welcomeStatus.textContent = sanitizeUserError(error, "Não foi possível abrir o guia."); }
+    return;
+  }
+  await runOnboardingCheckForTool(item, token);
 }
 
-$("#close-welcome").addEventListener("click", dismissWelcomeDialog);
-$("#welcome-continue").addEventListener("click", dismissWelcomeDialog);
-$("#welcome-verify-all").addEventListener("click", () => void verifyAllConnections(welcomeStatus, true));
-$("#verify-all-connections").addEventListener("click", () => void verifyAllConnections(connectionStatus, false));
-$("#welcome-manage-connections").addEventListener("click", () => {
-  dismissWelcomeDialog();
-  $("#manage-connections").click();
+function startWelcomeStep2() {
+  welcomeState.step = 2;
+  welcomeState.runToken += 1;
+  const token = welcomeState.runToken;
+  const selected = welcomeState.items.filter((item) => welcomeState.selectedIds.has(item.id));
+  const needsLogin = (item) => item.kind === "browser" && !item.alreadyConnected;
+  welcomeState.results.clear();
+  for (const item of selected) {
+    welcomeState.results.set(item.id, needsLogin(item)
+      ? { status: "waiting_browser", message: "Clique em Entrar no navegador para autorizar o saldo, ou siga sem ele." }
+      : { status: "checking", startedAt: Date.now() });
+  }
+  syncWelcomeStepChrome();
+  renderWelcomeStep2();
+  welcomeTitle.focus();
+  // At the same time, so a slow or failing tool never holds back the others.
+  for (const item of selected) {
+    if (!needsLogin(item)) void runOnboardingCheckForTool(item, token);
+  }
+}
+
+async function syncWelcomeStartupToggle() {
+  const button = $("#welcome-startup-toggle");
+  const note = $("#welcome-startup-note");
+  if (!button || !note) return;
+  try {
+    const info = await window.__TAURI__.core.invoke("app_build_info").catch(() => null);
+    await refreshStartupControl(button, note, Boolean(info?.startup_setting_available));
+  } catch {
+    await refreshStartupControl(button, note, false);
+  }
+}
+
+function showWelcomeStep3() {
+  stopWelcomeElapsedTimer();
+  welcomeState.step = 3;
+  renderWelcomeSummary();
+  syncWelcomeStepChrome();
+  void syncWelcomeStartupToggle();
+  welcomeTitle.focus();
+}
+
+function renderWelcomeSummary() {
+  const selected = welcomeState.items.filter((item) => welcomeState.selectedIds.has(item.id));
+  welcomeSummaryList.replaceChildren(...selected.map(welcomeSummaryRow));
+}
+
+function welcomeSummaryRow(item) {
+  const res = welcomeResult(item);
+  const row = document.createElement("div");
+  row.className = "welcome-summary-row";
+  row.dataset.verifyTool = item.id;
+  const main = document.createElement("div");
+  main.className = "welcome-verify-main";
+  const copy = document.createElement("div");
+  copy.className = "welcome-verify-copy";
+  const name = document.createElement("strong");
+  name.className = "welcome-tool-name";
+  name.textContent = item.label;
+  const msg = document.createElement("span");
+  msg.className = `welcome-verify-msg ${res?.status === "ok" ? "is-ok" : ""}`;
+  msg.textContent = ["ok", "old"].includes(res?.status)
+    ? res.message
+    : res?.status === "checking"
+      ? "Leitura continua em segundo plano."
+      : "Falta concluir em Configurações › Contas.";
+  copy.append(name, msg);
+  main.append(createWelcomeLogo(item.id), copy);
+
+  const pill = document.createElement("span");
+  pill.className = `connection-status-pill ${res?.status === "ok" ? "is-ok" : ""}`;
+  pill.textContent = ["ok", "old"].includes(res?.status) ? "Conectada" : "No painel";
+  row.append(main, pill);
+  return row;
+}
+
+function refreshWelcomeItems() {
+  welcomeState.items = buildOnboardingItems({ catalog: connectionCatalog, connections, detection: welcomeState.detection });
+}
+
+async function openWelcomeDialog({ reopen = false } = {}) {
+  stopWelcomeElapsedTimer();
+  welcomeState.step = 1;
+  welcomeState.reopenMode = Boolean(reopen);
+  welcomeState.results.clear();
+  welcomeState.items = [];
+  welcomeState.selectedIds.clear();
+  welcomeState.runToken += 1;
+  const token = welcomeState.runToken;
+  if (!welcomeDialog.open) welcomeDialog.showModal();
+  welcomeToolsList.replaceChildren();
+  syncWelcomeStepChrome();
+  try {
+    const [, rawDetected] = await Promise.all([
+      loadConnections().catch(() => {}),
+      window.__TAURI__.core.invoke("local_tools").catch(() => null),
+    ]);
+    if (token !== welcomeState.runToken) return;
+    welcomeState.detection = normalizeLocalToolsDetection(rawDetected);
+    refreshWelcomeItems();
+    welcomeState.selectedIds = new Set(
+      welcomeState.items.filter((item) => item.defaultChecked).map((item) => item.id)
+    );
+    renderWelcomeStep1();
+    const firstCheck = welcomeToolsList.querySelector('input[type="checkbox"]');
+    if (firstCheck) firstCheck.focus();
+    else welcomeTitle.focus();
+  } catch (error) {
+    welcomeStatus.textContent = sanitizeUserError(error, "Não foi possível carregar as ferramentas agora.");
+    welcomeTitle.focus();
+  }
+}
+
+function skipWelcomeDialog() {
+  stopWelcomeElapsedTimer();
+  welcomeState.runToken += 1;
+  try { localStorage.setItem(WELCOME_DISMISSED_KEY, "1"); } catch {}
+  if (welcomeDialog.open) welcomeDialog.close();
+}
+
+async function finishWelcomeDialog() {
+  const token = welcomeState.runToken;
+  welcomeNextBtn.disabled = true;
+  // Tools the assistant does not offer (Figma, Magnific) stay as they were when it is run again.
+  const kept = welcomeState.reopenMode
+    ? visibleProviders.filter((id) => !welcomeState.items.some((item) => item.id === id)) : [];
+  const chosen = [...welcomeState.selectedIds, ...kept].filter((id) => order.includes(id));
+  if (chosen.length) {
+    const saved = await saveProviderPreferences(providerOrder, chosen);
+    if (token !== welcomeState.runToken) return;
+    if (!saved) {
+      welcomeNextBtn.disabled = false;
+      welcomeStatus.textContent = "Não foi possível salvar as ferramentas do painel. Clique em Abrir o painel para tentar de novo.";
+      return;
+    }
+  }
+  stopWelcomeElapsedTimer();
+  welcomeState.runToken += 1;
+  try { localStorage.setItem(WELCOME_DISMISSED_KEY, "1"); } catch {}
+  if (welcomeDialog.open) welcomeDialog.close();
+  void refreshAllProviders(false);
+}
+
+$("#close-welcome").addEventListener("click", skipWelcomeDialog);
+welcomeSkipBtn.addEventListener("click", skipWelcomeDialog);
+welcomeDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  skipWelcomeDialog();
+});
+welcomeBackBtn.addEventListener("click", () => {
+  stopWelcomeElapsedTimer();
+  if (welcomeState.step === 3) {
+    welcomeState.step = 2;
+    syncWelcomeStepChrome();
+    renderWelcomeStep2();
+    startWelcomeElapsedTimer();
+    welcomeTitle.focus();
+  } else if (welcomeState.step === 2) {
+    welcomeState.runToken += 1;
+    welcomeState.step = 1;
+    refreshWelcomeItems();
+    renderWelcomeStep1();
+    welcomeTitle.focus();
+  }
+});
+welcomeNextBtn.addEventListener("click", () => {
+  if (welcomeState.step === 1) {
+    if (welcomeState.selectedIds.size > 0) startWelcomeStep2();
+  } else if (welcomeState.step === 2) {
+    showWelcomeStep3();
+  } else {
+    void finishWelcomeDialog();
+  }
 });
 
-if (!uiDemoMode && !localStorage.getItem(WELCOME_DISMISSED_KEY)) {
+$("#welcome-startup-toggle")?.addEventListener("click", async () => {
+  await toggleStartupControl($("#welcome-startup-toggle"), $("#welcome-startup-note"));
+});
+
+const editorDraft = readEditorDraft();
+if (!uiDemoMode && (editorDraft || !localStorage.getItem(WELCOME_DISMISSED_KEY))) {
   void loadConnections().then(() => {
-    if (!connections.length) void openWelcomeDialog();
+    if (editorDraft) void restoreEditorDraft(editorDraft);
+    else if (!connections.length) void openWelcomeDialog();
   }).catch(() => {});
 }
 $("#save-connection").addEventListener("click", async () => {
   const provider = connectionCatalog.find((item) => item.id === connectionProvider.value);
-  const option = provider?.options.find((item) => item.id === connectionOption.value);
+  const option = provider?.options?.find((item) => item.id === connectionOption.value);
   if (!provider || !option) return;
   const saveButton = $("#save-connection");
+  // Another form may be opened while this one is being saved.
+  const session = editorSession;
+  const isOpen = () => session === editorSession;
+  const fields = editorFieldState({ providerId: provider.id, providerLabel: provider.label, option, editing: editingConnection });
   const wasEditing = Boolean(editingConnection);
   const id = editingConnection?.id ?? crypto.randomUUID().replaceAll("-", "");
   const connection = {
     id, providerId: provider.id, optionId: option.id,
-    displayName: $("#connection-name").value,
+    displayName: $("#connection-name").value.trim() || option.label || provider.label,
     billingMode: option.billingMode,
     enabled: editingConnection?.enabled ?? true,
-    accountLabel: $("#connection-account").value || null,
-    workspaceId: $("#connection-workspace").value || null,
+    accountLabel: $("#connection-account").value.trim() || null,
+    workspaceId: (fields.showWorkspace && $("#connection-workspace").value.trim()) || null,
     endpoint: editingConnection?.endpoint ?? null
   };
   const secretInput = $("#connection-secret");
-  let secret = secretInput.value || null;
+  let secret = (fields.showSecret && secretInput.value) || null;
+  secretInput.value = "";
   saveButton.disabled = true;
   try {
-    await window.__TAURI__.core.invoke("save_provider_connection", { connection, secret });
+    await changeAccount(provider.id, "save_provider_connection", { connection, secret });
   } catch (error) {
-    connectionStatus.textContent = `${String(error)} A credencial foi limpa do formulário; informe-a novamente para tentar salvar.`;
-    saveButton.disabled = false;
+    const reason = sanitizeUserError(error, "Não foi possível salvar a conta.");
+    if (isOpen()) {
+      connectionStatus.textContent = secret
+        ? `${reason} A chave foi limpa do formulário; informe novamente para tentar salvar.` : reason;
+      saveButton.disabled = false;
+    } else {
+      setAccountsStatus(`${connection.displayName}: ${reason}`, { warning: true });
+    }
     return;
   } finally {
-    secretInput.value = "";
     secret = null;
   }
-  verificationResults.delete(id);
-  hideConnectionEditor();
+  const finish = (message, options) => {
+    if (isOpen()) closeAccountEditor();
+    setAccountsStatus(message, options);
+  };
   try {
     if (!wasEditing && option.billingMode === "credits") {
-      connectionStatus.textContent = `Conexão salva. Abrindo autorização OAuth do ${provider.label} no navegador…`;
+      if (isOpen()) connectionStatus.textContent = `Abrindo a página do ${provider.label} no navegador para confirmar o acesso…`;
       const result = await window.__TAURI__.core.invoke("connect_provider", { id });
-      verificationResults.set(id, {
-        connected: Boolean(result.windows?.length),
-        message: result.windows?.length
-          ? "OAuth aceito; saldo lido pelo MCP oficial e credencial protegida no perfil local"
-          : result.error ?? "OAuth concluído, mas o provider não retornou saldo reconhecido"
-      });
+      const outcome = loginOutcome(result);
       await refreshMcpQuota(provider.id);
       await loadConnections();
-      connectionStatus.textContent = result.windows?.length
-        ? `Conta ${provider.label} conectada; credencial protegida no perfil local.`
-        : (result.error ?? "Conexão salva; tente verificar ou reconectar.");
+      finish(outcome.message, { warning: !outcome.connected });
     } else {
       await loadConnections();
-      connectionStatus.textContent = "Conexão salva neste perfil local. Limites disponíveis conforme o leitor migrado e o método escolhido.";
+      finish("Conta salva neste computador.");
       void refreshOneProvider(provider.id);
     }
   } catch (error) {
     await loadConnections().catch(() => {});
-    connectionStatus.textContent = `Conexão salva, mas houve falha ao concluir: ${String(error)}`;
+    const msg = sanitizeUserError(error, "Conta salva, mas não foi possível concluir a leitura agora.");
+    finish(`Conta salva, mas houve falha ao concluir: ${msg}`, { warning: true });
+    void refreshOneProvider(provider.id);
   } finally {
-    saveButton.disabled = false;
+    if (isOpen() || !connectionDialog.open) saveButton.disabled = false;
   }
 });
 
@@ -3205,7 +3910,7 @@ compactToggle.addEventListener("click", async () => {
     compactToggle.title = `Não foi possível redimensionar: ${error}`;
   }
 });
-$("#minimize-window").addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
+$("#minimize-window")?.addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
 $("#minimize-header").addEventListener("click", () => window.__TAURI__.core.invoke("minimize_panel"));
 try {
   const prefs = await window.__TAURI__.core.invoke("window_preferences");
@@ -3228,11 +3933,10 @@ function applyProviderPreferences() {
   if (turingActive()) void pushTuringFrame();
 }
 
-const settingsDialog = $("#settings-dialog");
 const providerSettingsList = $("#provider-settings-list");
 let dockEnabled = false, dockPinned = false;
 function syncAppearanceControls() {
-  document.body.classList.toggle("is-cards-only", sceneMode === "cards");
+  document.body.classList.toggle("is-cards-only", sceneMode === "cards" || (sceneMode === "retro" ? !retroPlate : !plate));
   $("#scene-mode").value = sceneMode;
   $("#background-mode").value = backgroundMode;
   for (const [id, enabled] of [
@@ -3278,7 +3982,7 @@ async function saveQuotaDisplayPreferences(change) {
     status.textContent = "Exibição de cotas e custos salva.";
   } catch (error) {
     syncAppearanceControls();
-    status.textContent = `Não foi possível salvar exibição de cotas: ${error}`;
+    status.textContent = `Não foi possível salvar a exibição de cotas: ${sanitizeUserError(error, "tente novamente.")}`;
   }
 }
 
@@ -3293,7 +3997,7 @@ async function saveAppearancePreferences() {
     syncTuringAnimationTimer();
     syncAppearanceControls(); startLoftAnimation(); render();
     status.textContent = "Aparência e animações salvas neste perfil local.";
-  } catch (error) { status.textContent = "Não foi possível salvar a aparência: " + error; }
+  } catch (error) { status.textContent = `Não foi possível salvar a aparência: ${sanitizeUserError(error, "tente novamente.")}`; }
 }
 
 $("#scene-mode").addEventListener("change", () => { sceneMode = $("#scene-mode").value; void saveAppearancePreferences(); });
@@ -3447,55 +4151,161 @@ function panelProviderLabel(provider) {
 
 function renderProviderConnectionSettings() {
   const list = $("#provider-link-settings-list");
+  if (!list) return;
+  closeAccountMenu(false);
   list.replaceChildren();
-  const status = $("#settings-status");
-  for (const id of providerOrder) {
-    const row = element("div", "provider-setting-row");
-    const identity = element("div", "provider-setting-identity");
-    const logo = createWelcomeLogo(id);
-    const text = document.createElement("div");
-    text.className = "setting-label";
-    const title = document.createElement("strong");
-    title.textContent = labels[id] ?? id;
-    const hint = document.createElement("small");
-    const catalogEntry = connectionCatalog.find((item) => item.id === id);
-    const active = connections.find((item) => item.providerId === id && item.enabled);
-    const verified = active ? verificationResults.get(active.id) : null;
-    hint.textContent = id === "magnific" ? "Integração pausada"
-      : !catalogEntry ? "Sem conta · status público"
-      : active ? "Conta vinculada" : "Sem conexão";
-    text.append(title, hint);
-    if (active && catalogEntry) {
-      const health = element("small", "connection-reading");
-      health.id = `connection-reading-${id}`;
-      updateConnectionReading(health, id, providerCards.get(id)?.lastQuota);
-      text.append(health);
-      if (verified && !verified.connected) {
-        const diagnostic = element("small", "is-warning", "Verificação com problema");
-        diagnostic.title = verified.message;
-        text.append(diagnostic);
+
+  const connectedProviderIds = new Set();
+
+  if (connections.length) {
+    const rank = (connection) => { const at = providerOrder.indexOf(connection.providerId); return at < 0 ? order.length : at; };
+    for (const connection of [...connections].sort((a, b) => rank(a) - rank(b))) {
+      connectedProviderIds.add(connection.providerId);
+      const provider = connectionCatalog.find((item) => item.id === connection.providerId);
+      const option = provider?.options?.find((item) => item.id === connection.optionId);
+      const currentReading = () => accountReading(connection, providerCards.get(connection.providerId)?.lastQuota);
+      const currentState = () => {
+        const reading = currentReading();
+        return accountRowState({ connection, option, readingState: quotaReadingState(reading), setup: reading?.setup ?? null });
+      };
+      const state = currentState();
+
+      const row = element("div", `account-row${connection.enabled && !state.paused ? "" : " is-disabled"}`);
+      row.dataset.connectionId = connection.id;
+      row.dataset.providerId = connection.providerId;
+
+      const main = element("div", "account-main");
+      const info = element("div", "account-info");
+      const titleLine = element("div", "account-title-line");
+      const name = element("strong", "account-name", connection.displayName);
+      const badge = element("span", "connection-billing-badge", friendlyBillingLabel(connection.billingMode));
+      const pill = element("span", "connection-status-pill");
+      titleLine.append(name, badge, pill);
+      info.append(titleLine);
+
+      const metaParts = [
+        provider?.label && provider.label !== connection.displayName ? provider.label : null,
+        connection.accountLabel || null,
+        connection.hasSecret && connection.optionId === "api" ? "chave salva no Windows" : null,
+      ].filter(Boolean);
+      if (metaParts.length) {
+        info.append(element("small", "account-meta", metaParts.join(" · ")));
       }
-    }
-    identity.append(logo, text);
 
-    const actions = document.createElement("div");
-    actions.className = "provider-order-actions";
-    if (active && catalogEntry) {
-      const details = element("button", "setting-button is-secondary", "Gerenciar");
-      details.type = "button";
-      details.setAttribute("aria-label", `Configurar e diagnosticar ${labels[id] ?? id}`);
-      details.addEventListener("click", () => void openConnections(active.id));
-      actions.append(details);
-    }
-    if (catalogEntry && !active && catalogEntry.options[0]) {
-      const connect = document.createElement("button");
-      connect.type = "button"; connect.className = "setting-button"; connect.textContent = "Conectar";
-      connect.addEventListener("click", () => void activateProviderConnection(catalogEntry, catalogEntry.options[0], connect, status, renderProviderSettings));
-      actions.append(connect);
-    }
+      const reading = element("small", "account-reading");
+      const missing = !state.paused && connection.enabled && !connection.hasSecret && {
+        credits: state.stateSummary,
+        api: "Informe a chave em Editar para consultar o consumo",
+      }[connection.optionId];
+      const fixedText = state.paused || !connection.enabled ? state.stateSummary : missing;
+      if (!fixedText && connection.optionId !== "api" && !document.getElementById(`connection-reading-${connection.providerId}`)) {
+        reading.id = `connection-reading-${connection.providerId}`;
+      }
+      info.append(reading);
+      main.append(createWelcomeLogo(connection.providerId), info);
 
-    row.append(identity, actions);
-    list.append(row);
+      const actions = element("div", "account-actions");
+      let primaryBtn = null;
+      if (confirmingRemoveId === connection.id) {
+        const confirmBtn = element("button", "account-primary-btn is-confirming", "Confirmar remoção");
+        confirmBtn.type = "button";
+        confirmBtn.addEventListener("click", () => void removeAccountConfirmed(connection));
+        const cancelBtn = element("button", "account-more-btn", "Cancelar");
+        cancelBtn.type = "button";
+        cancelBtn.addEventListener("click", () => {
+          confirmingRemoveId = null;
+          renderProviderConnectionSettings();
+        });
+        actions.append(confirmBtn, cancelBtn);
+      } else if (state.paused) {
+        const removeBtn = element("button", "account-primary-btn is-danger", "Remover");
+        removeBtn.type = "button";
+        removeBtn.addEventListener("click", () => {
+          confirmingRemoveId = connection.id;
+          renderProviderConnectionSettings();
+          document.querySelector(`[data-connection-id="${connection.id}"] .is-confirming`)?.focus();
+        });
+        actions.append(removeBtn);
+      } else {
+        primaryBtn = element("button", "account-primary-btn");
+        primaryBtn.type = "button";
+        primaryBtn.addEventListener("click", () => {
+          const { kind } = currentState().primaryAction;
+          if (kind === "enable") void toggleAccountEnabled(connection, true);
+          else if (kind === "connect" || kind === "reconnect") void connectOpenRouterAccount(connection);
+          else if (kind === "update_install") void openProviderUpdateGuide(connection.providerId, accountsStatus);
+          else void verifyAndRefreshAccount(connection);
+        });
+        actions.append(primaryBtn);
+
+        if (state.hasMoreMenu) {
+          const moreBtn = element("button", "account-more-btn", "Mais opções");
+          moreBtn.type = "button";
+          moreBtn.setAttribute("aria-haspopup", "menu");
+          moreBtn.setAttribute("aria-expanded", "false");
+          moreBtn.setAttribute("aria-label", `Mais opções de ${connection.displayName}`);
+          moreBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openAccountMenu(connection, moreBtn);
+          });
+          moreBtn.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            openAccountMenu(connection, moreBtn);
+            if (event.key === "ArrowUp") [...accountMenu.querySelectorAll("button:not(:disabled)")].at(-1)?.focus();
+          });
+          actions.append(moreBtn);
+        }
+      }
+
+      row.append(main, actions);
+      // Always from the reading of now, in the same elements: focus and open menus stay.
+      row.paint = () => {
+        const { pillText, pillTone, primaryAction } = currentState();
+        pill.textContent = pillText;
+        pill.className = `connection-status-pill${pillTone ? ` ${pillTone}` : ""}`;
+        if (fixedText) {
+          reading.textContent = fixedText;
+          reading.title = fixedText;
+          reading.classList.toggle("is-warning", Boolean(missing));
+        } else updateConnectionReading(reading, connection.providerId, currentReading());
+        if (!primaryBtn) return;
+        const busy = busyConnections.get(connection.id);
+        primaryBtn.textContent = busy?.label ?? primaryAction.label;
+        primaryBtn.dataset.accountPrimary = primaryAction.kind;
+        primaryBtn.disabled = Boolean(busy);
+      };
+      row.paint();
+      list.append(row);
+    }
+  } else {
+    list.append(element("div", "account-empty", "Nenhuma conta cadastrada ainda. Conecte uma ferramenta abaixo ou clique em + Adicionar conta."));
+  }
+
+  const unconnected = connectionCatalog.filter((provider) => !connectedProviderIds.has(provider.id));
+  if (unconnected.length) {
+    list.append(element("p", "accounts-subhead", "Outras ferramentas disponíveis"));
+    for (const provider of unconnected) {
+      const option = provider.options?.[0];
+      if (!option) continue;
+      const row = element("div", "account-row");
+      row.dataset.availableProvider = provider.id;
+      const main = element("div", "account-main");
+      const info = element("div", "account-info");
+      info.append(
+        element("strong", "account-name", panelProviderLabel(provider)),
+        element("small", "account-reading", option.billingMode === "credits" ? "Pede login no navegador" : "Sem conta conectada"),
+      );
+      main.append(createWelcomeLogo(provider.id), info);
+
+      const actions = element("div", "account-actions");
+      const connectBtn = element("button", "account-primary-btn", "Conectar");
+      connectBtn.type = "button";
+      connectBtn.addEventListener("click", () => void activateProviderConnection(provider, option, connectBtn, accountsStatus, renderProviderSettings));
+      actions.append(connectBtn);
+      row.append(main, actions);
+      list.append(row);
+    }
   }
 }
 
@@ -3615,15 +4425,17 @@ async function saveProviderPreferences(nextOrder, nextVisible) {
   const status = $("#settings-status");
   try {
     const saved = await window.__TAURI__.core.invoke("set_provider_preferences", { order: nextOrder, visibleProviders: nextVisible });
-    providerOrder = saved.provider_order;
-    visibleProviders = saved.visible_providers;
+    if (Array.isArray(saved?.provider_order)) providerOrder = saved.provider_order;
+    if (Array.isArray(saved?.visible_providers)) visibleProviders = saved.visible_providers;
     applyProviderPreferences();
     renderProviderSettings();
     void refreshAllProviders();
     status.textContent = "Ferramentas do painel salvas.";
+    return true;
   } catch (error) {
-    status.textContent = `Não foi possível salvar: ${error}`;
+    status.textContent = `Não foi possível salvar: ${sanitizeUserError(error, "tente novamente.")}`;
     renderProviderSettings();
+    return false;
   }
 }
 
@@ -3638,22 +4450,24 @@ function renderDockSettings() {
 }
 
 async function refreshDockSettings() {
-  const [prefs, monitors] = await Promise.all([
-    window.__TAURI__.core.invoke("window_preferences"),
-    window.__TAURI__.core.invoke("edge_dock_monitors")
+  const [prefs, monitorsRaw] = await Promise.all([
+    window.__TAURI__.core.invoke("window_preferences").catch(() => ({})),
+    window.__TAURI__.core.invoke("edge_dock_monitors").catch(() => []),
   ]);
-  dockEnabled = Boolean(prefs.dock_enabled);
-  dockPinned = Boolean(prefs.dock_pinned);
-  const monitorSelect = $("#dock-monitor"), prior = prefs.dock_monitor;
+  const monitors = Array.isArray(monitorsRaw) ? monitorsRaw : [];
+  dockEnabled = Boolean(prefs?.dock_enabled);
+  dockPinned = Boolean(prefs?.dock_pinned);
+  const monitorSelect = $("#dock-monitor"), prior = prefs?.dock_monitor;
   monitorSelect.replaceChildren();
   for (const monitor of monitors) {
+    if (!monitor || typeof monitor !== "object") continue;
     const option = document.createElement("option");
     option.value = monitor.id; option.textContent = monitor.label;
     monitorSelect.append(option);
   }
-  monitorSelect.value = prior && monitors.some((monitor) => monitor.id === prior) ? prior : (monitors[0]?.id ?? "");
-  $("#dock-edge").value = prefs.dock_edge ?? "right";
-  $("#dock-style").value = prefs.dock_style ?? "notch";
+  monitorSelect.value = prior && monitors.some((monitor) => monitor?.id === prior) ? prior : (monitors[0]?.id ?? "");
+  $("#dock-edge").value = prefs?.dock_edge ?? "right";
+  $("#dock-style").value = prefs?.dock_style ?? "notch";
   renderDockSettings();
 }
 
@@ -3671,39 +4485,179 @@ async function saveDockSettings(overrides = {}) {
     dockEnabled = Boolean(prefs.dock_enabled);
     dockPinned = Boolean(prefs.dock_pinned);
     renderDockSettings();
-    status.textContent = dockEnabled ? "Barra lateral ativa neste perfil local." : "Barra lateral desligada.";
+    status.textContent = dockEnabled ? "Barra lateral ativa neste computador." : "Barra lateral desligada.";
   } catch (error) {
-    status.textContent = `Não foi possível atualizar a barra lateral: ${error}`;
+    status.textContent = `Não foi possível atualizar a barra lateral: ${sanitizeUserError(error, "tente novamente.")}`;
     await refreshDockSettings().catch(() => {});
   }
 }
 
-async function openSettings() {
+function isAccountsTabVisible() {
+  return panelVisible && settingsDialog.open && activeSettingsTab === "conexoes";
+}
+
+function syncAgentAccessButtons() {
+  // Not `disabled`, which would drop the keyboard focus.
+  const waiting = String(agentAccessBusy || !agentAccess);
+  for (const button of document.querySelectorAll("#agent-access-toggle, .agent-route-action")) button.setAttribute("aria-disabled", waiting);
+}
+
+function agentRouteRow(id) {
+  const row = element("li", "agent-access-route");
+  row.dataset.agentRoute = id;
+  const detail = element("div", "agent-route-detail");
+  const link = element("button", "setting-button is-secondary agent-route-action");
+  link.type = "button";
+  link.addEventListener("click", () => void linkCodexForAgents());
+  detail.append(element("span", "agent-route-value"), link);
+  row.append(element("span", "agent-route-name"), detail);
+  return row;
+}
+
+/** Shows what agents can read. Rows are updated in place, so the focus and an open account menu survive. */
+function renderAgentAccess() {
+  const view = buildAgentAccessView(agentAccess, {
+    readingUntilAll: agentReadingUntil.all,
+    readingUntilCodex: agentReadingUntil.codex,
+  });
+  const toggle = $("#agent-access-toggle"), list = $("#agent-access-routes");
+  const focused = document.activeElement?.closest("#agent-access-error, #agent-access-details") ? document.activeElement : null;
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+  setText(toggle, view.enabled ? "Ligado" : "Desligado");
+  toggle.setAttribute("aria-pressed", String(view.enabled));
+  $("#agent-access-error").hidden = !agentAccessFailed;
+  $("#agent-access-details").hidden = !view.enabled;
+  $("#agent-access-blocked").hidden = !view.blocked;
+  $("#agent-access-routes-wrap").hidden = !view.routes.length;
+  setText($("#agent-access-connect-desc"), view.connectDescription);
+  $("#agent-access-copy").disabled = !agentAccess?.cliPath;
+
+  const rows = new Map([...list.children].map((row) => [row.dataset.agentRoute, row]));
+  view.routes.forEach((route, index) => {
+    const row = rows.get(route.id) ?? agentRouteRow(route.id);
+    rows.delete(route.id);
+    setText(row.querySelector(".agent-route-name"), route.name);
+    setText(row.querySelector(".agent-route-value"), route.value);
+    const link = row.querySelector(".agent-route-action");
+    link.hidden = !route.linkLabel;
+    setText(link, route.linkLabel ?? "");
+    if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
+  });
+  for (const row of rows.values()) row.remove();
+
+  syncAgentAccessButtons();
+  if (focused && !focused.getClientRects().length) toggle.focus();
+}
+
+/** One call at a time; `fresh` starts another and drops the answer still on its way. */
+async function readAgentAccess({ fresh = false } = {}) {
+  if (agentAccessReading && !fresh) {
+    agentAccessAgain = true;
+    return null;
+  }
+  const read = ++agentAccessRead;
+  agentAccessReading = true;
+  agentAccessAgain = false;
+  const access = await window.__TAURI__.core.invoke("agent_access").catch(() => null);
+  if (read !== agentAccessRead) return null;
+  agentAccessReading = false;
+  agentAccessFailed = !access;
+  agentAccess = access ?? agentAccess;
+  renderAgentAccess();
+  if (agentAccessAgain) refreshAgentAccess();
+  return access;
+}
+
+function refreshAgentAccess() {
+  if (settingsHandlerReady && supportsAgentAccess && !uiDemoMode && isAccountsTabVisible()) void readAgentAccess();
+}
+
+/** Runs a change and shows the state the app reports after it, which may not be the one asked for. */
+async function changeAgentAccess(command, args, { reading, failure }) {
+  if (agentAccessBusy || !agentAccess) return null;
+  agentAccessBusy = true;
+  // An answer asked for before the change must not be shown after it.
+  agentAccessRead += 1;
+  agentAccessReading = true;
+  syncAgentAccessButtons();
+  let error = null;
+  try { await window.__TAURI__.core.invoke(command, args); }
+  catch (reason) { error = sanitizeUserError(reason, failure); }
+  if (!error) {
+    agentReadingUntil[reading] = Date.now() + 30_000;
+    setTimeout(renderAgentAccess, 30_100);
+  }
+  const access = await readAgentAccess({ fresh: true });
+  agentAccessBusy = false;
+  syncAgentAccessButtons();
+  if (error || !access) setAccountsStatus(error ?? "Não foi possível conferir o acesso dos agentes.", { warning: true });
+  return error ? null : access;
+}
+
+async function linkCodexForAgents() {
+  const access = await changeAgentAccess("link_codex_account", {}, { reading: "codex", failure: "Não foi possível vincular a conta do Codex." });
+  if (!access) return;
+  const linked = !codexLinkPrompt(access.codex);
+  setAccountsStatus(linked ? "Conta do Codex vinculada." : "A conta em uso no Codex continua diferente da vinculada.", { warning: !linked });
+}
+
+$("#agent-access-toggle").addEventListener("click", async () => {
+  const enabled = !agentAccess?.enabled;
+  const failure = enabled ? "Não foi possível permitir a consulta dos agentes." : "Não foi possível desligar a consulta dos agentes.";
+  const access = await changeAgentAccess("set_agent_access", { enabled }, { reading: "all", failure });
+  if (access) setAccountsStatus(access.enabled ? "Consulta de cotas para agentes ligada." : "Consulta de cotas para agentes desligada.");
+});
+$("#agent-access-retry").addEventListener("click", () => void readAgentAccess());
+$("#agent-access-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(formatAgentMcpConfig(agentAccess.cliPath));
+    setAccountsStatus("Configuração copiada.");
+  } catch { setAccountsStatus("Não foi possível copiar a configuração.", { warning: true }); }
+});
+$("#agent-access-guide").addEventListener("click", async () => {
+  try { await window.__TAURI__.core.invoke("open_guide", { topic: "agent-quotas" }); }
+  catch (error) { setAccountsStatus(sanitizeUserError(error, "Não foi possível abrir o guia."), { warning: true }); }
+});
+
+async function openSettings(initialTab = null) {
+  if (initialTab) activeSettingsTab = initialTab;
   activateSettingsTab(activeSettingsTab);
+  $("#settings-status").textContent = "";
   if (!settingsDialog.open) settingsDialog.showModal();
+  const activeTabButton = document.querySelector(`[data-settings-tab="${activeSettingsTab}"]`);
+  if (activeTabButton) activeTabButton.focus();
+  else $("#settings-title")?.focus();
   renderProviderSettings();
   if (!uiDemoMode) void loadConnections().then(renderProviderSettings).catch(() => {});
+  refreshAgentAccess();
   try {
     const info = await window.__TAURI__.core.invoke("app_build_info");
-    $("#build-version").textContent = info.version;
-    $("#build-target").textContent = `· ${info.target}`;
-    $("#build-source").textContent = `Canal: ${info.channel || "não identificado"} · commit: ${info.commit || "indisponível"}`;
-    const epoch = Number(info.build_epoch);
+    $("#build-version").textContent = info?.version || "indisponível";
+    $("#build-target").textContent = info?.target ? `· ${info.target}` : "";
+    $("#build-source").textContent = `Canal: ${info?.channel || "não identificado"} · commit: ${info?.commit || "indisponível"}`;
+    const epoch = Number(info?.build_epoch);
     $("#build-time").textContent = Number.isFinite(epoch)
       ? ` · compilada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "UTC" }).format(new Date(epoch * 1000))} UTC`
       : "";
-    await refreshStartupSetting(info.startup_setting_available);
+    await refreshStartupSetting(Boolean(info?.startup_setting_available));
   } catch { $("#build-version").textContent = "indisponível"; }
-  await refreshDockSettings().catch((error) => { $("#settings-status").textContent = `Não foi possível carregar monitores: ${error}`; });
+  await refreshDockSettings().catch((error) => {
+    $("#settings-status").textContent = sanitizeUserError(error, "Não foi possível carregar os monitores agora.");
+  });
   await refreshTuringStatus();
 }
-// The dock's own right-click menu and drag change these settings too; keep the Monitores tab in step.
+// The dock's own right-click menu and drag change these settings too; keep the Window tab in step.
 void window.__TAURI__.event.listen("quotadesk:dock-changed", () => {
   if (settingsDialog.open) void refreshDockSettings().catch(() => {});
 }).catch(() => {});
-let activeSettingsTab = "geral";
+const narrowSettings = window.matchMedia("(max-width: 560px)");
+const syncSettingsTabsOrientation = () => $(".settings-tabs").setAttribute("aria-orientation", narrowSettings.matches ? "horizontal" : "vertical");
+narrowSettings.addEventListener("change", syncSettingsTabsOrientation);
+syncSettingsTabsOrientation();
 function activateSettingsTab(tab) {
-  activeSettingsTab = isSettingsPageVisible(tab, tab) ? tab : "geral";
+  closeAccountMenu(false);
+  activeSettingsTab = isSettingsPageVisible(tab, tab) ? tab : "conexoes";
   for (const button of document.querySelectorAll("[data-settings-tab]")) {
     const selected = button.dataset.settingsTab === activeSettingsTab;
     button.setAttribute("aria-selected", String(selected));
@@ -3711,48 +4665,90 @@ function activateSettingsTab(tab) {
   }
   for (const page of document.querySelectorAll("[data-settings-page]"))
     page.hidden = !isSettingsPageVisible(page.dataset.settingsPage, activeSettingsTab);
+  refreshAgentAccess();
 }
 for (const button of document.querySelectorAll("[data-settings-tab]")) {
   button.addEventListener("click", () => activateSettingsTab(button.dataset.settingsTab));
   button.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const tabs = [...document.querySelectorAll("[data-settings-tab]")];
     const index = tabs.indexOf(button);
+    const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
     const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-      : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      : (index + (forward ? 1 : -1) + tabs.length) % tabs.length;
     tabs[nextIndex].focus();
     activateSettingsTab(tabs[nextIndex].dataset.settingsTab);
   });
 }
 activateSettingsTab(activeSettingsTab);
 $("#settings-open").addEventListener("click", () => void openSettings());
+$("#reopen-welcome")?.addEventListener("click", () => {
+  if (settingsDialog.open) settingsDialog.close();
+  void openWelcomeDialog({ reopen: true });
+});
+$("#copy-diagnostics")?.addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = $("#diagnostics-status");
+  const fallback = $("#diagnostics-fallback");
+  const textarea = $("#diagnostics-text");
+  button.disabled = true;
+  if (fallback) fallback.hidden = true;
+  if (status) status.textContent = "Gerando diagnóstico…";
+  try {
+    const raw = await window.__TAURI__.core.invoke("app_diagnostics");
+    const text = typeof raw === "string" ? raw : "";
+    if (!text.trim()) throw new Error("empty");
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(text);
+      if (status) status.textContent = "Diagnóstico copiado. Nada foi enviado.";
+    } catch {
+      if (textarea) textarea.value = text;
+      if (fallback) fallback.hidden = false;
+      if (status) status.textContent = "Não foi possível copiar automaticamente. Copie o texto abaixo.";
+      textarea?.focus();
+      textarea?.select();
+    }
+  } catch (error) {
+    if (status) status.textContent = sanitizeUserError(error, "Não foi possível gerar o diagnóstico agora. Tente novamente.");
+  } finally {
+    button.disabled = false;
+  }
+});
 $("#check-app-update").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   const status = $("#app-update-status");
   const releases = $("#open-app-releases");
+  const releasesRow = $("#open-app-releases-row");
   button.disabled = true;
   releases.hidden = true;
-  status.textContent = "Consultando a última release estável…";
+  if (releasesRow) releasesRow.hidden = true;
+  status.textContent = "Consultando a última versão publicada…";
   try {
     const result = await window.__TAURI__.core.invoke("check_app_update");
     status.textContent = result.available
-      ? `A release estável ${result.latest_version} está disponível.`
-      : `Nenhuma release estável mais recente. Última release: ${result.latest_version}.`;
+      ? `A versão ${result.latest_version} está disponível.`
+      : `Você já está na versão mais recente (${result.latest_version}).`;
     releases.hidden = !result.available;
+    if (releasesRow) releasesRow.hidden = !result.available;
   } catch (error) {
-    status.textContent = String(error);
+    status.textContent = sanitizeUserError(error, "Não foi possível consultar atualizações agora.");
     releases.hidden = false;
+    if (releasesRow) releasesRow.hidden = false;
   } finally { button.disabled = false; }
 });
 $("#open-app-releases").addEventListener("click", async () => {
   try { await window.__TAURI__.core.invoke("open_app_releases"); }
-  catch (error) { $("#app-update-status").textContent = String(error); }
+  catch (error) { $("#app-update-status").textContent = sanitizeUserError(error, "Não foi possível abrir a página de versões."); }
 });
 settingsHandlerReady = true;
 if (traySettingsRequested) void openSettings();
 $("#close-settings").addEventListener("click", () => settingsDialog.close());
-$("#connections-settings").addEventListener("click", () => { $("#connections-dialog").close(); void openSettings(); });
+settingsDialog.addEventListener("close", () => {
+  closeAccountMenu(false);
+  confirmingRemoveId = null;
+});
 settingsDialog.addEventListener("click", (event) => { if (event.target === settingsDialog) settingsDialog.close(); });
 $("#dock-enabled-toggle").addEventListener("click", () => void saveDockSettings({ enabled: !dockEnabled }));
 $("#dock-pinned-toggle").addEventListener("click", () => void saveDockSettings({ pinned: !dockPinned }));
@@ -3838,7 +4834,7 @@ async function saveTuringPreferences(patch = {}) {
     if (turingActive()) await pushTuringFrame();
   } catch (error) {
     syncTuringCustomizationControls();
-    $("#settings-status").textContent = `Não foi possível salvar a tela Turing: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar a tela USB: ${sanitizeUserError(error, "tente novamente.")}`;
   }
 }
 $("#turing-landscape-toggle").addEventListener("click", async () => {
@@ -3848,7 +4844,7 @@ $("#turing-landscape-toggle").addEventListener("click", async () => {
     lastTuringFrameKey = null;
     if (turingActive()) await pushTuringFrame();
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível salvar a posição da tela: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar a posição da tela: ${sanitizeUserError(error, "tente novamente.")}`;
   }
 });
 $("#turing-personas-toggle")?.addEventListener("click", () => void saveTuringPreferences({ showPersonas: !turingShowPersonas }));
@@ -3856,11 +4852,11 @@ $("#turing-header-toggle")?.addEventListener("click", () => void saveTuringPrefe
 $("#turing-per-page")?.addEventListener("change", (event) => void saveTuringPreferences({ providersPerPage: Number(event.target.value) }));
 $("#turing-text-scale")?.addEventListener("change", (event) => void saveTuringPreferences({ textScale: event.target.value }));
 $("#turing-page-seconds")?.addEventListener("change", (event) => void saveTuringPreferences({ pageSeconds: Number(event.target.value) }));
-$("#add-provider-guide").addEventListener("click", async () => {
+$("#add-provider-guide")?.addEventListener("click", async () => {
   try { await window.__TAURI__.core.invoke("open_guide", { topic: "add-provider" }); }
-  catch (error) { connectionStatus.textContent = String(error); }
+  catch (error) { connectionStatus.textContent = sanitizeUserError(error, "Não foi possível abrir o guia."); }
 });
-$("#refresh-now").addEventListener("click", () => void requestManualRefresh());
+$("#refresh-now")?.addEventListener("click", () => void requestManualRefresh());
 
 function applyLookPreferences() {
   document.body.classList.toggle("header-hidden", !showHeader);
@@ -3883,7 +4879,7 @@ async function saveLookPreferences(change) {
     textFont = prefs.text_font; titleFont = prefs.title_font;
     $("#settings-status").textContent = "Aparência salva.";
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível salvar a aparência: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar a aparência: ${sanitizeUserError(error, "tente novamente.")}`;
   }
   applyLookPreferences();
 }
@@ -3966,7 +4962,7 @@ async function openExitDialog() {
     exitStartupNote.textContent = "Preferência aplicada ao usuário atual do Windows.";
   } catch (error) {
     exitStartupAvailable = false;
-    exitStartupNote.textContent = `Não foi possível ler a inicialização: ${error}`;
+    exitStartupNote.textContent = `Não foi possível ler a inicialização: ${sanitizeUserError(error, "tente novamente.")}`;
   }
 }
 
@@ -3979,7 +4975,7 @@ exitConfirmButton.addEventListener("click", async () => {
     try {
       await window.__TAURI__.core.invoke("startup_set_enabled", { enabled: exitStartupCheckbox.checked });
     } catch (error) {
-      exitStartupNote.textContent = `Falha ao salvar inicialização: ${error}`;
+      exitStartupNote.textContent = `Falha ao salvar inicialização: ${sanitizeUserError(error, "tente novamente.")}`;
       exitConfirmButton.disabled = false;
       return;
     }
@@ -4042,7 +5038,7 @@ $("#pending-notifications-toggle").addEventListener("click", async () => {
     updatePendingNotificationsButton();
     $("#settings-status").textContent = "Preferência de avisos salva neste perfil local.";
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${sanitizeUserError(error, "tente novamente.")}`;
   } finally { button.disabled = false; }
 });
 
@@ -4057,7 +5053,7 @@ $("#attention-sound-toggle").addEventListener("click", async () => {
     if (soundOnAttention) await playAttentionSound();
     $("#settings-status").textContent = "Preferência de som salva neste perfil local.";
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível salvar o som: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar o som: ${sanitizeUserError(error, "tente novamente.")}`;
   } finally { button.disabled = false; }
 });
 
@@ -4069,7 +5065,7 @@ $("#renewal-notifications-toggle").addEventListener("click", async () => {
     updateRenewalNotificationsButton();
     $("#settings-status").textContent = "Preferência de avisos salva neste perfil local.";
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar os avisos: ${sanitizeUserError(error, "tente novamente.")}`;
   } finally { button.disabled = false; }
 });
 
@@ -4084,7 +5080,7 @@ $("#refresh-interval").addEventListener("change", async (event) => {
     $("#settings-status").textContent = "Intervalo salvo neste perfil local.";
   } catch (error) {
     select.value = String(previous);
-    $("#settings-status").textContent = `NÃ£o foi possÃ­vel salvar o intervalo: ${error}`;
+    $("#settings-status").textContent = `Não foi possível salvar o intervalo: ${sanitizeUserError(error, "tente novamente.")}`;
   } finally { select.disabled = false; }
 });
 
@@ -4096,7 +5092,7 @@ $("#position-lock-toggle").addEventListener("click", async () => {
     positionLocked = await window.__TAURI__.core.invoke("set_position_locked", { locked: next.positionLocked });
     updatePositionLock();
   } catch (error) {
-    $("#settings-status").textContent = `Não foi possível alterar o bloqueio da posição: ${error}`;
+    $("#settings-status").textContent = `Não foi possível alterar o bloqueio da posição: ${sanitizeUserError(error, "tente novamente.")}`;
   } finally { button.disabled = false; }
 });
 
@@ -4397,8 +5393,8 @@ function drawHistoryChart(points) {
     for (let pct = 0; pct <= 100; pct += 25) {
       const y = yForPct(pct);
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
-      ctx.fillStyle = "#7f8ca3";
-      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.fillStyle = "#9aa7be";
+      ctx.font = "11px JetBrains Mono, monospace";
       ctx.textAlign = hasAbs ? "right" : "right";
       if (!(hasAbs && hasPct)) { ctx.fillText(`${pct}%`, pad.l - 6, y + 3); }
       else { ctx.fillText(`${pct}%`, pad.l + W + 6, y + 3); ctx.textAlign = "left"; }
@@ -4413,8 +5409,8 @@ function drawHistoryChart(points) {
         ctx.strokeStyle = "#1d2738";
         ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
       }
-      ctx.fillStyle = "#7f8ca3";
-      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.fillStyle = "#9aa7be";
+      ctx.font = "11px JetBrains Mono, monospace";
       ctx.textAlign = "right";
       const unit = [...groups.values()].find(g=>g.mode==='abs')?.unit || '';
       const label = unit === 'USD' ? `US$ ${v.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2})}` : `${v.toLocaleString('pt-BR',{maximumFractionDigits:0})}`;
@@ -4423,13 +5419,13 @@ function drawHistoryChart(points) {
   }
   if (hasAbs && hasPct) {
     // right axis label hint
-    ctx.fillStyle = "#7f8ca3"; ctx.font = "9px JetBrains Mono, monospace"; ctx.textAlign = "left";
+    ctx.fillStyle = "#9aa7be"; ctx.font = "11px JetBrains Mono, monospace"; ctx.textAlign = "left";
     ctx.fillText('%', pad.l + W + 6, pad.t - 2);
   }
 
   // x labels
-  ctx.fillStyle = "#7f8ca3";
-  ctx.font = "10px JetBrains Mono, monospace";
+  ctx.fillStyle = "#9aa7be";
+  ctx.font = "11px JetBrains Mono, monospace";
   ctx.textAlign = "center";
   const tickCount = 5;
   for (let i = 0; i <= tickCount; i++) {
@@ -4519,25 +5515,45 @@ for (const btn of document.querySelectorAll(".history-range")) {
   });
 }
 
-async function refreshStartupSetting(available) {
-  const button = $("#startup-toggle"), note = $("#startup-note");
+async function refreshStartupControl(button, note, available) {
+  if (!button || !note) return;
   if (!available) {
     button.disabled = true;
-    button.textContent = "Indisponível nesta build";
+    button.textContent = "Indisponível";
     note.textContent = "Disponível na versão instalada para Windows.";
     return;
   }
   try {
     const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
     button.disabled = false;
-    button.textContent = enabled ? "Ligada" : "Desligada";
-    button.setAttribute("aria-pressed", String(enabled));
+    button.textContent = enabled ? "Ligado" : "Desligado";
+    button.setAttribute("aria-pressed", String(Boolean(enabled)));
     note.textContent = "Abre o QuotaDesk quando você entra no Windows";
   } catch (error) {
     button.disabled = true;
     button.textContent = "Indisponível";
-    note.textContent = `Não foi possível ler a configuração: ${error}`;
+    note.textContent = `Não foi possível ler a configuração: ${sanitizeUserError(error, "tente novamente.")}`;
   }
+}
+
+async function toggleStartupControl(button, note) {
+  if (!button || !note) return;
+  button.disabled = true;
+  try {
+    const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
+    await window.__TAURI__.core.invoke("startup_set_enabled", { enabled: !enabled });
+    await refreshStartupControl(button, note, true);
+    if (button.id === "welcome-startup-toggle") {
+      await refreshStartupControl($("#startup-toggle"), $("#startup-note"), true);
+    }
+  } catch (error) {
+    note.textContent = `Não foi possível alterar: ${sanitizeUserError(error, "tente novamente.")}`;
+    button.disabled = false;
+  }
+}
+
+async function refreshStartupSetting(available) {
+  await refreshStartupControl($("#startup-toggle"), $("#startup-note"), available);
 }
 
 async function refreshAllProviders(force = false) {
@@ -4555,6 +5571,17 @@ async function refreshAllProviders(force = false) {
   if (turingActive()) requests.push(pushTuringFrame());
   markProviderPollStarted();
   await Promise.allSettled(requests);
+}
+
+/** Repaints from the app's caches after a reading made with the panel hidden. */
+function applyBackgroundReading(providers) {
+  if (panelVisible || !providerUiReady) return;
+  void refreshStatuses();
+  for (const id of Array.isArray(providers) ? providers : []) {
+    if (id === "antigravity") void refreshAntigravity();
+    else if (id === "openrouter") void refreshMcpQuota(id);
+    else void refreshProviderQuota(id, `${id}_quota`);
+  }
 }
 
 function markProviderPollStarted() {
@@ -4582,16 +5609,7 @@ async function requestManualRefresh() {
 $("#refresh-providers").addEventListener("click", () => void requestManualRefresh());
 
 $("#startup-toggle").addEventListener("click", async () => {
-  const button = $("#startup-toggle");
-  button.disabled = true;
-  try {
-    const enabled = await window.__TAURI__.core.invoke("startup_is_enabled");
-    await window.__TAURI__.core.invoke("startup_set_enabled", { enabled: !enabled });
-    await refreshStartupSetting(true);
-  } catch (error) {
-    $("#startup-note").textContent = `Não foi possível alterar: ${error}`;
-    button.disabled = false;
-  }
+  await toggleStartupControl($("#startup-toggle"), $("#startup-note"));
 });
 
 let lastModalOpen = null;

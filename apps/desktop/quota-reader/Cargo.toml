@@ -7,8 +7,16 @@ license = "MIT"
 [[bin]]
 name = "quotadesk-cli"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:rmcp", "dep:tokio"]
 
 [dependencies]
+getrandom = "0.4"
+rmcp = { version = "=3.12.1", default-features = false, optional = true, features = ["server", "transport-io"] }
+tokio = { version = "1", optional = true, features = ["rt", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -17,3 +25,6 @@ time = { version = "0.3", features = ["serde-well-known"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

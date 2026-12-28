@@ -18,13 +18,15 @@ test("a saved connection can have no reading, an old reading, or a current readi
   assert.equal(model.quotaReadingState(null), "pending");
   assert.equal(model.quotaReadingState({ windows: [], error: "erro" }), "offline");
   assert.equal(model.quotaReadingState({ windows: [{}], stale: true }), "stale");
-  assert.equal(model.quotaReadingState({ windows: [{}], error: "erro" }), "offline");
+  assert.equal(model.quotaReadingState({ windows: [{}], stale: true, error: "erro" }), "stale");
   assert.equal(model.quotaReadingState({ windows: [{}] }), "live");
+  // Current windows with an error: a warning about something else, such as the API cost.
+  assert.equal(model.quotaReadingState({ windows: [{}], error: "aviso" }), "live");
 });
 
 test("a failed attempt never advances the most recent valid reading", () => {
   const readings = new Map([["codex", 100]]);
-  model.recordValidReading(readings, "codex", { windows: [{}], error: "erro", checked_at: 200 });
+  model.recordValidReading(readings, "codex", { windows: [{}], stale: true, error: "erro", checked_at: 200 });
   model.recordValidReading(readings, "claude", { windows: [{}], stale: true, checked_at: 80 });
   assert.equal(readings.get("codex"), 100);
   assert.equal(readings.get("claude"), 80);

@@ -6,7 +6,7 @@ Install QuotaDesk **0.5.1** (Tauri 2) using the Windows installer, the portable 
 
 - **Windows Installer (`QuotaDesk-0.5.1-win-x64-setup.exe`):** download from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
 - **MSI Installer (`QuotaDesk-0.5.1-win-x64.msi`):** machine-wide (`perMachine`) installer, also with offline WebView2 bundled.
-- **Portable (`.zip`):** download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract and run `QuotaDesk.exe`.
+- **Portable (`.zip`):** download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract and run `QuotaDesk.exe`. Keep `quotadesk-cli.exe` in the same folder: it is what agents use to [check the quotas](agent-quotas.md).
 
 ## One-click install (PowerShell)
 
@@ -41,13 +41,15 @@ npm run package:windows  # build .exe, portable .zip, -setup.exe, .msi and SHA25
 
 Run the new installer (NSIS/MSI) or run the PowerShell command again. Preferences, the SQLite database (`quotadesk.sqlite3`) and DPAPI-protected connections stay in `%LOCALAPPDATA%\com.quotadesk.opensource.dev` across updates.
 
+The regular installer says that another version is already there. Keep **Do not uninstall** selected: **Start with Windows** stays on, and the agents using `quotadesk-cli.exe` are not interrupted. The PowerShell command does not interrupt them either. Close `quotadesk-cli.exe` before using the MSI or the ZIP.
+
 ## "Windows protected your PC"
 
 The executable is not digitally signed. On first run Windows may show *Windows protected your PC*: click **More info › Run anyway**.
 
 ## Start with Windows
 
-Turn on **Settings › General › Start with Windows** (available in the Windows Release bundle; writes only to the current user `HKCU` registry and is cleaned up on uninstall).
+Turn on **Settings › Window › Start with Windows** (`Janela › Iniciar com o Windows`), available in the packaged Windows version. It writes only to the current user `HKCU` registry and is cleaned up on uninstall.
 
 ## Uninstall
 
@@ -57,4 +59,4 @@ Turn on **Settings › General › Start with Windows** (available in the Window
 
 ## Next step
 
-[Connect your first tool](connect-codex.md). Codex, Antigravity and Figma work on their own; Claude Code needs a one-time setup.
+[Connect your first tool](connect-codex.md). Codex, Claude Code, Antigravity and Figma work on their own if you are already signed in to them. OpenRouter asks for one sign-in in the browser.

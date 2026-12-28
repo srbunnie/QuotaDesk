@@ -6,7 +6,7 @@ Faça login uma vez no navegador e o card mostra seu saldo, o gasto por dia e qu
 
 ## Passo a passo
 
-1. Abra **Configurações › Conexões › + Adicionar** (ou clique em **Conectar…** no menu `⋯` do card / menu da bandeja).
+1. Abra **Configurações › Contas**. Se o OpenRouter não estiver na lista, clique em **+ Adicionar conta**. Depois, clique em **Conectar**.
 2. Entre na OpenRouter no navegador e autorize.
 3. Volte ao QuotaDesk.
 
@@ -16,18 +16,18 @@ O MCP oficial da OpenRouter (`mcp.openrouter.ai/mcp`). O token OAuth fica salvo 
 
 ## Trocar de conta
 
-Menu do card (`⋯`) › **Trocar conta…** ou **Configurações › Conexões › Gerenciar**. Ele esquece o login atual e abre o login no navegador.
+Em **Configurações › Contas**, clique em **Mais opções** na linha da conta e escolha **Trocar conta**. O login atual é esquecido e o navegador abre de novo.
 
 ## Se não aparecer
 
 | Mensagem | O que fazer |
 |---|---|
-| *Conecte ou reautorize OpenRouter…* | O login expirou ou foi revogado. Conecte de novo. |
-| *Não foi possível consultar o saldo do OpenRouter* | Falha de rede ou do serviço. O QuotaDesk tenta novamente e mantém a última leitura. |
+| *Login vencido* | O login passou dos 7 dias ou foi revogado. Clique em **Reconectar**. |
+| *Não foi possível falar com o OpenRouter* | Falha de rede ou do serviço. O QuotaDesk tenta de novo sozinho e mantém a última leitura, marcada como desatualizada. |
 
 ## O login vale 7 dias
 
-A OpenRouter não renova esse login sozinha: depois de uma semana, o card pede para conectar de novo (*Autorização expirada*). Escolha **Conectar OpenRouter** outra vez. A chave criada tem limite de US$ 0 de propósito: ela só serve para ler o saldo, nunca para gastar.
+A OpenRouter não renova esse login sozinha: depois de uma semana, a conta aparece como *Login vencido*. Clique em **Reconectar** em **Configurações › Contas**. A chave criada tem limite de US$ 0 de propósito: ela só serve para ler o saldo, nunca para gastar.
 
 ## Conta de organização e chaves pessoais
 
@@ -35,4 +35,4 @@ Se sua organização restringe o acesso ao saldo de créditos, o cartão mostra 
 
 ## Desconectar
 
-Abra **Configurações › Conexões › Gerenciar** e clique em **Remover** na conexão da OpenRouter. Para revogar o acesso também do lado do serviço, remova a autorização no site da OpenRouter.
+Em **Configurações › Contas**, clique em **Mais opções** na linha da conta e escolha **Remover conta**. Para revogar o acesso também do lado do serviço, remova a autorização no site da OpenRouter.

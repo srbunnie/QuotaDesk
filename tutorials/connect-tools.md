@@ -2,25 +2,28 @@
 
 # Connect each tool
 
-QuotaDesk reads what each tool already stores or exposes on your machine. It doesn't ask for an API key and doesn't read other tools' credentials. Three tools work on their own: Codex, Antigravity and Figma. Claude Code needs a one-time setup. Magnific and OpenRouter need a browser login.
+QuotaDesk reads what each tool already stores or reports on your computer. It never reads the sign-in of Claude Code or Codex. If you are already signed in to them, almost everything shows up on its own.
+
+The app is in Portuguese, so this page gives the name on screen next to each option.
 
 | Tool | What you do | Time |
 |---|---|---|
 | [Codex](#codex) | Have Codex installed and signed in | — |
-| [Claude Code](#claude-code) | Paste a snippet into Claude Code's `settings.json` | 5 min |
-| [Antigravity](#antigravity) | Keep Antigravity open | — |
-| [Magnific](#magnific) | **Connect Magnific** and sign in in your browser | 1 min |
-| [OpenRouter](#openrouter) | **Connect OpenRouter** and sign in in your browser | 1 min |
+| [Claude Code](#claude-code) | Have Claude Code installed and signed in | — |
+| [Antigravity](#antigravity) | Have the official CLI installed and signed in, on Windows | — |
+| [OpenRouter](#openrouter) | Click **Connect** (`Conectar`) and sign in in your browser | 1 min |
+| [Anthropic API](#anthropic-api) | Paste an Admin key (optional) | 2 min |
 | [Figma](#figma) | Nothing | — |
 
-To hide a tool you don't use: **Settings › Connections**, toggle its switch off (or **Hide tool** in the card `⋯` menu).
+Magnific, Cursor, Kimi Code and OpenCode Go are paused. If you have an old account for one of them, click **Remove** (`Remover`) on its row.
 
 Where to find the actions mentioned below:
 
-- **Tray menu:** right-click the QuotaDesk icon near the clock.
-- **Connections / Onboarding:** **Settings › Connections › + Add** or **Manage** (plus the welcome dialog when configuring a new profile).
+- **Settings** (`Configurações`)**:** the gear at the top of the panel, or a right-click on the icon near the clock.
+- **Accounts** (`Contas`)**:** the first settings tab. Each row shows the state of the reading and one main action. The rest is under **More options** (`Mais opções`).
 - **Card menu:** the `⋯` button in the corner of each card in the panel.
-- **Settings:** the gear button at the top of the panel (6 tabs: General, Connections, Monitors, Appearance, Alerts and Data).
+
+To hide a tool you don't use, turn its switch off in **Settings › Cards** (`Cartões`).
 
 ---
 
@@ -32,131 +35,55 @@ Where to find the actions mentioned below:
 2. Sign in with your ChatGPT account (`codex login` in the terminal, or through the app).
 3. Open QuotaDesk. The Codex card shows up on its own.
 
-**Where the data comes from:** QuotaDesk starts `codex app-server` in the background and only asks for the account limits. Activity comes from the event types in the session logs in `%USERPROFILE%\.codex\sessions` (command, edit, reasoning), and the title in the character's speech bubble is the conversation name from Codex's own index. Message content is never read, and nothing is sent to the model.
+**Where the data comes from:** QuotaDesk starts `codex app-server` in the background and only asks for the account limits. Activity comes from the event types in the session logs in `%USERPROFILE%\.codex\sessions`. Message content is never read, and nothing is sent to the model.
 
 **If it doesn't show up:**
 
 | Message on the card | What to do |
 |---|---|
-| *Codex CLI not found.* | QuotaDesk looks for `codex.exe` in `PATH` and in `%LOCALAPPDATA%\OpenAI\Codex\bin`. If it's somewhere else, create the environment variable `AI_MONITOR_CODEX_EXE` with the full path to `codex.exe` and reopen QuotaDesk. |
-| *No limit window available.* | With an API key login there is no 5-hour or weekly limit to show. Sign in with your ChatGPT account. |
-| *Could not read the Codex limits.* | Run `codex` once in the terminal to check that your login is valid, then choose **Refresh usage** in the card menu. |
+| *Codex CLI não encontrado* (not found) | QuotaDesk looks for `codex.exe` in `PATH` and in `%LOCALAPPDATA%\OpenAI\Codex\bin`. If it's somewhere else, create the environment variable `AI_MONITOR_CODEX_EXE` with the full path to `codex.exe` and reopen QuotaDesk. |
+| *Nenhuma janela de cota disponível* (no limits) | With an API key login there is no 5-hour or weekly limit to show. Sign in with your ChatGPT account. |
+| *Não foi possível ler os limites do Codex* (could not read) | Run `codex` once in the terminal to check that your login is valid. Then use **Refresh usage** (`Atualizar consumo`) in the card menu. |
+
+More details in [Connect Codex](../docs/en/docs/md/connect-codex.md).
 
 ---
 
 ## Claude Code
 
-**Shows:** the 5-hour and weekly limits (exact), the live status of each session and the permission requests or questions waiting for you.
+**Shows:** the 5-hour and weekly limits, with their reset times.
 
-Claude Code has three sources, from most to least accurate:
+1. Install Claude Code 2.1.273 or newer with the [official installer](https://code.claude.com/docs/en/setup) and sign in with your account.
+2. In QuotaDesk, open **Settings › Accounts**. If Claude is not on the list, click **+ Add account** (`+ Adicionar conta`) and choose **Assinatura Claude**.
+3. Click **Check now** (`Verificar agora`).
 
-1. **Claude Code statusLine in the terminal:** exact percentages and reset times.
-2. **Claude app (desktop) history:** samples every ~15 min. QuotaDesk uses it on its own when there is no statusLine and marks the values with `~` (estimated). The file is the Claude app's `plan-usage-history.json`: in `%APPDATA%\Claude\` on Windows and in `~/Library/Application Support/Claude/` on macOS. The Claude app only records samples while it is open.
-3. **Hooks:** tell you in real time whether a session is working, waiting for you or idle.
+**Where the data comes from:** every 5 minutes, QuotaDesk runs Claude Code's official `/usage` command in safe mode. It needs no open terminal, calls no models and spends no quota. If the query fails, the most recent reading among the status line, the T3 Code cache and the Claude app history is used.
 
-The steps below turn on sources 1 and 3.
-
-## Advanced option: official usage API (not implemented yet)
-
-There is a fourth way to get the exact limit without depending on the terminal or the app: query `GET https://api.anthropic.com/api/oauth/usage` with the token Claude Code keeps in `%USERPROFILE%\.claude\.credentials.json`. Other monitors, such as Codenotch, use it, and it returns the percentages and reset times of the 5-hour and weekly windows, about every 5 min.
-
-> **⚠️ Warning:** this option **reads a credential** that belongs to another tool and sends it to Anthropic. That goes against QuotaDesk's current rule of not reading credentials, and it is **not available** in the current versions. If it is added, it will be off by default and turned on only by you.
->
-> - The token would stay only in QuotaDesk's memory: it would not be saved, copied or logged.
-> - An expired token would not be sent. Only terminal Claude Code renews the file; Claude Code inside the desktop app does not update it, and the reading would go back to *old*.
-> - The endpoint is not publicly documented and may change or rate-limit requests (a 429 response) without notice.
-> - On failure, the card would show the last reading marked as old, never an invented number.
-
-### 1. Find the `statusLine` script
-
-When you launch QuotaDesk **v0.5.0**, it creates and maintains the script automatically at:
-
-- `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`
-
-Note the full path with your Windows username, for example `C:\Users\<your-user>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`.
-
-On macOS the script is written in `sh` and lives at `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. It reads the JSON with `plutil`, which ships with macOS: no `jq` or Python needed.
-
-> If you upgraded from `.NET 10.0` (`0.4.0`), make sure `settings.json` does not still point to legacy folders (`Desktop\Git Projects\...` or `%LOCALAPPDATA%\Programs\QuotaDesk`).
-
-### 2. Edit Claude Code's `settings.json`
-
-1. Close active Claude Code sessions.
-2. Back up `%USERPROFILE%\.claude\settings.json` (create `{}` if missing).
-3. Point `statusLine` to the script in `com.quotadesk.opensource.dev`, doubling backslashes `\\`:
-
-```json
-"statusLine": {
-  "type": "command",
-  "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<your-user>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\""
-}
-```
-
-On macOS the file is `~/.claude/settings.json` and the entry looks like this (the shell expands `$HOME`):
-
-```json
-"statusLine": {
-  "type": "command",
-  "command": "/bin/sh \"$HOME/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh\""
-}
-```
-
-If you also want real-time pending alerts and animations, merge the `hooks` section from `claude-settings-additions.template.json` without overwriting your existing hooks. Claude Code accepts one `statusLine`.
-
-### 3. Check it
-
-1. With QuotaDesk running, open Claude Code **in the terminal** and send any message.
-2. The Claude card displays limits without `~` and writes `claude-limits.json` to the profile folder (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` on Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` on macOS). The terminal status line shows `Claude 5h: N% restante`.
-3. While Claude works, the character types; when it asks for permission, the bell icon lights up with the pending counter and Windows notifies you.
-
-### Keep the limit up to date without opening the terminal
-
-The *Code* tab of the Claude app and the chat don't run the statusLine. When you want the exact limit, use the Claude card menu › **Open Claude Code in the terminal**: any message refreshes it.
+**Live state (optional):** with hooks, the character works when Claude works, and Windows tells you when it is waiting for you. Copy the `hooks` block from the [template](../apps/desktop/claude-code-hooks.template.json) into Claude Code's `settings.json`, without deleting the hooks you already have, and open a new session.
 
 **If it doesn't show up:**
 
-| Symptom | What to do |
+| What you see | What to do |
 |---|---|
-| *No quota data. Open the Claude app (desktop) or use Claude Code in the terminal.* | Use Claude Code in the terminal once (statusLine) or open the Claude app (estimated history). |
-| Limits with `~` and *statusLine data expired.* | The statusLine hasn't run for more than 30 min. Open Claude Code in the terminal (card menu › *Open Claude Code in the terminal*). |
-| *Local port 32871 busy* | Another program is using the hooks port, or there are two copies of QuotaDesk installed. Close the other one and reopen. |
-| Status never changes (*no events received yet*) | The hooks aren't in the right `settings.json`, or Claude Code was opened before the edit. Reopen Claude Code. |
+| *Claude Code não encontrado neste computador* (not found) | Install it with the official installer. QuotaDesk looks for `claude.exe` in `%USERPROFILE%\.local\bin` and in `PATH`. |
+| *Esta versão do Claude Code não informa a cota* (version too old) | Update to 2.1.273 or newer and click **Check now**. |
+| *Consulta do Claude suspensa até reiniciar* (query suspended) | Claude Code reported usage during the query. Close and open QuotaDesk. |
+| *Porta local 32871 ocupada* (port busy) | Another program, or another copy of QuotaDesk, uses the hooks port. Close it and reopen QuotaDesk. |
 
-**Privacy:** from the hooks, QuotaDesk only uses the session id, the tool name, the notification type and the folder name. Prompts and answers are never read or saved. The character's real speech ("Editing a file") comes only from the tool name; turn it off in **Settings › Alerts › Real agent speech**.
+**Privacy:** QuotaDesk does not read Claude's sign-in, conversations or projects. From the hooks it uses only the session id, the tool name, the type of notice and the folder name, and only in memory.
+
+The fallback sources and the status line steps are in [Connect Claude Code](../docs/en/docs/md/connect-claude.md).
 
 ---
 
 ## Antigravity
 
-**Shows:** the limit per model group (for example Gemini, and Claude and GPT).
+**Shows:** the limit of each model group, such as Gemini and Claude.
 
-1. Open Google Antigravity and sign in.
-2. That's it. QuotaDesk finds Antigravity's local server and reads the limit and status every minute (while Antigravity is closed, it retries every 30 seconds).
+1. Sign in to the Antigravity CLI and check that `agy usage --json` returns the limits.
+2. In QuotaDesk, open **Settings › Accounts**. If Antigravity is not on the list, click **+ Add account** (`+ Adicionar conta`). Then click **Check now** (`Verificar agora`).
 
-**Where the data comes from:** QuotaDesk only accepts the `language_server` process from the Antigravity install folder, and only talks to it over `127.0.0.1`. The token for this local session stays in memory and is never saved. On macOS it looks for the `language_server` inside `Antigravity.app` (in `/Applications` or `~/Applications`) with the system `ps`, and for its local ports with `lsof`; the discovery files live in `~/.gemini/antigravity/daemon/`.
-
-**If it doesn't show up:** *Open Antigravity to read the limit.* means it's closed or still starting. While Antigravity is closed, the card shows the last reading marked as old.
-
----
-
-## Magnific
-
-**Shows:** your credit balance, how much you spend per day and when the balance runs out at that pace. It appears on the **Creative** card.
-
-1. Open **Settings › Connections › + Add** (or use the card `⋯` / tray menu).
-2. Your browser opens Magnific's official login. Sign in and authorize access.
-3. Return to QuotaDesk. The balance appears in a few seconds.
-
-**Where the data comes from:** Magnific's official MCP (`mcp.magnific.com`), using only balance-reading tools. The OAuth token lives in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, encrypted with Windows DPAPI.
-
-**Switch accounts:** card menu › **Switch account…** or **Settings › Connections › Manage**. If the browser signs straight back into the same account, sign out on the Magnific site first.
-
-**If it doesn't show up:**
-
-| Message | What to do |
-|---|---|
-| *Connect or re-authorize Magnific…* | Login expired or revoked. Connect again. |
-| *Could not read the Magnific credits…* | Network or service failure. The card keeps the last reading marked as stale. |
+**Where the data comes from:** only from the official CLI, with the sign-in you already have. QuotaDesk looks for `agy.exe` in `%LOCALAPPDATA%\agy\bin`, the official installer's folder, and then in `%USERPROFILE%\.gemini\bin`, from older versions.
 
 ---
 
@@ -164,19 +91,26 @@ The *Code* tab of the Claude app and the chat don't run the statusLine. When you
 
 **Shows:** your balance in US$, spending per day and a forecast of when the balance runs out.
 
-1. Open **Settings › Connections › + Add** (or use the card `⋯` / tray menu).
+1. Open **Settings › Accounts**. If OpenRouter is not on the list, click **+ Add account** (`+ Adicionar conta`). Then click **Connect** (`Conectar`).
 2. Sign in to OpenRouter in your browser and authorize.
 3. Return to QuotaDesk.
 
-**Where the data comes from:** OpenRouter's official MCP (`mcp.openrouter.ai/mcp`). The OAuth token lives in `%LOCALAPPDATA%\com.quotadesk.opensource.dev\quotadesk.sqlite3`, encrypted with Windows DPAPI.
+**Where the data comes from:** OpenRouter's official MCP (`mcp.openrouter.ai/mcp`). The login is stored in the local database, protected by Windows. The key it creates has a US$ 0 limit on purpose: it can only read the balance.
 
-**Switch accounts:** card menu › **Switch account…** or **Settings › Connections › Manage**.
+**The login lasts 7 days.** OpenRouter does not renew it on its own. When the account shows *Login vencido* (login expired), click **Reconnect** (`Reconectar`).
 
-**If it doesn't show up:** *Connect or re-authorize OpenRouter…* asks you to sign in again. *Could not read the OpenRouter balance* retries automatically and keeps the last reading.
+**If it doesn't show up:** after a network failure, QuotaDesk retries on its own and keeps the last reading, marked as stale. On an organization account, check your workspace permissions in OpenRouter.
 
-**The login lasts 7 days.** OpenRouter does not renew it by itself: after a week, choose **Connect OpenRouter** again. The key created has a US$ 0 limit on purpose: it can only read the balance.
+---
 
-**Organization accounts and personal keys:** if the key belongs to an organization workspace where you are not an admin, QuotaDesk automatically falls back to `get-current-key` on the official MCP to inspect your key's limit and spend. If neither returns accessible balance data, connect your personal (`Default`) workspace or ask an organization admin to authorize.
+## Anthropic API
+
+**Shows:** what your organization spent in the last 30 days, in US$. It is optional and separate from the Claude subscription: both can be on.
+
+1. In **Settings › Accounts**, click **+ Add account** (`+ Adicionar conta`) and choose **Anthropic API**.
+2. Paste an Admin key of your organization. Windows protects it.
+
+**Where the data comes from:** the official administration API. QuotaDesk sends only the key and the date range to `api.anthropic.com`. The amount covers every app and person in the organization, not just Claude Code. Without an organization key, leave this account out.
 
 ---
 
@@ -188,15 +122,27 @@ There's nothing to set up. QuotaDesk reads the public `status.figma.com` page on
 
 ---
 
-## Extras
+## What each account reports
 
-- **Real weather in the window:** **Settings › Connections › Weather** — search your city or enter coordinates (`-23.55, -46.63`). Free data from **Open-Meteo** with **MET Norway** fallback (receives position rounded to ~1 km only).
-- **Mini monitor & Simulator:** **Settings › Monitors › Second screen (mini monitor)** or **Open preview (Turing 3.5" Simulator)**. Close the USB screen manufacturer's software first. Customize providers per page (1, 2 or 3), typography scale and character visibility for distance reading.
+| Account | What it reports | What it does not |
+|---|---|---|
+| Codex | Plan limits and extra resets | Tokens and cost |
+| Claude subscription | Plan limits | Tokens, cost or subscription price |
+| Anthropic API | Organization cost in US$ (30 days) | Pro or Max plan limits |
+| Antigravity | Limits per model group | Tokens and cost |
+| OpenRouter | Credit balance and spending pace | Cost per model |
+| Figma | Service status | Usage or limits of your account |
+
+QuotaDesk does not estimate cost from price tables. When the source does not report a value, it stays empty, which does not mean zero.
+
+## Let your agents see the quotas
+
+Claude Code, Codex and T3 Code can check how much is left on each account before they start a task. Turn on **Allow access** (`Permitir consulta`) in **Settings › Accounts** and follow [Quotas for agents](../docs/en/docs/md/agent-quotas.md).
 
 ## Where your data lives and how to disconnect everything
 
-Everything lives in **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`** (`quotadesk.sqlite3` with DPAPI-encrypted tokens and `window-state.json`). To disconnect Magnific, OpenRouter or Anthropic API, use **Settings › Connections › Manage › Remove** (or close QuotaDesk and delete that folder). To revoke access remotely as well, remove authorization in each service's dashboard.
+Everything lives in **`%LOCALAPPDATA%\com.quotadesk.opensource.dev`**. To disconnect an account, use **More options › Remove account** (`Mais opções › Remover conta`) on its row. To revoke access on the service side as well, remove the authorization on the tool's site. To erase everything, quit QuotaDesk and delete the folder above.
 
 Never attach these files to issues: see [SECURITY.md](../SECURITY.md#english).
 
-Missing a tool? See [how to add a new one](../AGENTS.md#tutorial-adicionar-uma-ferramenta) (in Portuguese).
+Missing a tool? See [how to add a new one](../AGENTS.md#tutorial-legado-adicionar-uma-ferramenta-no-winforms) (in Portuguese).

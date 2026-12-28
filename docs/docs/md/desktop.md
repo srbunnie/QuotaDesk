@@ -1,18 +1,19 @@
 # Nova geração desktop (Tauri 2 · v0.5.1)
 
-O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), mantendo o escritório voxel, os cards e a privacidade da edição anterior, com configurações em 6 abas, visual Retrô, simulador Turing no PC e empacotamento dedicado para Windows.
+O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), mantendo o escritório voxel, os cards e a privacidade da edição anterior, com configurações em 7 abas, visual Retrô, simulador Turing no PC e empacotamento dedicado para Windows.
 
 > **Transição do .NET 10.0:** a edição anterior em WinForms (`.NET 10.0`, `v0.4.0`) está sendo arquivada em uma branch legada dedicada para depreciação posterior. Veja [Instalar](install.md) para os novos formatos (`.exe`, `.zip`, `-setup.exe` e `.msi`).
 
 ## O que muda
 
-- **Configurações simples:** uma engrenagem no topo abre seis abas, com uma opção por linha e atalho direto para `+ Adicionar` provedor/conexão.
+- **Configurações simples:** uma engrenagem no topo abre sete abas, com uma opção por linha e uma ação principal por conta.
+- **Cotas para agentes:** Claude Code, Codex e T3 Code podem consultar quanto resta em cada conta e pedir uma leitura nova. Veja [como ligar](agent-quotas.md).
 - **Resets de cota:** exibe os créditos de reset disponíveis (`↻ N resets`) e próxima expiração quando informados pela conta (como no Codex).
 - **Antigravity:** consulta de cotas pela CLI oficial no Windows.
 - **Barra na borda estilo notch:** abertura/recolhimento instantâneos (on/off sem atraso), anéis duplos, balão com previsão e menu no botão direito.
 - **Tela Turing 3,5" personalizável + Simulador:** oculte personagens ou cabeçalho, escolha 1 a 3 providers por página, escale o texto para leitura à distância e abra o **Simulador Turing 3,5"** diretamente no computador.
 - **Visual Retrô:** o escritório clássico de três mesas, com os cards originais.
-- **Cota exata do Claude** pela linha de status do Claude Code, com o histórico do app Claude como reserva.
+- **Cota exata do Claude** pelo comando oficial do Claude Code, sem terminal aberto e sem gastar cota.
 
 ## Cabeçalho
 
@@ -22,12 +23,15 @@ Os botões ficam sempre à vista: avisos pendentes, som, fixar a posição, semp
 
 | Aba | O que tem |
 |---|---|
-| **Geral** | sempre no topo, fixar a posição, iniciar com o sistema, exibir menu superior, minimizar para a bandeja |
-| **Conexões** | ligar e ordenar as ferramentas, **Conectar** quando falta conexão e **Conexões avançadas** (verificar, reinstalar, editar, remover, chave de API, outra conta) |
-| **Monitores** | resolução (Desktop ou Compacto), segunda tela USB, tela deitada, barra lateral (monitor e borda) |
-| **Aparência** | visual do painel (Escritório, Retrô ou Só os cartões), plano de fundo, animações, estilo da barra, escala de 80% a 120%, brilho das bordas e fontes |
-| **Avisos** | som ao pedir atenção, pendências do Claude Code, renovação de cota |
-| **Dados** | atualização automática, atualizar agora e última atualização |
+| **Contas** | estado e ação principal de cada conta, intervalo de consulta e cotas para agentes |
+| **Cartões** | quais ferramentas aparecem, a ordem e quais cotas mostrar |
+| **Aparência** | visual do painel, plano de fundo, animações, escala, brilho e fontes |
+| **Janela** | sempre no topo, posição, início com o Windows, tamanho do painel e barra lateral |
+| **Tela USB** | segunda tela de 3,5", prévia no computador e o que aparece nela |
+| **Avisos** | som, pendências do Claude Code e renovação de cota |
+| **Sobre** | versão, atualização e diagnóstico |
+
+Cada opção está explicada em [Configurações](settings.md).
 
 ## Cards
 
@@ -61,13 +65,10 @@ Clique com o botão direito para manter a barra aberta, abrir o painel, trocar d
 
 ## Claude por assinatura
 
-A versão nova lê a cota do Claude de duas fontes locais:
+A cada 5 minutos, o QuotaDesk pergunta os limites ao próprio Claude Code, com o comando oficial `/usage`. Não precisa de terminal aberto e não gasta cota. A linha de status, o cache do T3 Code e o histórico do app Claude servem de apoio. Veja [Conectar o Claude Code](connect-claude.md).
 
-1. **Linha de status do Claude Code (exata):** depois de cada resposta no terminal, o Claude Code entrega os limites da conta a um script do QuotaDesk, que grava só o percentual e a renovação de 5 horas e da semana. Veja como ativar em [Conectar o Claude Code](connect-claude.md#versao-nova-tauri).
-2. **Histórico do app Claude:** amostras a cada ~15 minutos, só com o app aberto e sem horário de renovação.
-
-Vale a leitura mais recente. O QuotaDesk não lê o login do Claude e não chama a API por você.
+O QuotaDesk não lê o login do Claude e não chama a API por você.
 
 ## Privacidade
 
-As regras são as mesmas da versão atual: sem telemetria e com os dados só no seu computador. Os dados e as preferências ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, separados da versão atual. Veja os destinos de rede em [Privacidade](privacy.md#versao-nova-tauri).
+As regras são as mesmas da versão atual: sem telemetria e com os dados só no seu computador. Os dados e as preferências ficam em `%LOCALAPPDATA%\com.quotadesk.opensource.dev`, separados da versão atual. Veja os destinos de rede em [Privacidade](privacy.md#rede).
