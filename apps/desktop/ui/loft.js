@@ -756,7 +756,8 @@ function scheduleProviderPolling(seconds) {
       if (panelVisible || turingActive()) { void refreshStatuses(); void refreshPendingSessions(); markProvidersRefreshed(); }
     }, interval),
     setInterval(() => {
-      if (!panelVisible) return;
+      // The Turing screen is drawn from this data, so it keeps refreshing with the panel hidden.
+      if (!panelVisible && !turingActive()) return;
       if (visibleProviders.includes("codex")) void refreshProviderQuota("codex", "codex_quota");
       if (visibleProviders.includes("claude")) void refreshProviderQuota("claude", "claude_quota");
     }, interval),
@@ -764,7 +765,7 @@ function scheduleProviderPolling(seconds) {
       if ((panelVisible && visibleProviders.includes("antigravity")) || turingActive()) void refreshAntigravity();
     }, interval),
     setInterval(() => {
-      if (!panelVisible) return;
+      if (!panelVisible && !turingActive()) return;
       if (visibleProviders.includes("magnific")) void refreshMcpQuota("magnific");
       if (visibleProviders.includes("openrouter")) void refreshMcpQuota("openrouter");
     }, Math.max(60000, interval)),
