@@ -4,6 +4,8 @@ Let Claude Code, Codex and T3 Code see how much is left on each account before t
 
 QuotaDesk already tracks your quotas. With this option on, the agents on this computer get the same numbers in one short answer, with no browser, no password and no quota spent. Access starts turned off and exists only on Windows. The app is in Portuguese, so button names appear here as they do on screen.
 
+This feature requires [QuotaDesk 0.6.0 or later on Windows](install.md).
+
 ## 1. Turn access on
 
 1. Open **Configurações › Contas**.

@@ -1,12 +1,12 @@
 # Instalar
 
-Instale a versão desktop **0.5.1** (Tauri 2) pelo instalador Windows, pelo pacote portátil `.zip` ou com um comando no PowerShell — sem compilar e sem precisar de administrador.
+Instale o **QuotaDesk 0.6.0 para Windows** pelo instalador, pelo pacote portátil `.zip` ou pelo PowerShell. A versão 0.6.0 inclui as [cotas para agentes](agent-quotas.md) e a atualização sob demanda via MCP.
 
 ## Opções de instalação (Windows 10/11)
 
-- **Instalador Windows (`QuotaDesk-0.5.1-win-x64-setup.exe`):** baixe em [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
-- **Instalador MSI (`QuotaDesk-0.5.1-win-x64.msi`):** pacote corporativo / por máquina (`perMachine`), também com WebView2 offline embutido.
-- **Portátil (`.zip`):** baixe [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extraia e abra `QuotaDesk.exe`. Deixe o `quotadesk-cli.exe` na mesma pasta: é ele que os agentes usam para [consultar as cotas](agent-quotas.md).
+- **Instalador Windows (`QuotaDesk-0.6.0-win-x64-setup.exe`):** [baixe o instalador NSIS](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64-setup.exe) e execute. Instala por usuário (sem administrador), inclui o runtime WebView2 offline e registra a desinstalação limpa.
+- **Instalador MSI (`QuotaDesk-0.6.0-win-x64.msi`):** [baixe o pacote MSI](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.msi) para instalação por máquina (`perMachine`), também com WebView2 offline embutido.
+- **Portátil (`.zip`):** baixe [`QuotaDesk-0.6.0-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip), extraia e abra `QuotaDesk.exe`. Deixe o `quotadesk-cli.exe` na mesma pasta: é ele que os agentes usam para [consultar as cotas](agent-quotas.md).
 
 ## Instalação em um clique (PowerShell)
 

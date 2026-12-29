@@ -1,12 +1,12 @@
 # Install
 
-Install QuotaDesk **0.5.1** (Tauri 2) using the Windows installer, the portable `.zip` package or a single PowerShell command — nothing to build and no admin rights required.
+Install **QuotaDesk 0.6.0 for Windows** using the installer, the portable `.zip` package or PowerShell. Version 0.6.0 includes [quotas for agents](agent-quotas.md) and on-demand MCP refresh.
 
 ## Install options (Windows 10/11)
 
-- **Windows Installer (`QuotaDesk-0.5.1-win-x64-setup.exe`):** download from [Releases](https://github.com/srbunnie/QuotaDesk/releases/latest) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
-- **MSI Installer (`QuotaDesk-0.5.1-win-x64.msi`):** machine-wide (`perMachine`) installer, also with offline WebView2 bundled.
-- **Portable (`.zip`):** download [`QuotaDesk-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip), extract and run `QuotaDesk.exe`. Keep `quotadesk-cli.exe` in the same folder: it is what agents use to [check the quotas](agent-quotas.md).
+- **Windows Installer (`QuotaDesk-0.6.0-win-x64-setup.exe`):** [download the NSIS installer](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64-setup.exe) and run it. Installs per user (no admin needed), bundles the offline WebView2 runtime and registers clean uninstall.
+- **MSI Installer (`QuotaDesk-0.6.0-win-x64.msi`):** [download the MSI package](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.msi) for machine-wide installation, also with offline WebView2 bundled.
+- **Portable (`.zip`):** download [`QuotaDesk-0.6.0-win-x64.zip`](https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip), extract and run `QuotaDesk.exe`. Keep `quotadesk-cli.exe` in the same folder: it is what agents use to [check the quotas](agent-quotas.md).
 
 ## One-click install (PowerShell)
 

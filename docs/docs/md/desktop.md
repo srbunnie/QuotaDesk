@@ -1,4 +1,4 @@
-# Nova geração desktop (Tauri 2 · v0.5.1)
+# Nova geração desktop (Tauri 2)
 
 O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), mantendo o escritório voxel, os cards e a privacidade da edição anterior, com configurações em 7 abas, visual Retrô, simulador Turing no PC e empacotamento dedicado para Windows.
 
@@ -7,7 +7,7 @@ O QuotaDesk agora roda nativamente sobre Tauri 2 + Rust (`apps/desktop`), manten
 ## O que muda
 
 - **Configurações simples:** uma engrenagem no topo abre sete abas, com uma opção por linha e uma ação principal por conta.
-- **Cotas para agentes:** Claude Code, Codex e T3 Code podem consultar quanto resta em cada conta e pedir uma leitura nova. Veja [como ligar](agent-quotas.md).
+- **Cotas para agentes (Windows 0.6.0 ou posterior):** Claude Code, Codex e T3 Code podem consultar quanto resta em cada conta e pedir uma leitura nova. Veja [como ligar](agent-quotas.md).
 - **Resets de cota:** exibe os créditos de reset disponíveis (`↻ N resets`) e próxima expiração quando informados pela conta (como no Codex).
 - **Antigravity:** consulta de cotas pela CLI oficial no Windows.
 - **Barra na borda estilo notch:** abertura/recolhimento instantâneos (on/off sem atraso), anéis duplos, balão com previsão e menu no botão direito.

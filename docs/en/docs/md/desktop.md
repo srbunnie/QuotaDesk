@@ -1,4 +1,4 @@
-# Desktop generation (Tauri 2 · v0.5.1)
+# Desktop generation (Tauri 2)
 
 QuotaDesk now runs natively on Tauri 2 + Rust (`apps/desktop`), keeping the voxel office, cards and privacy of the original release while adding 7-tab settings, the Retro look, a built-in Turing 3.5" preview simulator and native Windows installers.
 
@@ -7,7 +7,7 @@ QuotaDesk now runs natively on Tauri 2 + Rust (`apps/desktop`), keeping the voxe
 ## What's new
 
 - **Simpler settings:** a gear at the top opens seven tabs, with one option per row and one main action per account.
-- **Quotas for agents:** Claude Code, Codex and T3 Code can check how much is left on each account and ask for a new reading. See [how to turn it on](agent-quotas.md).
+- **Quotas for agents (Windows 0.6.0 or later):** Claude Code, Codex and T3 Code can check how much is left on each account and ask for a new reading. See [how to turn it on](agent-quotas.md).
 - **Reset credits:** displays available quota resets (`↻ N resets`) and next expiry when exposed by the account (such as Codex).
 - **Antigravity:** reads quotas through the official CLI on Windows.
 - **Instant notch-style edge bar:** immediate on/off hover response without lag, dual-ring gauges, forecast bubble and right-click menu.

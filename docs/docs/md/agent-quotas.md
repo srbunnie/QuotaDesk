@@ -4,6 +4,8 @@ Deixe o Claude Code, o Codex e o T3 Code verem quanto resta em cada conta antes 
 
 O QuotaDesk já acompanha suas cotas. Com esta opção ligada, os agentes deste computador recebem os mesmos números em uma resposta curta, sem navegador, sem senha e sem gastar cota. O acesso começa desligado e existe só no Windows.
 
+O recurso exige [QuotaDesk 0.6.0 ou posterior no Windows](install.md).
+
 ## 1. Ligue o acesso
 
 1. Abra **Configurações › Contas**.

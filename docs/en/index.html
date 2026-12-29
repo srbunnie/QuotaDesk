@@ -396,6 +396,8 @@
       <h2>Install in a minute</h2>
       <p class="sub">Choose the installer for your system. On Windows, you can also use the PowerShell command.</p>
 
+      <p class="sub">QuotaDesk 0.6.0 for Windows also lets Claude Code, Codex and T3 Code check quotas and request a fresh reading through MCP. <a href="docs/agent-quotas.html">Set up quotas for agents</a>.</p>
+
       <div class="app-picker-bar">
         <div class="app-picker">
           <button type="button" class="app-trigger" id="download-picker-btn" aria-haspopup="true" aria-expanded="false" aria-controls="download-picker-menu">
@@ -403,7 +405,7 @@
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <div class="app-menu" id="download-picker-menu" role="menu" aria-label="Choose download package" hidden>
-            <a class="app-option is-suggested" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64-setup.exe">
+            <a class="app-option is-suggested" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64-setup.exe">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
               </span>
@@ -412,7 +414,7 @@
                 <small id="suggested-win-label">Suggested for your device (NSIS)</small>
               </span>
             </a>
-            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64.msi">
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.msi">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
               </span>
@@ -421,7 +423,7 @@
                 <small>Per-machine / enterprise installer</small>
               </span>
             </a>
-            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               </span>
@@ -459,7 +461,7 @@
             </a>
           </div>
         </div>
-        <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.0" target="_blank" rel="noopener">Releases v0.5.0 &amp; SHA256 ↗</a>
+        <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.6.0" target="_blank" rel="noopener">Releases v0.6.0 &amp; SHA256 ↗</a>
       </div>
       <p class="sub">The macOS preview is ad hoc signed and has yet to be notarized by Apple. <a href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.1-macos-preview.2">Preview release notes and SHA-256</a></p>
 
@@ -484,7 +486,7 @@
           </div>
         </div>
       </div>
-      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
+      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.6.0">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
       <div class="warn"><strong>The first time</strong>, Windows may say "Windows protected your PC". This happens with new apps that don't have a digital signature yet. Click <strong>More info › Run anyway</strong>.</div>
 
       <h3 style="margin-top:44px">After you install</h3>
@@ -540,7 +542,7 @@
       <h2>What's next</h2>
       <p class="sub">QuotaDesk runs on Tauri 2 + Rust. The Windows version and macOS preview are available, with Linux on the roadmap.</p>
       <div class="cards">
-        <div class="card"><span class="tag">Now · v0.5.0</span><p>Windows 10 and 11 in Tauri 2 + Rust, with NSIS/MSI installers, Retro look, instant edge bar and Turing Simulator.</p></div>
+        <div class="card"><span class="tag">Now · v0.6.0</span><p>Windows 10 and 11 in Tauri 2 + Rust, with NSIS/MSI installers, Retro look, instant edge bar and Turing Simulator.</p></div>
         <div class="card"><span class="tag">Next</span><p>Linux: panel, tray icon and AppImage / .deb packages on major desktop environments.</p></div>
         <div class="card"><span class="tag">Preview</span><p>macOS: menu bar icon and panel on Apple Silicon and Intel Macs.</p></div>
       </div>
