@@ -50,6 +50,13 @@ pub fn validate_existing_profile(database_path: &Path) -> Result<(), String> {
     .map_err(|error| {
         format!("Não foi possível identificar o perfil local do QuotaDesk: {error}")
     })?;
+    // The first run was interrupted before creating anything; there is no profile to protect.
+    let objects: i64 = connection
+        .query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0))
+        .map_err(|error| format!("O banco local do QuotaDesk não pôde ser lido: {error}"))?;
+    if objects == 0 {
+        return Ok(());
+    }
     let profile = read_profile(&connection)?;
     if profile != EXPECTED_PROFILE {
         return Err(
@@ -238,6 +245,21 @@ mod tests {
             .query_row("SELECT value FROM fixture", [], |row| row.get(0))
             .unwrap();
         assert_eq!(value, "current-config");
+    }
+
+    #[test]
+    fn a_first_run_interrupted_before_the_schema_can_start_again() {
+        let directories = TemporaryDirectories::new();
+        fs::create_dir_all(directories.destination()).unwrap();
+        let path = directories.destination().join(DATABASE_FILE);
+        fs::write(&path, b"").unwrap();
+        validate_existing_profile(&path).unwrap();
+        // A database with content but without the marker is still someone else's.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE other (value TEXT);")
+            .unwrap();
+        assert!(validate_existing_profile(&path).is_err());
     }
 
     #[test]

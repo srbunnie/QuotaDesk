@@ -6,9 +6,10 @@ A janela flutuante usa a placa e os sprites reais do Loft. Ela abre perto da ban
 
 O cadastro de conexões também já usa o armazenamento local: métodos de cobrança são conexões distintas, para permitir assinatura e API simultâneas.
 
-A cota do Claude por assinatura vem de duas fontes locais, combinadas como no WinForms:
+A cota do Claude por assinatura vem do comando oficial `/usage` do Claude Code 2.1.273 ou mais novo, em modo seguro, a cada 5 minutos (1 depois de uma falha). A consulta não precisa de terminal, não chama modelos e não gasta cota. Se o CLI informar qualquer consumo, ela fica suspensa até o app reabrir. Três fontes locais servem de apoio, nesta ordem:
 
-1. **Linha de status do Claude Code (exata):** depois de cada resposta numa sessão no terminal, o Claude Code passa ao script `claude-statusline.ps1` os limites da conta, com percentual e horário de renovação de 5 h e da semana. O script grava só esses números, com o horário da leitura, em `claude-limits.json` na pasta do perfil. Não lê credenciais e não envia nada. O app mantém uma cópia do script na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`). Para ativar, acrescente ao `~/.claude/settings.json`:
+1. **Cache do T3 Code (opcional):** só a seção de limites do perfil padrão, quando **Usar cota do T3 Code** está ligado.
+2. **Linha de status do Claude Code:** depois de cada resposta numa sessão no terminal, o Claude Code passa ao script `claude-statusline.ps1` os limites da conta, com percentual e horário de renovação de 5 h e da semana. O script grava só esses números, com o horário em que rodou, em `claude-limits.json` na pasta do perfil. Uma sessão parada pode repetir um número antigo. Não lê credenciais e não envia nada. O app mantém uma cópia do script na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1`). Para ativar, use **Configurar linha de status** em **Contas › Mais opções**, ou acrescente ao `~/.claude/settings.json`:
 
    ```json
    "statusLine": { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\<seu-usuario>\\AppData\\Local\\com.quotadesk.opensource.dev\\claude-statusline.ps1\"" }
@@ -21,9 +22,9 @@ A cota do Claude por assinatura vem de duas fontes locais, combinadas como no Wi
    ```
 
    A leitura vale como atual por 30 minutos.
-2. **Histórico do app Claude de desktop:** amostras a cada ~15 minutos, gravadas só enquanto o app está aberto, sem horário de renovação. Serve de reserva.
+3. **Histórico do app Claude de desktop:** amostras a cada ~15 minutos, gravadas só enquanto o app está aberto, sem horário de renovação.
 
-Vence a leitura mais recente. Quando o histórico é mais novo, ele é mostrado, mas mantém o horário de renovação exato que a linha de status conhece. Uma janela já renovada é descartada até a próxima leitura. Os percentuais ficam só em memória, com cache de 45 segundos. O botão **Verificar** consulta localmente Codex, Claude por assinatura e Antigravity. No Windows, credenciais Anthropic são protegidas com DPAPI; o teste dessa API só ocorre quando acionado pelo usuário.
+Vale a consulta oficial e, se ela passar de 10 minutos, a primeira da lista com uma leitura mais nova que isso. Sem leitura recente, o cartão pode mostrar a última leitura local disponível. Uma fonte nunca completa outra. Só a consulta oficial e o cache do T3 Code vão para os agentes. Uma janela já renovada é descartada até a próxima leitura. Os percentuais das fontes locais ficam só em memória, com cache de 45 segundos. **Verificar agora** consulta a conta na hora. No Windows, credenciais Anthropic são protegidas com DPAPI; o teste dessa API só ocorre quando acionado pelo usuário.
 
 O estado em tempo real do Claude Code usa hooks HTTP locais em `127.0.0.1:32871`. Para ativá-los, mescle o objeto `hooks` de [claude-code-hooks.template.json](claude-code-hooks.template.json) no `~/.claude/settings.json` (no Windows, `%USERPROFILE%\.claude\settings.json`), preservando as demais configurações e hooks já existentes; reinicie o Claude Code depois. O Tauri guarda em memória apenas o estado resumido, o nome curto do projeto e o tipo de espera. Prompts, caminhos completos e argumentos de ferramentas são descartados. Se a edição do QuotaDesk WinForms estiver aberta ao mesmo tempo, ela pode ocupar a mesma porta; use apenas uma edição enquanto valida os hooks.
 
@@ -31,44 +32,49 @@ Nas configurações, **Avisos** controla as notificações locais quando uma ses
 
 O intervalo de consulta dos providers pode ser ajustado localmente para 15, 30 ou 60 segundos, reduzindo as leituras periódicas. A preferência fica no arquivo local de configurações; a cadência de oito segundos da tela Turing e os caches próprios de cada provider não mudam.
 
-Também é possível solicitar uma atualização imediatamente pelo botão ↻ na janela ou com F5, como no WinForms. A ação relê Codex, Claude e Antigravity nas fontes locais. Magnific, OpenRouter e o status público do Figma mantêm seus caches próprios para evitar consultas remotas repetidas.
+Com o painel oculto, o app continua lendo as assinaturas exibidas no painel, para alimentar a bandeja, o histórico e os avisos de renovação. Com **Permitir consulta** ligado, todas as contas ativas são lidas em um ritmo próprio, com o painel aberto ou não, mesmo as de cartões escondidos.
 
-Providers ocultos nas configurações não iniciam consultas periódicas de cota/status remoto. Ao reexibir um provider, o QuotaDesk atualiza os dados visíveis; se a Turing estiver ativa, a leitura local de atividade do Antigravity continua para animar a sala voxel.
+Também é possível solicitar uma atualização imediatamente pelo botão ↻ na janela ou com F5, como no WinForms. A ação relê Codex, Claude e Antigravity nas fontes locais. O OpenRouter e o status público do Figma mantêm seus caches próprios para evitar consultas remotas repetidas.
 
-Uma conexão local do Antigravity permite consultar cotas e atividade do servidor loopback do próprio aplicativo; a atividade alimenta a pose do escritório voxel. A descoberta usa processo/porta locais, mantém o token CSRF apenas em memória durante a consulta, não segue redirects e limita a resposta a 4 MiB. Os grupos de modelos podem ser alternados no cartão e a escolha fica salva nas preferências locais, com troca automática para o grupo cujo uso aumentou fora dos 30 minutos após uma escolha manual.
+A consulta periódica de cotas inclui os provedores do painel visível e os selecionados em uma saída Turing ativa. Ao reexibir o painel, o QuotaDesk atualiza os dados visíveis. Os caches dos provedores continuam limitando a frequência de consulta das fontes.
+
+No Windows, o QuotaDesk lê as cotas do Antigravity com o comando oficial `agy usage --json`. O cartão mostra os grupos e janelas quando a CLI retorna uma leitura. Os grupos de modelos podem ser alternados no cartão e a escolha fica salva nas preferências locais, com troca automática para o grupo cujo uso aumentou fora dos 30 minutos após uma escolha manual.
 
 O cartão Figma consulta somente o componente público “Figma Agent” na página de status oficial, no máximo uma vez por hora (ou a cada cinco minutos após falha). Essa consulta revela ao serviço do Figma apenas o acesso usual à página pública; não envia conta, credenciais ou dados de uso. Créditos individuais e execução de tarefas não são expostos por essa API.
 
-Magnific e OpenRouter usam OAuth/MCP iniciado pelo botão Conectar da conexão local. O retorno OAuth escuta apenas `127.0.0.1`, a URL de autorização precisa ser HTTPS e os únicos métodos chamados são `account_balance` e `get-credits`. Tokens OAuth ficam criptografados por DPAPI na linha SQLite da conexão; o saldo Magnific fica em cache por 15 minutos e o OpenRouter por 1 hora. Atualizações de fundo não iniciam login nem chamam modelos.
+O OpenRouter usa OAuth no navegador e consulta somente saldo pelo MCP oficial. Magnific, Cursor, Kimi Code e OpenCode Go estão pausados.
 
-A tela Turing 3,5 polegadas pode ser ativada em Configurações › Monitores (“Segunda tela”). O Tauri localiza o dispositivo serial CH340 e envia uma composição 320×480 RGB565 com apenas os escritórios voxel dos providers visíveis, em páginas de até três salas. Só há paginação quando mais de três providers estão visíveis. O passo de animação é 125 ms e a composição só é recodificada quando a pose muda (a cada sete passos, cerca de 875 ms); quadros iguais não geram tráfego serial e mudanças pequenas são agrupadas em blocos de 16 px, com quadro completo quando mais de 60% mudou. Uma falha pausa novas tentativas por cinco segundos; o botão de busca tenta imediatamente. As páginas continuam alternando a cada oito segundos. Nas configurações é possível consultar a conexão, procurar a tela novamente e selecionar retrato ou paisagem. A tela não recebe dashboard. A conexão é local e fica desligada por padrão.
+A tela Turing 3,5 polegadas pode ser ativada em Configurações › Tela USB. O Tauri localiza o dispositivo serial CH340 e envia uma composição 320×480 RGB565 com apenas os escritórios voxel dos providers visíveis, em páginas de até três salas. Só há paginação quando mais de três providers estão visíveis. O passo de animação é 125 ms e a composição só é recodificada quando a pose muda (a cada sete passos, cerca de 875 ms); quadros iguais não geram tráfego serial e mudanças pequenas são agrupadas em blocos de 16 px, com quadro completo quando mais de 60% mudou. Uma falha pausa novas tentativas por cinco segundos; o botão de busca tenta imediatamente. As páginas continuam alternando a cada oito segundos. Nas configurações é possível consultar a conexão, procurar a tela novamente e selecionar retrato ou paisagem. A tela não recebe dashboard. A conexão é local e fica desligada por padrão.
 
 ## Configurações
 
-As configurações têm seis abas, com uma opção por linha:
+Na primeira abertura, um assistente de três passos mostra quais ferramentas existem no computador, lê a cota de cada uma escolhida e oferece a inicialização com o Windows. Fechar no X equivale a **Configurar depois**. Para abri-lo de novo, use **Configurações › Contas › Refazer a configuração inicial**.
 
-- **Geral:** sempre no topo, fixar posição, iniciar com o sistema, exibir menu superior (desligado, o menu aparece ao passar o mouse no topo) e minimizar para a bandeja.
-- **Conexões:** liga/desliga e ordem de cada ferramenta, com estado em linguagem simples e o botão **Conectar** quando falta conexão; clima; e **Conexões avançadas** (verificar, reinstalar, editar, remover, chave de API, outra conta e guia para adicionar provedor).
-- **Monitores:** resolução (Desktop ou Compacto, F11), segunda tela USB e barra lateral (liga/desliga, monitor e borda).
-- **Aparência:** visual do painel (Escritório, Retrô ou Só os cartões), plano de fundo, animações, estilo e fixação da barra lateral, escala (80% a 120%, por zoom nativo do WebView), brilho das bordas e fontes.
-- **Avisos:** som, pendências do Claude Code e renovação de cota.
-- **Dados:** atualização automática, atualizar agora e última atualização.
+As configurações têm sete seções.
+
+- **Contas** reúne tudo sobre as contas: estado, última leitura válida e uma ação principal por conta. O resto fica em **Mais opções**. **Verificar agora** consulta a conta e atualiza o cartão. O intervalo de consulta, os horários de leitura e as [cotas para agentes](../../docs/docs/md/agent-quotas.md) também ficam aqui. Novas conexões de Cursor, Kimi, OpenCode Go e Magnific estão desativadas; as antigas podem ser removidas.
+- **Cartões** controla quais ferramentas aparecem e em que ordem, por arraste ou pelas setas no controle de ordem. Também controla a exibição das janelas de cinco horas, semanais, créditos e custo de API.
+- **Janela** reúne o comportamento da janela, a inicialização com o Windows, o tamanho do painel e a barra lateral.
+- **Tela USB** reúne a conexão da Turing, a prévia, a orientação, a página, a escala e os provedores exibidos.
+- **Aparência** controla o escritório, as animações, a escala e a tipografia.
+- **Avisos** controla som, pendências do Claude Code e renovação de cota.
+- **Sobre** mostra a versão, o canal e o commit quando informados durante a compilação. **Copiar diagnóstico** gera um resumo técnico sem dados da conta; nada é enviado. **Verificar atualização** compara a versão instalada com a última release estável publicada.
 
 ## Cartões
 
-O botão "⋯" de cada cartão abre o menu da ferramenta:
+O botão "⋯" abre o menu da ferramenta. Use as setas para navegar, Enter para acionar e Escape para devolver o foco ao botão.
 - **Ações:** atualizar o consumo, conectar ou trocar conta, como conectar, pendências e próximo grupo ou ferramenta.
 - **Nível visual:** só ícone, ícone e estado, ou dados completos.
 - **Janelas visíveis:** 5 horas e semanal.
 - **Ocultar a ferramenta.**
 
+O **Histórico de uso** de um cartão oferece um gráfico e a opção **Amostras em tabela**, com horários e valores paginados.
+
 As escolhas ficam salvas no perfil. As barras mostram um marcador de ritmo: onde o uso estaria se a cota fosse gasta por igual até a renovação. No visual Retrô, cada cartão mostra uma janela grande (as bolinhas alternam entre 5 h e semanal), a outra numa barra fina e a caixa "RENOVA EM".
 
-## Clima (opcional)
+## Clima
 
-Em Configurações › Conexões › Clima, a pessoa busca a cidade pelo nome, em qualquer lugar do planeta, e escolhe na lista (com estado e país, para separar homônimos). Também pode digitar coordenadas (`-23.55, -46.63`), que são salvas sem passar pela busca. Escolher o local liga o clima; o interruptor desliga. A temperatura pode ser em °C ou °F. Com o clima ligado, as janelas do escritório mostram o tempo real: nuvens pela cobertura, garoa, chuva, tempestade com relâmpago, neve e neblina, sobre o céu da hora do dia.
-
-O serviço é gratuito e sem conta: a busca usa a Geocoding API do Open-Meteo, e a previsão usa o Open-Meteo. Se ele responder com sobrecarga, o app tenta de novo uma vez e então usa o MET Norway (`api.met.no`). Os dados de ambos são CC BY 4.0. Só saem do computador o nome digitado na busca e, a cada 30 minutos, as coordenadas arredondadas a duas casas (cerca de 1 km). O pedido ao MET Norway leva um User-Agent com o nome do app e o endereço do repositório, sem dado pessoal.
+A previsão online está pausada. A cena continua usando a hora local. Local e unidade continuam guardados no perfil.
 
 ## Barra lateral
 
@@ -83,7 +89,15 @@ Pelo botão direito sobre a barra, um menu permite mantê-la aberta, abrir o pai
 
 A aplicação usa o identificador Tauri `com.quotadesk.opensource.dev` e mantém o banco SQLite e as preferências no diretório de dados local do usuário (no Windows, `%LOCALAPPDATA%\com.quotadesk.opensource.dev`). Nenhum dado do QuotaDesk WinForms ou de outra edição é copiado ou importado. Na primeira execução desta versão, os dados da edição Tauri vindos do diretório anterior só são copiados quando o banco confirma o perfil `opensource-dev`; a origem é preservada e uma pasta de destino já existente nunca é sobrescrita. Não há telemetria nem sincronização remota.
 
-Ao ocultar a janela, o app pausa animação e consultas de cota, saldo e estado público. O receptor local de hooks continua ativo para registrar, apenas em memória, transições de sessão do Claude Code. Se a tela Turing estiver ligada, continua atualizando atividade local e quadros voxel; ao reabrir a janela, atualiza os providers imediatamente.
+Ao ocultar a janela, o app pausa a animação do painel e as consultas frequentes. Uma coleta mais espaçada mantém o ícone da bandeja e o histórico em dia: Codex e Claude a cada 2 minutos, Antigravity e OpenRouter a cada 5. Com **Permitir consulta** ligado, as contas que os agentes veem seguem um ritmo próprio, em [Cotas do QuotaDesk para agentes](quota-reader/README.md), e os agentes podem pedir uma leitura antes da hora. A Turing ativa segue recebendo atividade, cotas dos provedores selecionados e quadros. O receptor local de hooks mantém em memória as transições de sessão do Claude Code. Ao reabrir a janela, o app atualiza os provedores do painel.
+
+## Validação das mudanças no desktop
+
+Execute `npm run test:ui` e `scripts/test-windows.ps1` a partir de `apps/desktop`. O comando `npm run test:ui:windows` usa Edge local e respostas simuladas para verificar abas, nomes acessíveis, retorno de foco no menu e paginação do histórico. Para indicar outro executável Edge, defina `QDESK_EDGE_PATH`.
+
+O empacotador do Windows preenche o commit pelo Git e usa o canal `local`, ou `local-modificada` se houver mudanças sem commit. Para publicar, defina `QDESK_CHANNEL` (por exemplo, `stable` ou `beta`). Em outros builds, forneça também `GIT_COMMIT` ou `GITHUB_SHA`; sem eles, o campo aparece como indisponível.
+
+Os contratos de consulta pela CLI e pelo MCP estão no [README do leitor](quota-reader/README.md).
 
 ## Executar localmente
 
@@ -146,7 +160,9 @@ O pacote Windows com a opção de inicialização automática usa:
 npm run build:windows
 ```
 
-Esse comando ativa a feature `windows-autostart`. A preferência é gravada somente no Registro do usuário atual; `npm run dev` e o build padrão não expõem nem alteram a inicialização. Os instaladores também têm ações para limpar essa entrada ao desinstalar.
+Para gerar os pacotes de distribuição (ZIP portátil, NSIS e MSI), use `npm run package:windows`. Ele compila também o `quotadesk-cli.exe` e o inclui nos três, ao lado do `QuotaDesk.exe`.
+
+`build:windows` ativa a feature `windows-autostart`. A preferência é gravada somente no Registro do usuário atual; `npm run dev` e o build padrão não expõem nem alteram a inicialização. Os instaladores também têm ações para limpar essa entrada ao desinstalar.
 
 Os bundles Windows incluem o instalador WebView2 offline: a instalação do QuotaDesk não precisa baixar componentes da rede. O WebView2 só é executado pelo instalador se ainda não estiver presente; essa opção deixa os pacotes maiores (aproximadamente 291 MiB para MSI e 293 MiB para NSIS neste build). O runtime oficial é obtido durante a compilação. O NSIS instala no perfil do usuário e não requer elevação; o MSI segue o escopo `perMachine` padrão do Tauri e requer administrador. Em ambos os casos, banco e credenciais permanecem isolados no perfil local de cada usuário.
 
@@ -154,13 +170,11 @@ O script `prepare-assets.mjs` copia para `ui/assets` o manifest, a placa e as po
 
 ## Provedores, onboarding e consistência de cota
 
-- **Novos provedores somente leitura:** além de Codex, Claude Code, Antigravity, Magnific, OpenRouter e Figma, a versão desktop em Tauri inclui leitores de cota para **Cursor**, **Kimi Code** e **OpenCode Go**, com armazenamento seguro de credenciais por plataforma (`credential_store.rs`: DPAPI no Windows, Keychain no macOS e Secret Service no Linux).
-- **Antigravity 2.34+:** passa a ler o arquivo de descoberta local `%USERPROFILE%\.gemini\antigravity\daemon\hub_<porta>.json` validando PID e porta ativa em `127.0.0.1`, mantendo o token apenas em memória (`zeroize`).
 - **Onboarding e saída:** tela de boas-vindas na primeira execução para escolher os provedores visíveis e diálogo de saída com opção de iniciar com o Windows.
-- **Consistência e frescor de cota:** cada leitura registra `checked_at`, `last_attempt_at` e `source_updated_at`; o botão de atualização exibe anel de progresso, os cartões priorizam janelas de 5 h e semanais, e a tela Turing 3,5" exibe clima + temperatura ao lado do horário e LEDs de frescor da leitura.
+- **Consistência e frescor de cota:** cada leitura registra `checked_at`, `last_attempt_at` e `source_updated_at`; o botão de atualização exibe anel de progresso, os cartões priorizam janelas de 5 h e semanais, e a tela Turing 3,5 polegadas exibe horário e indicadores de frescor da leitura.
 
 ## Estado da paridade Windows — 2026-11-26
 
-A janela do Loft está disponível como flyout local com layouts completo/compacto, página de três providers alinhada às salas voxel, largura de 340/600/888 px segundo a quantidade configurada e posicionamento corrigido para usar as dimensões novas após redimensionar. As configurações estão separadas em Geral, Aparência, Avisos, Dados e Ferramentas e mostram a versão/build. Cards preservam dados desconhecidos como `--`; clique/teclado alterna o resumo de quota com a indicação de ritmo apenas quando há reset e duração que permitam estimar.
+A janela do Loft está disponível como flyout local com layouts completo/compacto, página de três providers alinhada às salas voxel, largura de 340/600/888 px segundo a quantidade configurada e posicionamento corrigido para usar as dimensões novas após redimensionar. As opções de atualização do painel ficam em Contas. A versão e a compilação aparecem em Sobre. Cards preservam dados desconhecidos como `--`; clique/teclado alterna o resumo de quota com a indicação de ritmo apenas quando há reset e duração que permitam estimar.
 
 A validação Windows da UI usou uma identidade de smoke temporária e um banco local independente. O teste final passou 16 casos de UI e 60 casos Rust. Conta de provider real e tela Turing física não foram usadas; consulte [MIGRATION_STATUS.md](MIGRATION_STATUS.md) para os resultados e limites da validação.

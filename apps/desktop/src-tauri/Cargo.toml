@@ -1,6 +1,6 @@
 [package]
 name = "quotadesk-desktop"
-version = "0.5.1"
+version = "0.6.0"
 description = "Desktop monitor for AI provider quotas and activity"
 license = "MIT"
 edition = "2024"
@@ -36,7 +36,11 @@ rmcp = { version = "=3.13.0", default-features = false, features = ["auth", "cli
 tokio = { version = "1", features = ["io-util", "net", "process", "sync", "time"] }
 zeroize = "1"
 async-trait = "0.1"
+quotadesk-quota-reader = { path = "../quota-reader", default-features = false }
 tauri-plugin-notification = { version = "2", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
@@ -48,6 +52,7 @@ tempfile = "3"
 auto-launch = { version = "0.6", optional = true }
 winreg = { version = "0.56", optional = true }
 serialport = { version = "4", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -55,5 +60,4 @@ serialport = { version = "4", default-features = false }
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

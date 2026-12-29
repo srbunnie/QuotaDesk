@@ -2967,12 +2967,13 @@ dependencies = [
 
 [[package]]
 name = "quotadesk-desktop"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "auto-launch",
  "base64 0.23.1",
  "png",
+ "quotadesk-quota-reader",
  "reqwest",
  "rmcp",
  "rusqlite",
@@ -2988,8 +2989,23 @@ dependencies = [
  "time",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
  "winreg",
  "zeroize",
+]
+
+[[package]]
+name = "quotadesk-quota-reader"
+version = "0.6.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

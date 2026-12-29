@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, parseCoordinates, quotaDetailText, transitionPanelState } from "../ui/monitor-model.js";
+import { createAnswerOrder, buildMonitorModel, buildQuotaRows, formatTemperature, isSettingsPageVisible, isUsableOffice, parseCoordinates, quotaDetailText, transitionPanelState } from "../ui/monitor-model.js";
 
 const providers = [
   { id: "codex", label: "Codex" },
@@ -102,6 +102,11 @@ test("quota details handle absent, newly started, and expired reset windows", ()
     "Ritmo indisponível · janela recém-iniciada");
   assert.equal(quotaDetailText({ status: "expired", label: "5 horas", usedPercent: 20, resetAt: 1_700_000_000 }, 1_800_000_000),
     "Renovação pendente · aguardando uma nova leitura");
+  // The same window predicts its end when current and never when the reading is old.
+  const row = { label: "5 horas", usedPercent: 20, resetAt: 1_800_007_200 };
+  assert.match(quotaDetailText({ ...row, status: "available" }, 1_800_000_000), /Neste ritmo, sobram/);
+  assert.equal(quotaDetailText({ ...row, status: "stale" }, 1_800_000_000),
+    "Renova em 2h 00min · leitura antiga, sem previsão");
 });
 
 test("panel controls change only their own state and hide/show preserve preferences", () => {
@@ -136,4 +141,46 @@ test("temperature follows the chosen unit without inventing a value", () => {
   assert.equal(formatTemperature(22.4, "f"), "72°F");
   assert.equal(formatTemperature(-40, "f"), "-40°F");
   assert.equal(formatTemperature(null, "c"), "--°C");
+});
+
+test("a damaged scene file is refused even when it is valid JSON", () => {
+  const room = { id: "codex", room: [0, 363], screen: [230, 77.8, 73.2, 50.5] };
+  const good = { height: 224, floorY: 206, providers: [room, { id: "claude", room: [363, 363] }] };
+  assert.equal(isUsableOffice(good), true);
+  for (const bad of [null, [], {}, { ...good, height: "224" }, { ...good, providers: null }, { ...good, providers: [room] },
+    { ...good, providers: [room, {}] }, { ...good, providers: [room, null] }, { ...good, providers: [room, { room: [363] }] },
+    { ...good, providers: [room, { room: [363, 363], screen: [1] }] }]) {
+    assert.equal(isUsableOffice(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("an answer that left the app earlier never replaces a later one, whatever the order of the questions", () => {
+  const order = createAnswerOrder();
+  // Without numbers, the last question wins.
+  const [first, second] = [order.ask("codex"), order.ask("codex")];
+  assert.equal(second(), "show");
+  assert.equal(first(), "old");
+  // A long reading asked first ends with the new number; the quick answer had the old one.
+  const [long, quick] = [order.ask("codex"), order.ask("codex")];
+  assert.equal(quick(5), "show");
+  assert.equal(long(6), "show");
+  // The same two answers, delivered the other way round.
+  const [longer, quicker] = [order.ask("codex"), order.ask("codex")];
+  assert.equal(longer(8), "show");
+  assert.equal(quicker(7), "old");
+  // An old question that failed says nothing about what came after it; a new failure counts.
+  const failed = order.ask("codex");
+  assert.equal(order.ask("codex")(9), "show");
+  assert.equal(failed(), "old");
+  // An answer asked before the failure may be from before it too: it only counts once confirmed.
+  const late = order.ask("codex");
+  assert.equal(order.ask("codex")(), "show");
+  assert.equal(late(10), "confirm");
+  assert.equal(late(8), "old");
+  assert.equal(order.ask("codex")(11), "show");
+  const beforeAnything = order.ask("figma");
+  assert.equal(order.ask("figma")(), "show");
+  assert.equal(beforeAnything(12), "confirm");
+  // Each provider has its own order.
+  assert.equal(order.ask("claude")(1), "show");
 });

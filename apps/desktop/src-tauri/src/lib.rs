@@ -17,19 +17,27 @@ use tauri::{
 };
 
 mod antigravity;
+#[cfg(test)]
+#[path = "../build_metadata.rs"]
+mod build_metadata;
 mod claude;
 mod claude_hooks;
+mod claude_usage;
 mod codex;
+mod codex_projection;
+mod codex_rpc;
 mod connections;
 mod credential_store;
-mod cursor;
+mod diagnostics;
 mod figma;
 mod history;
-mod kimi;
+mod local_tools;
 mod mcp;
-mod opencode;
+mod panel_position;
+mod panel_watch;
 mod profile_storage;
 mod provider_core;
+mod quota_export;
 mod renewals;
 mod startup;
 mod turing;
@@ -133,17 +141,55 @@ struct WindowPreferences {
 }
 
 struct WindowPreferencesState {
+    file: Arc<PreferencesFile>,
+}
+
+struct PreferencesFile {
     preferences: Mutex<WindowPreferences>,
     path: PathBuf,
-    last_saved: Mutex<Instant>,
+    saving: Mutex<()>,
+    save_queued: AtomicBool,
+}
+
+impl PreferencesFile {
+    fn lock(&self) -> MutexGuard<'_, WindowPreferences> {
+        self.preferences
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Replaces the file in one step, so a crash or power cut never leaves half of it.
+    fn save(&self) -> Result<(), String> {
+        let _saving = self
+            .saving
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let contents =
+            serde_json::to_vec_pretty(&*self.lock()).map_err(|error| error.to_string())?;
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let pending = self.path.with_extension("tmp");
+        fs::File::create(&pending)
+            .and_then(|mut file| {
+                std::io::Write::write_all(&mut file, &contents)?;
+                file.sync_all()
+            })
+            .and_then(|()| fs::rename(&pending, &self.path))
+            .map_err(|error| error.to_string())
+    }
 }
 
 impl WindowPreferencesState {
     fn new(path: PathBuf) -> Self {
-        let mut preferences: WindowPreferences = fs::read_to_string(&path)
-            .ok()
-            .and_then(|contents| serde_json::from_str(&contents).ok())
-            .unwrap_or_default();
+        let mut preferences: WindowPreferences = match fs::read(&path) {
+            Ok(contents) => serde_json::from_slice(&contents).unwrap_or_else(|_| {
+                // The next save would erase it; keep what can still be recovered by hand.
+                let _ = fs::rename(&path, path.with_extension("invalid.json"));
+                WindowPreferences::default()
+            }),
+            Err(_) => WindowPreferences::default(),
+        };
         if preferences.schema_version < 1 {
             // The first Loft prototype used a full-size window and saved its position.
             preferences.x = None;
@@ -254,60 +300,47 @@ impl WindowPreferencesState {
             normalize_refresh_interval(preferences.refresh_interval_seconds).unwrap_or(15);
         preferences.schema_version = 14;
         Self {
-            preferences: Mutex::new(preferences),
-            path,
-            last_saved: Mutex::new(Instant::now() - Duration::from_secs(1)),
+            file: Arc::new(PreferencesFile {
+                preferences: Mutex::new(preferences),
+                path,
+                saving: Mutex::new(()),
+                save_queued: AtomicBool::new(false),
+            }),
         }
     }
 
     fn lock(&self) -> MutexGuard<'_, WindowPreferences> {
-        self.preferences
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.file.lock()
     }
 
     fn save(&self) -> Result<(), String> {
-        let contents =
-            serde_json::to_vec_pretty(&*self.lock()).map_err(|error| error.to_string())?;
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        fs::write(&self.path, contents).map_err(|error| error.to_string())
+        self.file.save()
     }
 
+    /// For window events, which run on the interface thread: moves are gathered for a moment
+    /// and written elsewhere, always ending with the last position.
     fn remember_position(&self, x: i32, y: i32) {
-        {
-            let mut preferences = self.lock();
-            if preferences.x == Some(x) && preferences.y == Some(y) {
-                return;
-            }
-            preferences.x = Some(x);
-            preferences.y = Some(y);
+        if !self.set_position(x, y) || self.file.save_queued.swap(true, Ordering::AcqRel) {
+            return;
         }
-        let should_save = self
-            .last_saved
-            .lock()
-            .map(|mut last_saved| {
-                if last_saved.elapsed() >= Duration::from_millis(400) {
-                    *last_saved = Instant::now();
-                    true
-                } else {
-                    false
-                }
-            })
-            .unwrap_or(true);
-        if should_save {
-            let _ = self.save();
-        }
+        let file = Arc::clone(&self.file);
+        tauri::async_runtime::spawn_blocking(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            file.save_queued.store(false, Ordering::Release);
+            let _ = file.save();
+        });
     }
 
-    fn remember_position_now(&self, x: i32, y: i32) {
-        {
-            let mut preferences = self.lock();
-            preferences.x = Some(x);
-            preferences.y = Some(y);
+    /// False when nothing changed.
+    fn set_position(&self, x: i32, y: i32) -> bool {
+        if panel_position::is_minimized(x, y) {
+            return false;
         }
-        let _ = self.save();
+        let mut preferences = self.lock();
+        let changed = (preferences.x, preferences.y) != (Some(x), Some(y));
+        preferences.x = Some(x);
+        preferences.y = Some(y);
+        changed
     }
 
     fn remember_pin(&self, pinned: bool) -> Result<(), String> {
@@ -579,7 +612,7 @@ impl WindowPreferencesState {
             .as_ref()
             .is_some_and(|value| value.chars().count() > 80 || value.chars().any(char::is_control))
         {
-            return Err("Nome do grupo Antigravity invÃ¡lido".into());
+            return Err("Nome do grupo Antigravity inválido".into());
         }
         self.lock().antigravity_group = group.clone();
         self.save()?;
@@ -833,6 +866,24 @@ struct TrayGaugeInput {
     remaining: Option<f64>,
     state: String,
     density: String,
+    /// The balance is the last known one, not a current reading.
+    #[serde(default)]
+    stale: bool,
+}
+
+const STALE_GAUGE_RGB: (u8, u8, u8) = (104, 110, 150);
+/// `NOTIFYICONDATAW.szTip` holds 128 UTF-16 units including the terminator, which the tray
+/// library does not add when the text fills the buffer.
+const TRAY_TOOLTIP_LIMIT: usize = 127;
+
+fn fit_tray_tooltip(text: &str) -> String {
+    let mut units = 0;
+    text.chars()
+        .take_while(|character| {
+            units += character.len_utf16();
+            units <= TRAY_TOOLTIP_LIMIT
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -941,12 +992,14 @@ fn render_tray_icon_rgba(size: u32, gauges: &[TrayGaugeInput]) -> Vec<u8> {
             remaining: Some(100.0),
             state: "idle".into(),
             density: "full".into(),
+            stale: false,
         },
         TrayGaugeInput {
             accent: "#ff6b16".into(),
             remaining: Some(100.0),
             state: "idle".into(),
             density: "full".into(),
+            stale: false,
         },
     ];
     let list = if gauges.is_empty() {
@@ -1013,7 +1066,9 @@ fn render_tray_icon_rgba(size: u32, gauges: &[TrayGaugeInput]) -> Vec<u8> {
                     h = h.max(1);
                 }
                 if h > 0 {
-                    let base = if clamped <= 10.0 {
+                    let base = if gauge.stale {
+                        STALE_GAUGE_RGB
+                    } else if clamped <= 10.0 {
                         (255, 72, 110)
                     } else {
                         accent
@@ -1049,31 +1104,34 @@ fn set_tray_gauges(
         gauges
             .iter()
             .map(|g| format!(
-                "{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}",
                 g.accent,
                 g.remaining.map(|v| format!("{v:.0}")).unwrap_or_default(),
                 g.state,
-                g.density
+                g.density,
+                g.stale
             ))
             .collect::<Vec<_>>()
             .join(";"),
         tooltip.as_deref().unwrap_or("")
     );
-    {
-        let mut last = cache
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *last == key {
-            return Ok(());
-        }
-        *last = key;
+    let mut last = cache
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last == key {
+        return Ok(());
     }
+    // Remembered only once Windows took both, or a momentary failure would freeze the icon.
+    last.clear();
     let rgba = render_tray_icon_rgba(32, &gauges);
-    let _ = tray.set_icon(Some(tauri::image::Image::new_owned(rgba, 32, 32)));
+    tray.set_icon(Some(tauri::image::Image::new_owned(rgba, 32, 32)))
+        .map_err(|_| "Não foi possível atualizar o ícone da bandeja".to_owned())?;
     if let Some(tip) = tooltip {
-        let _ = tray.set_tooltip(Some(tip));
+        tray.set_tooltip(Some(fit_tray_tooltip(&tip)))
+            .map_err(|_| "Não foi possível atualizar a dica da bandeja".to_owned())?;
     }
+    *last = key;
     Ok(())
 }
 
@@ -1082,6 +1140,8 @@ struct AppBuildInfo {
     version: &'static str,
     target: &'static str,
     build_epoch: &'static str,
+    commit: Option<&'static str>,
+    channel: Option<&'static str>,
     startup_setting_available: bool,
 }
 
@@ -1772,6 +1832,8 @@ fn app_build_info() -> AppBuildInfo {
             _ => "Outro",
         },
         build_epoch: env!("QDESK_BUILD_EPOCH"),
+        commit: non_empty_option(env!("QDESK_COMMIT")),
+        channel: non_empty_option(env!("QDESK_CHANNEL")),
         startup_setting_available: cfg!(all(
             windows,
             not(debug_assertions),
@@ -1780,61 +1842,69 @@ fn app_build_info() -> AppBuildInfo {
     }
 }
 
+fn non_empty_option(value: &'static str) -> Option<&'static str> {
+    (!value.is_empty()).then_some(value)
+}
+
 #[tauri::command]
-fn provider_statuses(
-    force: bool,
-    figma: tauri::State<'_, figma::FigmaHealthCache>,
-    claude_hooks: tauri::State<'_, claude_hooks::ClaudeHooks>,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    mcp_cache: tauri::State<'_, mcp::McpQuotaCache>,
-) -> ProviderStatuses {
-    let now = std::time::SystemTime::now();
-    let codex = codex_status(now);
-    let claude_sub_enabled = database.has_enabled_connection("claude", "subscription");
-    let claude_api_enabled = database.has_enabled_connection("claude", "api");
-    let claude_snapshot = if claude_sub_enabled {
-        claude::cached_plan_history(force)
-    } else {
-        codex::QuotaSnapshot::default()
-    };
-    let claude = claude_status(
-        claude_sub_enabled || claude_api_enabled,
-        claude_snapshot,
-        claude_hooks.activity(now),
-    );
-    let (magnific_state, magnific_detail) = mcp_cache.connection_status(&database, "magnific");
-    let (openrouter_state, openrouter_detail) =
-        mcp_cache.connection_status(&database, "openrouter");
-    let providers = vec![
-        codex,
-        claude,
-        ProviderStatus {
-            id: "magnific",
-            name: "Magnific",
-            state: magnific_state,
-            detail: magnific_detail,
-            source: "MCP OAuth · account_balance".into(),
-            updated_at: None,
-        },
-        ProviderStatus {
-            id: "openrouter",
-            name: "OpenRouter",
-            state: openrouter_state,
-            detail: openrouter_detail,
-            source: "MCP OAuth · get-credits".into(),
-            updated_at: None,
-        },
-    ];
-    let mut providers = providers;
-    let health = figma.snapshot();
-    providers.push(figma_status(health));
-    ProviderStatuses {
-        providers,
-        checked_at: now
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    }
+async fn provider_statuses(app: tauri::AppHandle, force: bool) -> Result<ProviderStatuses, String> {
+    let app_for_worker = app.clone();
+    let force_for_worker = force;
+    tauri::async_runtime::spawn_blocking(move || {
+        let figma = app_for_worker.state::<figma::FigmaHealthCache>();
+        let claude_hooks = app_for_worker.state::<claude_hooks::ClaudeHooks>();
+        let database = app_for_worker.state::<connections::LocalDatabase>();
+        let mcp_cache = app_for_worker.state::<mcp::McpQuotaCache>();
+        let force = force_for_worker;
+        let now = std::time::SystemTime::now();
+        let codex = codex_status(now);
+        let claude_sub_enabled = database.has_enabled_connection("claude", "subscription");
+        let claude_api_enabled = database.has_enabled_connection("claude", "api");
+        let claude_snapshot = if claude_sub_enabled {
+            claude::cached_plan_history(force)
+        } else {
+            codex::QuotaSnapshot::default()
+        };
+        let claude = claude_status(
+            claude_sub_enabled || claude_api_enabled,
+            claude_snapshot,
+            claude_hooks.activity(now),
+        );
+        let (openrouter_state, openrouter_detail) =
+            mcp_cache.connection_status(&database, "openrouter");
+        let providers = vec![
+            codex,
+            claude,
+            ProviderStatus {
+                id: "magnific",
+                name: "Magnific",
+                state: "unknown",
+                detail: "Integração pausada".into(),
+                source: "Consulta indisponível".into(),
+                updated_at: None,
+            },
+            ProviderStatus {
+                id: "openrouter",
+                name: "OpenRouter",
+                state: openrouter_state,
+                detail: openrouter_detail,
+                source: "MCP OAuth · get-credits".into(),
+                updated_at: None,
+            },
+        ];
+        let mut providers = providers;
+        let health = figma.snapshot();
+        providers.push(figma_status(health));
+        ProviderStatuses {
+            providers,
+            checked_at: now
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        }
+    })
+    .await
+    .map_err(|_| "Falha ao consultar estados dos provedores".to_owned())
 }
 
 #[tauri::command]
@@ -1850,16 +1920,26 @@ async fn mcp_quota(
     provider_id: String,
     database: tauri::State<'_, connections::LocalDatabase>,
     cache: tauri::State<'_, mcp::McpQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    let snapshot = cache.read_provider(&database, &provider_id).await;
+    export: tauri::State<'_, std::sync::Arc<quota_export::QuotaExport>>,
+) -> Result<codex::QuotaByAccount, String> {
+    let request = (provider_id == "openrouter")
+        .then(|| export.start(quotadesk_quota_reader::Provider::OpenRouter))
+        .flatten();
+    let quota = cache.read_provider(&database, &provider_id).await;
+    if let Some(request) = request {
+        for (connection, snapshot) in &quota.accounts {
+            export.balance(&request, connection, snapshot);
+        }
+    }
     let pid = provider_id.trim().to_ascii_lowercase();
-    history::record_snapshot_in_background(&database, &pid, None, &snapshot);
-    Ok(snapshot)
+    history::record_snapshot_in_background(&database, &pid, None, &quota.card);
+    Ok(quota)
 }
 
 #[tauri::command]
 async fn connect_provider(
     id: String,
+    app: tauri::AppHandle,
     database: tauri::State<'_, connections::LocalDatabase>,
     cache: tauri::State<'_, mcp::McpQuotaCache>,
 ) -> Result<codex::QuotaSnapshot, String> {
@@ -1868,7 +1948,24 @@ async fn connect_provider(
         .into_iter()
         .find(|connection| connection.id == id)
         .ok_or_else(|| "Conexão local não encontrada".to_owned())?;
-    cache.connect(&database, &connection).await
+    let export = app.state::<std::sync::Arc<quota_export::QuotaExport>>();
+    let mut account_change = None;
+    let changing = || {
+        account_change = Some(
+            export.connection_changed(&database, quotadesk_quota_reader::Provider::OpenRouter),
+        );
+        let _ = app.emit("quotadesk:login-changing", &connection.id);
+    };
+    let result = cache.connect(&database, &connection, changing).await;
+    let changed = account_change.is_some();
+    drop(account_change);
+    if changed
+        && let Some(request) = export.start(quotadesk_quota_reader::Provider::OpenRouter)
+        && let Ok(snapshot) = &result
+    {
+        export.balance(&request, &connection.id, snapshot);
+    }
+    result
 }
 
 #[tauri::command]
@@ -1913,71 +2010,175 @@ async fn codex_quota(
     state: tauri::State<'_, codex::CodexQuotaCache>,
     notifications: tauri::State<'_, renewals::RenewalNotifications>,
 ) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("codex", "subscription") {
+    let enabled = || database.has_enabled_connection("codex", "subscription");
+    let Some(()) = while_enabled(enabled, state.refresh_if_due(force, enabled)).await else {
         return Ok(codex::QuotaSnapshot {
             error: Some("Adicione e ative uma conexão de assinatura do Codex".into()),
+            sequence: codex::next_sequence(),
             ..codex::QuotaSnapshot::default()
         });
-    }
-    state.refresh_if_due(force).await;
+    };
     let snapshot = state.snapshot();
-    notifications.observe("codex", "Codex", &snapshot);
-    history::record_snapshot_in_background(&database, "codex", None, &snapshot);
+    let measured = snapshot.without_notice();
+    notifications.observe("codex", "Codex", &measured);
+    history::record_snapshot_in_background(&database, "codex", None, &measured);
     Ok(snapshot)
 }
 
-#[tauri::command]
-async fn cursor_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, cursor::CursorQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("cursor", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do Cursor".into()),
-            ..codex::QuotaSnapshot::default()
-        });
+/// `None` when the connection is off, also if the owner turned it off or removed it during the
+/// reading: the result must not bring the balance back.
+async fn while_enabled<T>(
+    enabled: impl Fn() -> bool,
+    reading: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    if !enabled() {
+        return None;
     }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "cursor", None, &snapshot);
-    Ok(snapshot)
+    let result = reading.await;
+    enabled().then_some(result)
 }
 
-#[tauri::command]
-async fn kimi_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, kimi::KimiQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("kimi", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do Kimi Code".into()),
-            ..codex::QuotaSnapshot::default()
-        });
-    }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "kimi", None, &snapshot);
-    Ok(snapshot)
+/// Which readings a background tick makes. The visible panel makes its own.
+#[derive(Debug, PartialEq)]
+struct BackgroundTick {
+    /// Local files and the Codex app-server: every second minute.
+    quick: bool,
+    /// Sources that start a heavier process or use the network: every fifth minute.
+    slow: bool,
 }
 
-#[tauri::command]
-async fn opencode_quota(
-    force: bool,
-    database: tauri::State<'_, connections::LocalDatabase>,
-    state: tauri::State<'_, opencode::OpenCodeQuotaCache>,
-) -> Result<codex::QuotaSnapshot, String> {
-    if !database.has_enabled_connection("opencode", "subscription") {
-        return Ok(codex::QuotaSnapshot {
-            error: Some("Adicione e ative uma conexão de assinatura do OpenCode Go".into()),
-            ..codex::QuotaSnapshot::default()
-        });
+impl BackgroundTick {
+    fn new(tick: u64, panel_visible: bool) -> Self {
+        // The panel reads everything once as it loads, so the first ticks can wait.
+        Self {
+            quick: !panel_visible && tick % 2 == 1,
+            slow: !panel_visible && tick % 5 == 4,
+        }
     }
-    state.refresh_if_due(force).await;
-    let snapshot = state.snapshot();
-    history::record_snapshot_in_background(&database, "opencode", None, &snapshot);
-    Ok(snapshot)
+}
+
+/// Tells the hidden panel to repaint the tray icon from the caches just filled.
+fn announce_background_reading(app: &tauri::AppHandle, providers: &[&str]) {
+    let _ = app.emit_to("main", "quotadesk:background-reading", providers);
+}
+
+/// An unexpected failure in one reading must not end all the following ones.
+fn start_background_subscription_polling(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let _ = tauri::async_runtime::spawn(poll_subscriptions(app.clone())).await;
+            tokio::time::sleep(quota_export::POLL_INTERVAL).await;
+        }
+    });
+}
+
+async fn poll_subscriptions(app: tauri::AppHandle) {
+    let mut interval = tokio::time::interval(quota_export::POLL_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut checks = tokio::time::interval(quota_export::CHECK_INTERVAL);
+    checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    use quotadesk_quota_reader::Provider;
+    let mut ticks = 0u64;
+    loop {
+        let export = app.state::<std::sync::Arc<quota_export::QuotaExport>>();
+        tokio::select! {
+            _ = interval.tick() => {}
+            _ = checks.tick() => {
+                export.retry();
+                for turn in export.due() {
+                    // What the panel has just read does not put this one off.
+                    match turn.provider {
+                        Provider::Codex => app.state::<codex::CodexQuotaCache>().make_due(),
+                        Provider::Antigravity => {
+                            app.state::<antigravity::AntigravityQuotaCache>().make_due();
+                        }
+                        Provider::OpenRouter => app.state::<mcp::McpQuotaCache>().make_due(),
+                        // `claude_usage` follows the renewals by itself.
+                        Provider::Claude => {}
+                    }
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        read_in_background(app, turn.provider, turn.requested).await;
+                        drop(turn);
+                    });
+                }
+                continue;
+            }
+        }
+        let panel_visible = app
+            .get_webview_window("main")
+            .is_some_and(|window| window.is_visible().unwrap_or(true));
+        let due = BackgroundTick::new(ticks, panel_visible);
+        ticks = ticks.wrapping_add(1);
+        // Hidden or not: the page also draws the tray icon.
+        panel_watch::check_in_background(&app, false);
+        export.poll(&app.state::<connections::LocalDatabase>());
+        let visible = app
+            .state::<WindowPreferencesState>()
+            .snapshot()
+            .visible_providers;
+        let shows = |id: &str| visible.iter().any(|provider| provider == id);
+        for (provider, id, due) in [
+            (Provider::Codex, "codex", due.quick),
+            (Provider::Claude, "claude", due.quick),
+            (Provider::Antigravity, "antigravity", due.slow),
+            (Provider::OpenRouter, "openrouter", due.slow),
+        ] {
+            if due && shows(id) {
+                tauri::async_runtime::spawn(read_in_background(app.clone(), provider, false));
+            }
+        }
+    }
+}
+
+/// One reading of a provider, for whoever is not looking at its card. When it was `requested`,
+/// `claude_usage` does not wait for its own pace either.
+pub(crate) async fn read_in_background(
+    app: tauri::AppHandle,
+    provider: quotadesk_quota_reader::Provider,
+    requested: bool,
+) {
+    use quotadesk_quota_reader::Provider;
+    let id = match provider {
+        Provider::Codex => {
+            let _ = codex_quota(false, app.state(), app.state(), app.state()).await;
+            "codex"
+        }
+        Provider::Claude => {
+            let database = app.state::<connections::LocalDatabase>();
+            let enabled = || database.has_enabled_connection("claude", "subscription");
+            let export = app.state::<std::sync::Arc<quota_export::QuotaExport>>();
+            let reading = read_claude_plan(requested, &export);
+            if let Some(snapshot) = while_enabled(enabled, reading).await {
+                let measured = snapshot.without_notice();
+                app.state::<renewals::RenewalNotifications>().observe(
+                    "claude",
+                    "Claude Code",
+                    &measured,
+                );
+                history::record_snapshot_in_background(&database, "claude", None, &measured);
+            }
+            "claude"
+        }
+        Provider::Antigravity => {
+            let _ = antigravity_quota(false, app.state(), app.state(), app.state()).await;
+            "antigravity"
+        }
+        Provider::OpenRouter => {
+            let _ = mcp_quota("openrouter".into(), app.state(), app.state(), app.state()).await;
+            "openrouter"
+        }
+    };
+    announce_background_reading(&app, &[id]);
+}
+
+async fn read_claude_plan(force: bool, export: &quota_export::QuotaExport) -> codex::QuotaSnapshot {
+    let request = export.start(quotadesk_quota_reader::Provider::Claude);
+    let snapshot = claude::plan_history(force).await;
+    if let Some(request) = request {
+        export.snapshot(request, &snapshot);
+    }
+    snapshot
 }
 
 #[tauri::command]
@@ -1985,38 +2186,105 @@ async fn claude_quota(
     force: bool,
     database: tauri::State<'_, connections::LocalDatabase>,
     api_cost: tauri::State<'_, connections::AnthropicCostCache>,
+    export: tauri::State<'_, std::sync::Arc<quota_export::QuotaExport>>,
     notifications: tauri::State<'_, renewals::RenewalNotifications>,
-) -> Result<codex::QuotaSnapshot, String> {
-    let has_sub = database.has_enabled_connection("claude", "subscription");
-    let has_api = database.has_enabled_connection("claude", "api");
-    if !has_sub && !has_api {
-        return Ok(codex::QuotaSnapshot {
+) -> Result<ClaudeQuota, String> {
+    let on = |option| database.has_enabled_connection("claude", option);
+    let versions = || (claude::version(), api_cost.version());
+    let (db, cost_cache, on, export) = (&*database, &*api_cost, &on, &**export);
+    let read = |force| async move {
+        // The cost comes from the network and may take long; the plan limits are read after it.
+        let cost = while_enabled(|| on("api"), cost_cache.read_enabled(db, force)).await;
+        let plan = while_enabled(|| on("subscription"), read_claude_plan(force, export)).await;
+        (plan, cost)
+    };
+    let ((plan, cost), sequence) = numbered_reading(force, versions, read).await;
+    if plan.is_none() && cost.is_none() {
+        let nothing = codex::QuotaSnapshot {
             error: Some("Adicione e ative uma conexão do Claude / Anthropic".into()),
             ..codex::QuotaSnapshot::default()
-        });
+        };
+        return Ok(ClaudeQuota {
+            card: nothing,
+            ..ClaudeQuota::new(None, None)
+        }
+        .numbered(sequence));
     }
-    let mut snapshot = if has_sub {
-        let sub = claude::cached_plan_history(force);
-        notifications.observe("claude", "Claude Code", &sub);
-        sub
-    } else {
-        codex::QuotaSnapshot::default()
-    };
-    if has_api {
-        if let Some(cost_snap) = api_cost.read_enabled(&database, force).await {
-            snapshot.windows.extend(cost_snap.windows);
-            snapshot.checked_at = snapshot.checked_at.max(cost_snap.checked_at);
-            snapshot.last_attempt_at = snapshot.last_attempt_at.max(cost_snap.last_attempt_at);
-            snapshot.source_updated_at =
-                snapshot.source_updated_at.max(cost_snap.source_updated_at);
-            snapshot.stale |= cost_snap.stale;
-            if snapshot.windows.is_empty() && snapshot.error.is_none() {
-                snapshot.error = cost_snap.error;
+    if let Some(plan) = &plan {
+        notifications.observe("claude", "Claude Code", &plan.without_notice());
+    }
+    let quota = ClaudeQuota::new(plan, cost.flatten());
+    // The plan limits are recorded even when only the cost failed.
+    history::record_snapshot_in_background(&database, "claude", None, &quota.card.without_notice());
+    Ok(quota.numbered(sequence))
+}
+
+/// For an answer made of parts kept in different places. The number is taken between two equal
+/// versions, so a higher number never carries an older part: if anything was stored or an
+/// account changed in between, the parts are taken again, now from what is kept.
+async fn numbered_reading<V: PartialEq, R: std::future::Future>(
+    mut force: bool,
+    versions: impl Fn() -> V,
+    read: impl Fn(bool) -> R,
+) -> (R::Output, Option<u64>) {
+    loop {
+        let before = versions();
+        let reading = read(force).await;
+        let sequence = codex::next_sequence();
+        if before == versions() {
+            return (reading, sequence);
+        }
+        force = false;
+    }
+}
+
+/// The card joins the plan limits and the API cost. The subscription also goes on its own, so
+/// that its account is never called connected because of the cost, nor old because of it.
+#[derive(serde::Serialize)]
+struct ClaudeQuota {
+    #[serde(flatten)]
+    card: codex::QuotaSnapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subscription: Option<codex::QuotaSnapshot>,
+    /// The API accounts, by connection id.
+    accounts: std::collections::BTreeMap<String, codex::QuotaSnapshot>,
+}
+
+impl ClaudeQuota {
+    fn numbered(mut self, sequence: Option<u64>) -> Self {
+        self.card.sequence = sequence;
+        self
+    }
+
+    fn new(plan: Option<codex::QuotaSnapshot>, cost: Option<codex::QuotaByAccount>) -> Self {
+        let mut card = plan.clone().unwrap_or_default();
+        let mut accounts = std::collections::BTreeMap::new();
+        if let Some(codex::QuotaByAccount {
+            card: cost,
+            accounts: by_account,
+        }) = cost
+        {
+            accounts = by_account;
+            card.windows.extend(cost.windows);
+            // An old cost makes the card old, dated by it; a current one does not change the
+            // date of the plan limits next to it.
+            if cost.stale || card.checked_at.is_none() {
+                card.checked_at = codex::older(card.checked_at, cost.checked_at);
+                card.source_updated_at =
+                    codex::older(card.source_updated_at, cost.source_updated_at);
+            }
+            card.last_attempt_at = card.last_attempt_at.max(cost.last_attempt_at);
+            card.stale |= cost.stale;
+            if card.error.is_none() {
+                card.error = cost.error.map(|error| format!("Custo da API: {error}"));
             }
         }
+        Self {
+            card,
+            subscription: plan,
+            accounts,
+        }
     }
-    history::record_snapshot_in_background(&database, "claude", None, &snapshot);
-    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2031,20 +2299,26 @@ async fn antigravity_quota(
     force: bool,
     database: tauri::State<'_, connections::LocalDatabase>,
     cache: tauri::State<'_, antigravity::AntigravityQuotaCache>,
+    export: tauri::State<'_, std::sync::Arc<quota_export::QuotaExport>>,
 ) -> Result<antigravity::AntigravitySnapshot, String> {
-    if !database.has_enabled_connection("antigravity", "subscription") {
+    let enabled = || database.has_enabled_connection("antigravity", "subscription");
+    let request = export.start(quotadesk_quota_reader::Provider::Antigravity);
+    let Some(()) = while_enabled(enabled, cache.refresh_if_due(force, enabled)).await else {
         return Ok(antigravity::AntigravitySnapshot {
             quota: codex::QuotaSnapshot {
                 error: Some("Adicione e ative uma conexão local do Antigravity".into()),
+                sequence: codex::next_sequence(),
                 ..codex::QuotaSnapshot::default()
             },
             activity_state: "unknown".into(),
             activity_detail: "Ative a conexão para consultar limites locais".into(),
             source_state: antigravity::SOURCE_DISABLED.into(),
         });
-    }
-    cache.refresh_if_due(force).await;
+    };
     let snapshot = cache.snapshot();
+    if let Some(request) = request {
+        export.snapshot(request, &snapshot.quota);
+    }
     history::record_snapshot_in_background(&database, "antigravity", None, &snapshot.quota);
     Ok(snapshot)
 }
@@ -2344,6 +2618,7 @@ fn set_look_preferences(
 fn open_guide(topic: String) -> Result<(), String> {
     let page = match topic.as_str() {
         "add-provider" => "add-provider",
+        "agent-quotas" => "agent-quotas",
         "connect-antigravity" => "connect-antigravity",
         "connect-claude" => "connect-claude",
         "connect-codex" => "connect-codex",
@@ -2364,7 +2639,8 @@ async fn search_weather_places(
     query: String,
     language: Option<String>,
 ) -> Result<Vec<weather::WeatherLocation>, String> {
-    weather::search_places(&query, language.as_deref().unwrap_or("pt")).await
+    let _ = (query, language);
+    Err("Clima online pausado durante a revisão de privacidade".into())
 }
 
 /// Saves a place picked from the search or typed as coordinates; it makes no network request.
@@ -2416,6 +2692,12 @@ fn set_quota_display_preferences(
 
 struct ModalOpenState(Arc<AtomicBool>);
 
+fn forget_open_modal(app: &tauri::AppHandle) {
+    app.state::<ModalOpenState>()
+        .0
+        .store(false, Ordering::Release);
+}
+
 #[tauri::command]
 fn set_panel_modal_open(open: bool, state: tauri::State<'_, ModalOpenState>) {
     state.0.store(open, Ordering::Release);
@@ -2434,27 +2716,15 @@ fn set_weather_enabled(
     enabled: bool,
     state: tauri::State<'_, WindowPreferencesState>,
 ) -> Result<bool, String> {
-    state.remember_weather_enabled(enabled)
+    if enabled {
+        return Err("Clima online pausado durante a revisão de privacidade".into());
+    }
+    state.remember_weather_enabled(false)
 }
 
 #[tauri::command]
-async fn refresh_weather(
-    state: tauri::State<'_, WindowPreferencesState>,
-) -> Result<Option<weather::WeatherSnapshot>, String> {
-    let preferences = state.snapshot();
-    if !preferences.weather_enabled {
-        return Ok(None);
-    }
-    let (Some(city), Some(latitude), Some(longitude)) = (
-        preferences.weather_city,
-        preferences.weather_latitude,
-        preferences.weather_longitude,
-    ) else {
-        return Ok(None);
-    };
-    weather::fetch_weather_cached(&city, latitude, longitude)
-        .await
-        .map(Some)
+fn refresh_weather() -> Option<weather::WeatherSnapshot> {
+    None
 }
 
 #[tauri::command]
@@ -2744,20 +3014,35 @@ fn set_antigravity_group(
 
 fn show_panel(window: &WebviewWindow) {
     let _ = window.unminimize();
+    bring_panel_back_on_screen(window);
     let _ = window.show();
     let _ = window.set_focus();
     let _ = window.emit("quotadesk:panel-shown", ());
+    panel_watch::check_in_background(window.app_handle(), true);
+}
+
+/// A monitor may have been unplugged or rescaled while the panel was hidden.
+fn bring_panel_back_on_screen(window: &WebviewWindow) {
+    let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+        return;
+    };
+    let screens = panel_screens(window);
+    if screens.is_empty() || panel_position::is_reachable(&screens, position, size) {
+        return;
+    }
+    let preferences = window.state::<WindowPreferencesState>().snapshot();
+    place_panel(window, Some(position), panel_size(&preferences));
 }
 
 fn remember_window_position(window: &tauri::Window, state: &WindowPreferencesState) {
     if let Ok(position) = window.outer_position() {
-        state.remember_position_now(position.x, position.y);
+        state.remember_position(position.x, position.y);
     }
 }
 
 fn remember_webview_position(window: &WebviewWindow, state: &WindowPreferencesState) {
     if let Ok(position) = window.outer_position() {
-        state.remember_position_now(position.x, position.y);
+        state.remember_position(position.x, position.y);
     }
 }
 
@@ -2788,55 +3073,38 @@ fn position_near_tray(
     preferences: &WindowPreferences,
     logical_size: tauri::LogicalSize<f64>,
 ) {
-    let monitors = window.available_monitors().unwrap_or_default();
-    if let (Some(x), Some(y)) = (preferences.x, preferences.y) {
-        let visible = monitors.iter().any(|monitor| {
-            let origin = monitor.position();
-            let extent = monitor.size();
-            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
-            let right = origin.x.saturating_add(extent.width as i32);
-            let bottom = origin.y.saturating_add(extent.height as i32);
-            x >= origin.x
-                && x.saturating_add(size.width as i32) <= right
-                && y >= origin.y
-                && y.saturating_add(size.height as i32) <= bottom
+    let saved = preferences
+        .x
+        .zip(preferences.y)
+        .map(|(x, y)| PhysicalPosition::new(x, y));
+    place_panel(window, saved, logical_size);
+}
+
+fn panel_screens(window: &WebviewWindow) -> Vec<panel_position::Screen> {
+    window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(panel_position::Screen::from)
+        .collect()
+}
+
+fn place_panel(
+    window: &WebviewWindow,
+    saved: Option<PhysicalPosition<i32>>,
+    logical_size: tauri::LogicalSize<f64>,
+) {
+    let position = saved
+        .and_then(|saved| panel_position::restore(&panel_screens(window), saved, logical_size))
+        .or_else(|| {
+            let primary = window.primary_monitor().ok().flatten()?;
+            Some(panel_position::default_place(
+                &panel_position::Screen::from(&primary),
+                logical_size,
+            ))
         });
-        if visible && window.set_position(PhysicalPosition::new(x, y)).is_ok() {
-            return;
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let area = monitor.work_area();
-        let scale = monitor.scale_factor();
-        let width = logical_size.to_physical::<u32>(scale).width;
-        let margin = (18.0 * scale).round() as i32;
-        let x = area.position.x + (area.size.width as i32 - width as i32 - margin).max(0);
-        let y = area.position.y + margin;
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    if let Ok(Some(monitor)) = window.primary_monitor() {
-        let origin = monitor.position();
-        let extent = monitor.size();
-        let scale = monitor.scale_factor();
-        let window_size = logical_size.to_physical::<u32>(scale);
-        let right_margin = (18.0 * scale).round() as i32;
-        // Leave room for the taskbar.
-        let bottom_margin = (52.0 * scale).round() as i32;
-        let x = origin
-            .x
-            .saturating_add(extent.width as i32)
-            .saturating_sub(window_size.width as i32)
-            .saturating_sub(right_margin);
-        let y = origin
-            .y
-            .saturating_add(extent.height as i32)
-            .saturating_sub(window_size.height as i32)
-            .saturating_sub(bottom_margin);
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+    if let Some(position) = position {
+        let _ = window.set_position(position);
     }
 }
 
@@ -2869,6 +3137,132 @@ mod codex_activity_tests {
             codex_state(&markers(10, 20, 0), Duration::from_secs(20 * 60)).0,
             "idle"
         );
+    }
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::{ClaudeQuota, codex, numbered_reading, while_enabled};
+    use std::cell::Cell;
+
+    fn snapshot(label: &str, at: i64) -> codex::QuotaSnapshot {
+        codex::QuotaSnapshot {
+            windows: vec![codex::QuotaWindow {
+                label: label.into(),
+                group: None,
+                amount: None,
+                used_percent: 72.0,
+                resets_at: None,
+            }],
+            checked_at: Some(at),
+            ..codex::QuotaSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn a_reading_that_ends_after_the_connection_is_turned_off_is_discarded() {
+        tauri::async_runtime::block_on(async {
+            let on = Cell::new(true);
+            assert_eq!(while_enabled(|| on.get(), async { 72 }).await, Some(72));
+            let turned_off_meanwhile = async {
+                on.set(false);
+                72
+            };
+            assert_eq!(while_enabled(|| on.get(), turned_off_meanwhile).await, None);
+            // Off from the start: nothing is read at all.
+            let read = async { panic!("read with the connection off") };
+            assert_eq!(while_enabled(|| on.get(), read).await, None::<i32>);
+        });
+    }
+
+    #[test]
+    fn a_higher_number_never_carries_an_older_part() {
+        tauri::async_runtime::block_on(async {
+            // The cost, the plan and how many times one of them was stored.
+            let (cost, plan, version) = (Cell::new(456), Cell::new(72), Cell::new(0));
+            let store = |part: &Cell<i32>, value| {
+                part.set(value);
+                version.set(version.get() + 1);
+            };
+            let other_number = Cell::new(None);
+            let forced = Cell::new(0);
+            let read = |force| {
+                let (cost, plan, other_number) = (&cost, &plan, &other_number);
+                let (store, forced) = (&store, &forced);
+                async move {
+                    if force {
+                        forced.set(forced.get() + 1);
+                        store(cost, 457);
+                    }
+                    let read_cost = cost.get();
+                    // While this one waits for the plan, another reading stores a newer cost
+                    // and answers first.
+                    if other_number.get().is_none() {
+                        store(cost, 7);
+                        other_number.set(codex::next_sequence());
+                    }
+                    (read_cost, plan.get())
+                }
+            };
+            let (reading, number) = numbered_reading(true, || version.get(), read).await;
+            assert_eq!(reading, (7, 72));
+            assert!(number > other_number.get());
+            // The provider is asked only once, however many times the parts are taken again.
+            assert_eq!(forced.get(), 1);
+        });
+    }
+
+    #[test]
+    fn the_subscription_state_does_not_depend_on_the_api_cost() {
+        let failed = codex::QuotaSnapshot {
+            error: Some("sem amostras".into()),
+            ..codex::QuotaSnapshot::default()
+        };
+        // The card has the cost to show; the subscription still has nothing.
+        let of = |cost: codex::QuotaSnapshot| {
+            let accounts = [("api".to_owned(), cost.clone())].into();
+            Some(codex::QuotaByAccount {
+                card: cost,
+                accounts,
+            })
+        };
+        let quota = ClaudeQuota::new(Some(failed), of(snapshot("Custo da API", 10)));
+        let json = serde_json::to_value(&quota).unwrap();
+        assert_eq!(
+            json["accounts"]["api"]["windows"][0]["label"],
+            "Custo da API"
+        );
+        assert_eq!(json["windows"][0]["label"], "Custo da API");
+        assert_eq!(json["error"], "sem amostras");
+        assert_eq!(json["subscription"]["windows"].as_array().unwrap().len(), 0);
+        assert_eq!(json["subscription"]["error"], "sem amostras");
+
+        // An old cost makes the card old, not the subscription.
+        let mut cost = snapshot("Custo da API", 10);
+        cost.stale = true;
+        cost.error = Some("sem resposta".into());
+        let quota = ClaudeQuota::new(Some(snapshot("5 horas", 100)), of(cost));
+        assert!(quota.card.stale);
+        assert_eq!(quota.card.checked_at, Some(10));
+        assert_eq!(
+            quota.card.error.as_deref(),
+            Some("Custo da API: sem resposta")
+        );
+        let plan = quota.subscription.unwrap();
+        assert_eq!((plan.stale, plan.checked_at), (false, Some(100)));
+        assert!(plan.error.is_none());
+    }
+
+    #[test]
+    fn a_notice_next_to_current_windows_is_not_a_failure() {
+        let mut noticed = snapshot("5 horas", 100);
+        noticed.error = Some("aviso".into());
+        assert!(noticed.without_notice().error.is_none());
+        noticed.stale = true;
+        assert!(noticed.without_notice().error.is_some());
+        noticed.windows.clear();
+        noticed.stale = false;
+        assert!(noticed.without_notice().error.is_some());
     }
 }
 
@@ -3219,6 +3613,71 @@ mod preference_tests {
     }
 
     #[test]
+    fn hidden_panel_keeps_every_source_read_and_the_visible_one_reads_for_itself() {
+        let due = |tick| super::BackgroundTick::new(tick, false);
+        let hour: Vec<_> = (0..60).map(due).collect();
+        assert_eq!(hour.iter().filter(|tick| tick.quick).count(), 30);
+        assert_eq!(hour.iter().filter(|tick| tick.slow).count(), 12);
+        assert!(!hour[0].quick && !hour[0].slow);
+        assert!((0..60).all(|tick| {
+            let visible = super::BackgroundTick::new(tick, true);
+            !visible.quick && !visible.slow
+        }));
+    }
+
+    #[test]
+    fn tray_tooltip_always_leaves_room_for_the_windows_terminator() {
+        assert_eq!(super::fit_tray_tooltip("Codex: 0%"), "Codex: 0%");
+        let long = super::fit_tray_tooltip(&"ã".repeat(300));
+        assert_eq!(long.encode_utf16().count(), 127);
+        // A surrogate pair is never cut in half.
+        let pairs = super::fit_tray_tooltip(&"🧠".repeat(100));
+        assert_eq!(pairs.encode_utf16().count(), 126);
+    }
+
+    #[test]
+    fn stale_balance_is_drawn_without_the_provider_color() {
+        let draw = |stale| {
+            super::render_tray_icon_rgba(
+                32,
+                &[super::TrayGaugeInput {
+                    accent: "#ff0000".into(),
+                    remaining: Some(100.0),
+                    state: "idle".into(),
+                    density: "full".into(),
+                    stale,
+                }],
+            )
+        };
+        let centre = (16 * 32 + 16) * 4;
+        let (current, stale) = (draw(false), draw(true));
+        assert!(current[centre] > current[centre + 2]);
+        assert!(stale[centre] < stale[centre + 2]);
+    }
+
+    #[test]
+    fn damaged_preferences_are_set_aside_and_saving_replaces_the_file() {
+        let folder = std::env::temp_dir().join(format!("quotadesk-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("window-state.json");
+        std::fs::write(&path, b"{\"compact\": tr").unwrap();
+        let state = WindowPreferencesState::new(path.clone());
+        assert_eq!(
+            std::fs::read(folder.join("window-state.invalid.json")).unwrap(),
+            b"{\"compact\": tr"
+        );
+        state.set_position(40, 50);
+        state.save().unwrap();
+        // What Windows reports for a minimized window must not become the saved place.
+        state.set_position(-32_000, -32_000);
+        state.save().unwrap();
+        let saved = WindowPreferencesState::new(path).snapshot();
+        assert_eq!((saved.x, saved.y), (Some(40), Some(50)));
+        assert!(!folder.join("window-state.tmp").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn tray_icon_renderer_draws_distinct_provider_bars() {
         let gauges = vec![
             super::TrayGaugeInput {
@@ -3226,12 +3685,14 @@ mod preference_tests {
                 remaining: Some(90.0),
                 state: "working".into(),
                 density: "full".into(),
+                stale: false,
             },
             super::TrayGaugeInput {
                 accent: "#ff6b16".into(),
                 remaining: Some(5.0),
                 state: "idle".into(),
                 density: "full".into(),
+                stale: false,
             },
         ];
         let rgba = super::render_tray_icon_rgba(32, &gauges);
@@ -3289,6 +3750,16 @@ mod preference_tests {
     }
 }
 
+fn open_profile(legacy: &Path, data_dir: &Path) -> Result<connections::LocalDatabase, String> {
+    profile_storage::migrate_existing_profile(legacy, data_dir)?;
+    fs::create_dir_all(data_dir)
+        .map_err(|error| format!("A pasta local do QuotaDesk não pôde ser criada: {error}"))?;
+    let database_path = data_dir.join("quotadesk.sqlite3");
+    profile_storage::validate_existing_profile(&database_path)?;
+    connections::LocalDatabase::open(database_path)
+        .map_err(|error| format!("O banco local do QuotaDesk não pôde ser aberto: {error}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -3316,20 +3787,23 @@ pub fn run() {
             updates::open_provider_update_guide,
             provider_statuses,
             refresh_figma_health,
+            quota_export::agent_access,
+            quota_export::set_agent_access,
+            quota_export::link_codex_account,
             mcp_quota,
             connect_provider,
             usage_history,
             codex_token_usage,
             codex_quota,
-            cursor_quota,
-            kimi_quota,
-            opencode_quota,
             claude_quota,
             claude::configure_claude_status_line,
             claude::claude_t3_source_enabled,
             claude::set_claude_t3_source,
             claude_pending_sessions,
             antigravity_quota,
+            local_tools::local_tools,
+            panel_watch::panel_alive,
+            diagnostics::app_diagnostics,
             connections::connection_catalog,
             connections::provider_connections,
             connections::save_provider_connection,
@@ -3393,15 +3867,21 @@ pub fn run() {
 
             let legacy_data_dir = app.path().app_data_dir()?;
             let data_dir = app.path().app_local_data_dir()?;
-            profile_storage::migrate_existing_profile(&legacy_data_dir, &data_dir)?;
-            fs::create_dir_all(&data_dir)?;
+            let database = match open_profile(&legacy_data_dir, &data_dir) {
+                Ok(database) => database,
+                Err(reason) => {
+                    // The page would ask for data that will never exist.
+                    for window in app.webview_windows().into_values() {
+                        let _ = window.destroy();
+                    }
+                    diagnostics::explain_failed_start(&reason);
+                    std::process::exit(1);
+                }
+            };
+            diagnostics::record_failures_in(&data_dir);
             // Claude Code's statusLine (exact limits) writes claude-limits.json here; keep its script next to it.
-            claude::set_data_dir(data_dir.clone());
+            claude::set_data_dir(data_dir.clone(), database.claude_account_since());
             let _ = claude::install_status_line_script(&data_dir);
-            let database_path = data_dir.join("quotadesk.sqlite3");
-            profile_storage::validate_existing_profile(&database_path)
-                .map_err(std::io::Error::other)?;
-            let database = connections::LocalDatabase::open(database_path)?;
 
             let preferences_state = WindowPreferencesState::new(data_dir.join("window-state.json"));
             let preferences = preferences_state.snapshot();
@@ -3415,16 +3895,19 @@ pub fn run() {
                 app.handle().clone(),
                 preferences.notify_renewals,
             ));
+            let export = std::sync::Arc::new(quota_export::QuotaExport::new(
+                data_dir.join("quota-reader"),
+            ));
+            export.poll(&database);
             app.manage(database);
-            app.manage(codex::CodexQuotaCache::default());
-            app.manage(cursor::CursorQuotaCache::default());
-            app.manage(kimi::KimiQuotaCache::default());
-            app.manage(opencode::OpenCodeQuotaCache::default());
+            app.manage(codex::CodexQuotaCache::with_export(export.clone()));
+            app.manage(export);
             app.manage(antigravity::AntigravityQuotaCache::default());
             app.manage(figma::FigmaHealthCache::default());
             app.manage(mcp::McpQuotaCache::default());
             app.manage(connections::AnthropicCostCache::default());
             app.manage(ModalOpenState(Arc::clone(&modal_open)));
+            app.manage(panel_watch::PanelWatch::default());
             app.manage(TrayIconCacheState::default());
             app.manage(turing::TuringDisplay::default());
             app.manage(DockDrag::default());
@@ -3435,9 +3918,6 @@ pub fn run() {
                 let _ = window.set_size(size);
                 position_near_tray(&window, &preferences, size);
                 let _ = window.set_always_on_top(preferences.always_on_top);
-                if preferences.dock_enabled {
-                    let _ = create_edge_dock(app.handle(), &window, &preferences);
-                }
             }
 
             let open = MenuItem::with_id(app, "open", "Abrir QuotaDesk", true, None::<&str>)?;
@@ -3452,11 +3932,19 @@ pub fn run() {
                 .show_menu_on_left_click(true)
                 .build(app)?;
             app.manage(tray);
+            // Creating a window lets the panel's page run its first commands, so everything
+            // they use must be registered before this point.
+            if preferences.dock_enabled {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = create_edge_dock(app.handle(), &window, &preferences);
+                }
+            }
             if open_on_start {
                 if let Some(window) = app.get_webview_window("main") {
                     show_panel(&window);
                 }
             }
+            start_background_subscription_polling(app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -3521,14 +4009,18 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(|app, event| {
+            // Every way out passes here, and a position may still be waiting to be written.
+            if matches!(event, tauri::RunEvent::Exit) {
+                let _ = app.state::<WindowPreferencesState>().save();
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
-            } = _event
+            } = event
             {
-                if let Some(window) = _app.get_webview_window("main") {
+                if let Some(window) = app.get_webview_window("main") {
                     show_panel(&window);
                 }
             }

@@ -10,4 +10,4 @@ O QuotaDesk lê a página pública `status.figma.com` uma vez por hora. É o sta
 
 ## Se você não usa o Figma
 
-Desative ou reordene o card em **Configurações › Conexões**, ou use **Ocultar ferramenta** no menu `⋯` do card.
+Desligue ou reordene o cartão em **Configurações › Cartões**, ou use **Ocultar esta ferramenta** no menu `⋯` dele.

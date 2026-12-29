@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# The quota reader, copied here by scripts/package-windows.ps1
+src-tauri/binaries
 *.local
 
 # Editor directories and files

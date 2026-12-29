@@ -1,64 +1,50 @@
-use crate::codex::{QuotaSnapshot, QuotaWindow};
-use serde::{Deserialize, Serialize};
+use crate::{
+    codex::{QuotaSnapshot, QuotaWindow},
+    provider_core::RefreshGate,
+};
+use serde::Serialize;
 use serde_json::Value;
 use std::{
+    future::Future,
+    path::{Path, PathBuf},
     process::Stdio,
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{process::Command, time::timeout};
-use zeroize::Zeroize;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const DISCONNECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
-// A protected server without a discovery file rarely gains one within seconds; avoid spawning PowerShell every 10 s.
-const PROTECTED_RETRY_INTERVAL: Duration = Duration::from_secs(30);
-const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// The CLI took 29.5 s on a Windows PC short of memory; giving up earlier loses the reading
+/// exactly when the machine is busy. The gate still allows a single process at a time.
+pub const CLI_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// `source_state` values the UI understands.
 pub const SOURCE_OK: &str = "ok";
-pub const SOURCE_CLOSED: &str = "closed";
-pub const SOURCE_TOKEN_PROTECTED: &str = "token_protected";
 pub const SOURCE_ERROR: &str = "error";
 pub const SOURCE_DISABLED: &str = "disabled";
-
-const PROTECTED_MESSAGE: &str = "O Antigravity está aberto, mas não publicou o arquivo de descoberta do servidor local (~/.gemini/antigravity/daemon). Reinicie o Antigravity; se continuar, consulte a cota nas Configurações dele ou com /usage no agy.";
 
 #[derive(Clone, Default, Serialize)]
 pub struct AntigravitySnapshot {
     pub quota: QuotaSnapshot,
     pub activity_state: String,
     pub activity_detail: String,
-    /// Why the reading looks the way it does: ok, closed, token_protected, error or disabled.
+    /// Why the reading looks the way it does: ok, error or disabled.
     pub source_state: String,
 }
 
 #[derive(Debug, PartialEq)]
-pub enum ReadError {
-    /// No Antigravity server process is running.
-    Closed,
-    /// Antigravity runs in host-bridge mode (token over stdin) and no discovery file of its own names the
-    /// token. We never read the stdin pipe or process memory, so we stop here.
-    TokenProtected,
-    Other(String),
-}
+struct ReadError(String);
 
 impl ReadError {
-    pub fn message(self) -> String {
-        match self {
-            Self::Closed => "Antigravity fechado. Abra o aplicativo para consultar a cota".into(),
-            Self::TokenProtected => PROTECTED_MESSAGE.into(),
-            Self::Other(message) => message,
-        }
+    fn message(self) -> String {
+        self.0
     }
 }
 
 #[derive(Default)]
 pub struct AntigravityQuotaCache {
     snapshot: Mutex<AntigravitySnapshot>,
-    last_attempt: Mutex<Option<Instant>>,
+    gate: RefreshGate,
 }
 
 impl AntigravityQuotaCache {
@@ -69,39 +55,108 @@ impl AntigravityQuotaCache {
     }
 
     pub fn snapshot(&self) -> AntigravitySnapshot {
-        self.snapshot_lock().clone()
+        let mut numbered = self.snapshot_lock();
+        numbered.quota.sequence = crate::codex::next_sequence();
+        numbered.clone()
     }
 
-    pub async fn refresh_if_due(&self, force: bool) {
+    /// The connection was turned on or off, or removed: the login may be another one by now.
+    pub fn forget(&self) {
+        let mut snapshot = self.snapshot_lock();
+        self.gate.forget();
+        *snapshot = AntigravitySnapshot::default();
+    }
+
+    pub fn make_due(&self) {
+        self.gate.make_due();
+    }
+
+    /// False when a reading is still running after its own time limit.
+    pub async fn settled(&self) -> bool {
+        self.gate
+            .settled(CLI_TIMEOUT + Duration::from_secs(5))
+            .await
+    }
+
+    pub async fn refresh_if_due(&self, force: bool, enabled: impl Fn() -> bool) {
+        self.refresh_until_read(force, enabled, read_local_status)
+            .await;
+    }
+
+    async fn refresh_until_read(
+        &self,
+        force: bool,
+        enabled: impl Fn() -> bool,
+        read: impl AsyncFn() -> Result<AntigravitySnapshot, ReadError>,
+    ) {
+        let nothing_yet = || self.snapshot_lock().quota.last_attempt_at.is_none();
+        for _ in 0..2 {
+            self.refresh_with(force, Instant::now(), read()).await;
+            // Another caller is making the first reading: its result, not an empty card.
+            if nothing_yet() {
+                self.settled().await;
+            }
+            // Still nothing: that one was of the account before a change.
+            if !nothing_yet() || !enabled() {
+                return;
+            }
+        }
+    }
+
+    async fn refresh_with(
+        &self,
+        force: bool,
+        now: Instant,
+        read: impl Future<Output = Result<AntigravitySnapshot, ReadError>>,
+    ) {
         let interval = {
             let snapshot = self.snapshot_lock();
-            if snapshot.source_state == SOURCE_TOKEN_PROTECTED {
-                PROTECTED_RETRY_INTERVAL
-            } else if snapshot.quota.windows.is_empty() || snapshot.quota.error.is_some() {
+            if snapshot.quota.windows.is_empty() || snapshot.quota.error.is_some() {
                 DISCONNECTED_RETRY_INTERVAL
             } else {
                 REFRESH_INTERVAL
             }
         };
-        let due = self
-            .last_attempt
-            .lock()
-            .map(|mut last| {
-                if !force && last.is_some_and(|at| at.elapsed() < interval) {
-                    false
-                } else {
-                    *last = Some(Instant::now());
-                    true
-                }
-            })
-            .unwrap_or(true);
-        if !due {
+        let Some(permit) = self.gate.try_acquire_at(now, interval, force) else {
             return;
-        }
+        };
 
-        let result = read_local_status().await;
-        apply_result(&mut self.snapshot_lock(), result);
+        let result = read.await;
+        let success = result
+            .as_ref()
+            .is_ok_and(|sample| !sample.quota.windows.is_empty());
+        {
+            let mut snapshot = self.snapshot_lock();
+            if !permit.is_current() {
+                return;
+            }
+            apply_result(&mut snapshot, result);
+        }
+        if success {
+            permit.mark_success();
+        } else {
+            permit.mark_slow_error();
+        }
     }
+}
+
+fn installed_cli(home: &Path, local_data: Option<&Path>, windows: bool) -> Option<PathBuf> {
+    if !home.is_absolute() {
+        return None;
+    }
+    let primary = if windows {
+        local_data
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join("agy").join("bin").join("agy.exe"))
+    } else {
+        Some(home.join(".local").join("bin").join("agy"))
+    };
+    let binary = if windows { "agy.exe" } else { "agy" };
+    let legacy = home.join(".gemini").join("bin").join(binary);
+    primary
+        .into_iter()
+        .chain([legacy])
+        .find(|path| path.is_file())
 }
 
 /// Keeps the last real reading (marked stale) and says why a new one is missing.
@@ -109,122 +164,94 @@ fn apply_result(
     snapshot: &mut AntigravitySnapshot,
     result: Result<AntigravitySnapshot, ReadError>,
 ) {
-    let (error, detail, source_state) = match result {
+    let error = match result {
         Ok(current) if !current.quota.windows.is_empty() => {
             *snapshot = current;
             return;
         }
-        Ok(_) => (
-            "O servidor local não informou limites".to_owned(),
-            "Antigravity sem sinal local",
-            SOURCE_ERROR,
-        ),
-        Err(error) => {
-            let (detail, source_state) = match &error {
-                ReadError::Closed => ("Antigravity fechado", SOURCE_CLOSED),
-                ReadError::TokenProtected => (
-                    "Antigravity aberto; esta versão não compartilha a cota",
-                    SOURCE_TOKEN_PROTECTED,
-                ),
-                ReadError::Other(_) => ("Antigravity sem sinal local", SOURCE_ERROR),
-            };
-            (error.message(), detail, source_state)
-        }
+        Ok(_) => "A CLI do Antigravity não informou limites".to_owned(),
+        Err(error) => error.message(),
     };
     snapshot.quota.last_attempt_at = Some(unix_now());
     snapshot.quota.stale = !snapshot.quota.windows.is_empty();
     snapshot.quota.error = Some(error);
     snapshot.activity_state = "unknown".into();
-    snapshot.activity_detail = detail.into();
-    snapshot.source_state = source_state.into();
+    snapshot.activity_detail = "Cota indisponível na CLI do Antigravity".into();
+    snapshot.source_state = SOURCE_ERROR.into();
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct DiscoveryRow {
-    process_id: u32,
-    executable_path: String,
-    #[serde(default)]
-    csrf_token: String,
-    #[serde(default)]
-    host_bridge: bool,
-    #[serde(default)]
-    hub_discovery: bool,
-    #[serde(default)]
-    ports: Vec<u16>,
+fn local_folders() -> Option<(PathBuf, Option<PathBuf>)> {
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var_os(home_var).map(PathBuf::from)?;
+    let local = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        None
+    };
+    Some((home, local))
 }
 
-impl Drop for DiscoveryRow {
-    fn drop(&mut self) {
-        self.csrf_token.zeroize();
-    }
+pub fn is_installed() -> bool {
+    local_folders()
+        .and_then(|(home, local)| installed_cli(&home, local.as_deref(), cfg!(windows)))
+        .is_some()
 }
 
-struct LocalServer {
-    pid: u32,
-    csrf: String,
-    ports: Vec<u16>,
+async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
+    let (home, local) = local_folders()
+        .ok_or_else(|| ReadError("Perfil local do Antigravity indisponível".into()))?;
+    let executable = installed_cli(&home, local.as_deref(), cfg!(windows))
+        .ok_or_else(|| ReadError("CLI do Antigravity não encontrada no perfil local".into()))?;
+    read_cli_quota(&executable, &home).await
 }
 
-impl Drop for LocalServer {
-    fn drop(&mut self) {
-        self.csrf.zeroize();
-    }
-}
-
-struct Discovery {
-    servers: Vec<LocalServer>,
-    /// Antigravity servers in host-bridge mode, whose session token never leaves the app.
-    protected: usize,
-}
-
-pub async fn read_local_status() -> Result<AntigravitySnapshot, ReadError> {
-    match read_server_status().await {
-        Ok(snapshot) => Ok(snapshot),
-        Err(error) => {
-            #[cfg(windows)]
-            if let Some(snapshot) = read_cli_quota().await {
-                return Ok(snapshot);
-            }
-            Err(error)
-        }
-    }
-}
-
-#[cfg(windows)]
-async fn read_cli_quota() -> Option<AntigravitySnapshot> {
+async fn read_cli_quota(executable: &Path, home: &Path) -> Result<AntigravitySnapshot, ReadError> {
     use tokio::io::AsyncReadExt;
     const MAX_CLI_BYTES: usize = 256 * 1024;
 
-    let profile = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?);
-    let executable = profile.join(".gemini/bin/agy.exe");
-    if !executable.is_file() {
-        return None;
-    }
-    let mut child = Command::new(executable)
-        .current_dir(profile)
+    let mut command = Command::new(executable);
+    command
+        .current_dir(home)
         .args(["usage", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = command
         .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?.take((MAX_CLI_BYTES + 1) as u64);
+        .map_err(|_| ReadError("Não foi possível iniciar a CLI do Antigravity".into()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| ReadError("Saída da CLI do Antigravity indisponível".into()))?
+        .take((MAX_CLI_BYTES + 1) as u64);
     let mut bytes = zeroize::Zeroizing::new(Vec::new());
-    timeout(DISCOVERY_TIMEOUT, async {
-        stdout.read_to_end(&mut bytes).await.ok()?;
-        if bytes.len() > MAX_CLI_BYTES || !child.wait().await.ok()?.success() {
-            return None;
+    timeout(CLI_TIMEOUT, async {
+        stdout
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| ReadError("Falha ao ler a saída da CLI do Antigravity".into()))?;
+        if bytes.len() > MAX_CLI_BYTES {
+            return Err(ReadError(
+                "Saída da CLI do Antigravity acima do limite".into(),
+            ));
         }
-        let document = serde_json::from_slice(&bytes).ok()?;
-        let windows = parse_cli_quota(&document);
-        if windows.is_empty() {
-            return None;
+        let status = child
+            .wait()
+            .await
+            .map_err(|_| ReadError("Não foi possível concluir a consulta do Antigravity".into()))?;
+        if !status.success() {
+            return Err(ReadError(
+                "A CLI do Antigravity recusou a consulta de cota".into(),
+            ));
         }
+        let document = serde_json::from_slice(&bytes)
+            .map_err(|_| ReadError("A CLI do Antigravity retornou JSON inválido".into()))?;
         let now = unix_now();
-        Some(AntigravitySnapshot {
+        let windows = current_windows(parse_cli_quota(&document), now)?;
+        Ok(AntigravitySnapshot {
             quota: QuotaSnapshot {
                 windows,
                 checked_at: Some(now),
@@ -238,11 +265,30 @@ async fn read_cli_quota() -> Option<AntigravitySnapshot> {
         })
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|_| {
+        ReadError(format!(
+            "A consulta de cota do Antigravity excedeu {} segundos",
+            CLI_TIMEOUT.as_secs()
+        ))
+    })?
 }
 
-#[cfg(windows)]
+/// A percentage measured before the reset says nothing about the window that followed it.
+fn current_windows(mut windows: Vec<QuotaWindow>, now: i64) -> Result<Vec<QuotaWindow>, ReadError> {
+    if windows.is_empty() {
+        return Err(ReadError(
+            "A CLI do Antigravity não informou limites".into(),
+        ));
+    }
+    windows.retain(|window| window.resets_at.is_none_or(|reset| reset > now));
+    if windows.is_empty() {
+        return Err(ReadError(
+            "Os limites do Antigravity já renovaram; aguardando nova medição".into(),
+        ));
+    }
+    Ok(windows)
+}
+
 fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
     let mut windows = Vec::new();
     let Some(groups) = root
@@ -288,695 +334,6 @@ fn parse_cli_quota(root: &Value) -> Vec<QuotaWindow> {
     windows
 }
 
-async fn read_server_status() -> Result<AntigravitySnapshot, ReadError> {
-    let Discovery {
-        mut servers,
-        protected,
-    } = discover_local_servers().await.map_err(ReadError::Other)?;
-    if servers.is_empty() {
-        return Err(if protected > 0 {
-            ReadError::TokenProtected
-        } else {
-            ReadError::Closed
-        });
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(REQUEST_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| {
-            ReadError::Other("Não foi possível preparar a consulta local ao Antigravity".into())
-        })?;
-    let mut found = None;
-    for server in &mut servers {
-        let result = try_server(&client, server).await;
-        server.csrf.zeroize();
-        if let Ok((windows, activity_state)) = result {
-            if !windows.is_empty() {
-                let activity_detail = match activity_state.as_str() {
-                    "working" => "Execução ativa informada pelo Antigravity",
-                    "waiting" => "Antigravity aguardando uma etapa",
-                    "idle" => "Nenhuma execução ativa informada pelo Antigravity",
-                    _ => "Limites disponíveis; atividade sem sinal local",
-                };
-                let now = unix_now();
-                found = Some(AntigravitySnapshot {
-                    quota: QuotaSnapshot {
-                        windows,
-                        resets: None,
-                        checked_at: Some(now),
-                        last_attempt_at: Some(now),
-                        source_updated_at: Some(now),
-                        stale: false,
-                        error: None,
-                    },
-                    activity_state,
-                    activity_detail: activity_detail.into(),
-                    source_state: SOURCE_OK.into(),
-                });
-                break;
-            }
-        }
-    }
-    for server in &mut servers {
-        server.csrf.zeroize();
-    }
-    // An older server with a visible token may run next to a protected one: only then is "protected" the reason.
-    found.ok_or_else(|| {
-        if protected > 0 {
-            ReadError::TokenProtected
-        } else {
-            ReadError::Other(
-                "Servidor local do Antigravity não retornou limites reconhecidos".into(),
-            )
-        }
-    })
-}
-
-async fn discover_local_servers() -> Result<Discovery, String> {
-    let mut rows = timeout(DISCOVERY_TIMEOUT, discovery_rows())
-        .await
-        .map_err(|_| "Descoberta do servidor Antigravity excedeu 10 segundos".to_owned())??;
-    let mut protected = 0;
-    let servers = rows
-        .drain(..)
-        .filter_map(|mut row| {
-            if !is_antigravity_path(&row.executable_path) {
-                return None;
-            }
-            if row.csrf_token.is_empty() {
-                if !row.host_bridge && !row.hub_discovery {
-                    return None;
-                }
-                // The hub writes its own discovery file; without it the token stays private when host-bridge is active.
-                return match read_hub_discovery(row.process_id, &row.ports) {
-                    Some((csrf, port)) => Some(LocalServer {
-                        pid: row.process_id,
-                        csrf,
-                        ports: vec![port],
-                    }),
-                    None => {
-                        if row.host_bridge {
-                            protected += 1;
-                        }
-                        None
-                    }
-                };
-            }
-            let csrf = std::mem::take(&mut row.csrf_token);
-            Some(LocalServer {
-                pid: row.process_id,
-                csrf,
-                ports: std::mem::take(&mut row.ports)
-                    .into_iter()
-                    .filter(|port| *port != 0)
-                    .collect(),
-            })
-        })
-        .collect();
-    Ok(Discovery { servers, protected })
-}
-
-/// Windows: Antigravity's `language_server` / `agy.exe` processes, their token and listening ports via CIM.
-#[cfg(not(target_os = "macos"))]
-async fn discovery_rows() -> Result<Vec<DiscoveryRow>, String> {
-    let script = r#"
-$rows = @(Get-CimInstance Win32_Process -Filter "name like 'language_server%' or name = 'agy.exe'" | ForEach-Object {
-    $path = $_.ExecutablePath
-    $localPrograms = Join-Path $env:LOCALAPPDATA 'Programs\'
-    $geminiBin = Join-Path $env:USERPROFILE '.gemini\bin\'
-    # powershell.exe is Windows PowerShell 5.1 (.NET Framework): String.Contains has no StringComparison overload there.
-    $isAntigravity = ($path -and $path.StartsWith($localPrograms, [StringComparison]::OrdinalIgnoreCase) -and $path.IndexOf('antigravity', [StringComparison]::OrdinalIgnoreCase) -ge 0) -or
-                     ($path -and $path.StartsWith($geminiBin, [StringComparison]::OrdinalIgnoreCase))
-    if (-not $isAntigravity) { return }
-    $token = [regex]::Match($_.CommandLine, '--csrf_token(?:=|\s+)"?([^\s"]+)')
-    if (-not $token.Success) {
-        # Antigravity 2.34+ passes the token over stdin or starts `agy.exe --hub`, both writing ~/.gemini/antigravity/daemon/*.json.
-        $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $_.ProcessId -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalPort })
-        $hasStdin = [bool]($_.CommandLine -match '--read_host_bridge_token_from_stdin')
-        $hasHub = [bool]($_.CommandLine -match '--hub(?:=|\s|$)')
-        if ($hasStdin -or $hasHub -or $ports.Count -gt 0) {
-            [pscustomobject]@{ ProcessId = $_.ProcessId; ExecutablePath = $path; HostBridge = $hasStdin; HubDiscovery = $true; Ports = $ports }
-        }
-        return
-    }
-    $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $_.ProcessId -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalPort })
-    [pscustomobject]@{ ProcessId = $_.ProcessId; ExecutablePath = $path; CsrfToken = $token.Groups[1].Value; Ports = $ports }
-})
-ConvertTo-Json -InputObject $rows -Compress
-"#;
-    let mut command = Command::new("powershell.exe");
-    command
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = timeout(DISCOVERY_TIMEOUT, command.output())
-        .await
-        .map_err(|_| "Descoberta do servidor Antigravity excedeu 10 segundos".to_owned())?
-        .map_err(|_| "Não foi possível consultar os processos locais do Antigravity".to_owned())?;
-    if !output.status.success() || output.stdout.len() > 256 * 1024 {
-        return Err("Descoberta do servidor local do Antigravity falhou".into());
-    }
-    let mut stdout = output.stdout;
-    let rows = serde_json::from_slice::<Value>(&stdout)
-        .map_err(|_| "Resposta de descoberta do Antigravity inválida".to_owned())
-        .and_then(|value| match value {
-            Value::Array(rows) => serde_json::from_value::<Vec<DiscoveryRow>>(Value::Array(rows))
-                .map_err(|_| "Resposta de descoberta do Antigravity inválida".to_owned()),
-            Value::Object(_) => serde_json::from_value::<DiscoveryRow>(value)
-                .map(|row| vec![row])
-                .map_err(|_| "Resposta de descoberta do Antigravity inválida".to_owned()),
-            _ => Err("Resposta de descoberta do Antigravity inválida".to_owned()),
-        });
-    stdout.zeroize();
-    rows
-}
-
-/// macOS: the `language_server` bundled in Antigravity.app, found with the system `ps`; its loopback ports come
-/// from `lsof`. The token is taken from the command line or, failing that, from the hub discovery file.
-#[cfg(target_os = "macos")]
-async fn discovery_rows() -> Result<Vec<DiscoveryRow>, String> {
-    let listing = run_tool("/bin/ps", &["-axww", "-o", "pid=,comm="], true)
-        .await
-        .ok_or_else(|| {
-            "Não foi possível consultar os processos locais do Antigravity".to_owned()
-        })?;
-    let candidates: Vec<(u32, String)> = parse_process_listing(&listing)
-        .into_iter()
-        .filter(|(_, path)| is_antigravity_path(path))
-        .take(8)
-        .collect();
-    let mut rows = Vec::new();
-    for (pid, path) in candidates {
-        let pid_text = pid.to_string();
-        let mut command_line =
-            run_tool("/bin/ps", &["-ww", "-o", "command=", "-p", &pid_text], true)
-                .await
-                .unwrap_or_default();
-        let csrf_token = csrf_from_command_line(&command_line).unwrap_or_default();
-        let host_bridge = command_line.contains("--read_host_bridge_token_from_stdin");
-        command_line.zeroize();
-        // lsof exits with 1 when the process has no listening socket; its output is still meaningful.
-        let ports = run_tool(
-            "/usr/sbin/lsof",
-            &["-nP", "-a", "-p", &pid_text, "-iTCP", "-sTCP:LISTEN", "-Fn"],
-            false,
-        )
-        .await
-        .map(|text| parse_lsof_listening_ports(&text))
-        .unwrap_or_default();
-        rows.push(DiscoveryRow {
-            process_id: pid,
-            executable_path: path,
-            csrf_token,
-            host_bridge,
-            hub_discovery: true,
-            ports,
-        });
-    }
-    Ok(rows)
-}
-
-#[cfg(target_os = "macos")]
-async fn run_tool(program: &str, args: &[&str], require_success: bool) -> Option<String> {
-    let output = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .ok()?;
-    if (require_success && !output.status.success()) || output.stdout.len() > 1024 * 1024 {
-        return None;
-    }
-    String::from_utf8(output.stdout).ok()
-}
-
-/// `ps -o pid=,comm=` lines: the pid, then the full executable path (which may contain spaces).
-#[cfg(any(target_os = "macos", test))]
-fn parse_process_listing(text: &str) -> Vec<(u32, String)> {
-    text.lines()
-        .filter_map(|line| {
-            let (pid, path) = line.trim_start().split_once(char::is_whitespace)?;
-            Some((pid.parse().ok()?, path.trim().to_owned()))
-        })
-        .collect()
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn csrf_from_command_line(command_line: &str) -> Option<String> {
-    let mut parts = command_line.split_whitespace();
-    while let Some(part) = parts.next() {
-        let value = if part == "--csrf_token" {
-            parts.next()?
-        } else if let Some(value) = part.strip_prefix("--csrf_token=") {
-            value
-        } else {
-            continue;
-        };
-        let value = value.trim_matches('"');
-        return (!value.is_empty() && value.len() <= 256).then(|| value.to_owned());
-    }
-    None
-}
-
-/// Ports from `lsof -Fn` name lines (`n127.0.0.1:65217`). Only IPv4 loopback: requests go to 127.0.0.1, so a
-/// port bound just to ::1 could belong to another process and must not receive the token.
-#[cfg(any(target_os = "macos", test))]
-fn parse_lsof_listening_ports(text: &str) -> Vec<u16> {
-    let mut ports: Vec<u16> = text
-        .lines()
-        .filter_map(|line| line.strip_prefix('n'))
-        .filter_map(|name| {
-            let (host, port) = name.rsplit_once(':')?;
-            (host == "127.0.0.1").then(|| port.parse().ok()).flatten()
-        })
-        .filter(|port| *port != 0)
-        .collect();
-    ports.sort_unstable();
-    ports.dedup();
-    ports
-}
-
-const MAX_HUB_FILE_BYTES: u64 = 16 * 1024;
-
-/// `~/.gemini/antigravity/daemon/hub_<port>.json`, written by Antigravity 2.34+ for local clients.
-/// Undocumented: if Google moves or drops it, discovery falls back to the "not shared" state.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HubFile {
-    pid: u32,
-    http_port: u16,
-    #[serde(default)]
-    csrf_token: String,
-}
-
-impl Drop for HubFile {
-    fn drop(&mut self) {
-        self.csrf_token.zeroize();
-    }
-}
-
-fn hub_directory() -> Option<std::path::PathBuf> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    Some(
-        std::path::PathBuf::from(home)
-            .join(".gemini")
-            .join("antigravity")
-            .join("daemon"),
-    )
-}
-
-fn is_discovery_filename(name: &str) -> bool {
-    (name.starts_with("hub_") || name.starts_with("ls_")) && name.ends_with(".json")
-}
-
-/// Token and plain-HTTP port of the running server `pid`. Old files of exited sessions pile up in the
-/// folder, so a file counts only when its pid is this live server and its port is one the server listens on.
-fn read_hub_discovery(pid: u32, listening: &[u16]) -> Option<(String, u16)> {
-    let entries = std::fs::read_dir(hub_directory()?).ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if !is_discovery_filename(&name) {
-            continue;
-        }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        if !metadata.is_file() || metadata.len() > MAX_HUB_FILE_BYTES {
-            continue;
-        }
-        let Ok(mut bytes) = std::fs::read(entry.path()) else {
-            continue;
-        };
-        let found = parse_hub_file(&bytes, pid, listening);
-        bytes.zeroize();
-        if found.is_some() {
-            return found;
-        }
-    }
-    None
-}
-
-fn parse_hub_file(bytes: &[u8], pid: u32, listening: &[u16]) -> Option<(String, u16)> {
-    let mut hub = serde_json::from_slice::<HubFile>(bytes).ok()?;
-    let port_ok =
-        hub.http_port != 0 && (listening.is_empty() || listening.contains(&hub.http_port));
-    if hub.pid != pid || !port_ok || hub.csrf_token.is_empty() || hub.csrf_token.len() > 256 {
-        return None;
-    }
-    Some((std::mem::take(&mut hub.csrf_token), hub.http_port))
-}
-
-#[cfg(target_os = "macos")]
-fn is_antigravity_path(path: &str) -> bool {
-    let home = std::env::var("HOME").unwrap_or_default();
-    is_antigravity_macos_path(path, &home)
-}
-
-/// The server bundled in Antigravity.app, in /Applications or ~/Applications, or the `agy` CLI in ~/.gemini/bin.
-#[cfg(any(target_os = "macos", test))]
-fn is_antigravity_macos_path(path: &str, home: &str) -> bool {
-    let bundled = path.ends_with("/Antigravity.app/Contents/Resources/bin/language_server")
-        && (path.starts_with("/Applications/")
-            || (!home.is_empty() && path.starts_with(&format!("{home}/Applications/"))));
-    let gemini = !home.is_empty() && path.starts_with(&format!("{home}/.gemini/bin/"));
-    bundled || gemini
-}
-
-#[cfg(not(target_os = "macos"))]
-fn is_antigravity_path(path: &str) -> bool {
-    let path = path.to_ascii_lowercase().replace('/', "\\");
-    let local_programs = std::env::var("LOCALAPPDATA")
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .replace('/', "\\");
-    let user_profile = std::env::var("USERPROFILE")
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .replace('/', "\\");
-    let installed = !local_programs.is_empty()
-        && path.starts_with(&format!("{local_programs}\\programs\\"))
-        && path.contains("antigravity");
-    let gemini =
-        !user_profile.is_empty() && path.starts_with(&format!("{user_profile}\\.gemini\\bin\\"));
-    installed || gemini
-}
-
-async fn try_server(
-    client: &reqwest::Client,
-    server: &LocalServer,
-) -> Result<(Vec<QuotaWindow>, String), String> {
-    for port in &server.ports {
-        let url = format!("http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService");
-        let summary = request_json(client, &url, "RetrieveUserQuotaSummary", &server.csrf).await;
-        let mut windows = match summary {
-            Ok(document) => parse_quota_summary(&document),
-            Err(LocalRequestError::NotFound | LocalRequestError::Failed) => Vec::new(),
-        };
-        if windows.is_empty() {
-            let legacy = request_json(client, &url, "GetUserStatus", &server.csrf).await;
-            if let Ok(document) = legacy {
-                windows = parse_legacy_quota(&document);
-            }
-        }
-        if !windows.is_empty() {
-            let activity_state = read_activity(client, &url, &server.csrf).await;
-            return Ok((windows, activity_state));
-        }
-    }
-    Err(format!(
-        "Servidor Antigravity local {} não respondeu",
-        server.pid
-    ))
-}
-
-enum LocalRequestError {
-    NotFound,
-    Failed,
-}
-
-async fn request_json(
-    client: &reqwest::Client,
-    base: &str,
-    method: &str,
-    csrf: &str,
-) -> Result<Value, LocalRequestError> {
-    let mut response = client
-        .post(format!("{base}/{method}"))
-        .header("X-Codeium-Csrf-Token", csrf)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body("{}")
-        .send()
-        .await
-        .map_err(|_| LocalRequestError::Failed)?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(LocalRequestError::NotFound);
-    }
-    if !response.status().is_success()
-        || response
-            .content_length()
-            .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
-    {
-        return Err(LocalRequestError::Failed);
-    }
-    let mut body = Vec::new();
-    loop {
-        let chunk = response
-            .chunk()
-            .await
-            .map_err(|_| LocalRequestError::Failed)?;
-        let Some(chunk) = chunk else { break };
-        if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-            body.zeroize();
-            return Err(LocalRequestError::Failed);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    let parsed = serde_json::from_slice(&body).map_err(|_| LocalRequestError::Failed);
-    body.zeroize();
-    parsed
-}
-
-async fn read_activity(client: &reqwest::Client, base: &str, csrf: &str) -> String {
-    let response = client
-        .post(format!("{base}/JetboxSubscribeToSummaries"))
-        .header("X-Codeium-Csrf-Token", csrf)
-        .header("Connect-Protocol-Version", "1")
-        .header(reqwest::header::CONTENT_TYPE, "application/connect+json")
-        .body(vec![0, 0, 0, 0, 2, b'{', b'}'])
-        .send()
-        .await;
-    let Ok(mut response) = response else {
-        return "unknown".into();
-    };
-    let document = if response.status() == reqwest::StatusCode::NOT_FOUND {
-        request_json(client, base, "GetAllCascadeTrajectories", csrf).await
-    } else if response.status().is_success() {
-        read_connect_frame(&mut response).await
-    } else {
-        Err(LocalRequestError::Failed)
-    };
-    document
-        .map(|document| parse_activity(&document))
-        .unwrap_or_else(|_| "unknown".into())
-}
-
-async fn read_connect_frame(response: &mut reqwest::Response) -> Result<Value, LocalRequestError> {
-    const MAX_FRAME_BYTES: usize = 1024 * 1024;
-    let mut frame = Vec::with_capacity(4096);
-    loop {
-        let chunk = response
-            .chunk()
-            .await
-            .map_err(|_| LocalRequestError::Failed)?;
-        let Some(chunk) = chunk else {
-            frame.zeroize();
-            return Err(LocalRequestError::Failed);
-        };
-        if frame.len().saturating_add(chunk.len()) > MAX_FRAME_BYTES + 5 {
-            frame.zeroize();
-            return Err(LocalRequestError::Failed);
-        }
-        frame.extend_from_slice(&chunk);
-        if frame.len() < 5 {
-            continue;
-        }
-        if frame[0] != 0 {
-            frame.zeroize();
-            return Err(LocalRequestError::Failed);
-        }
-        let size = u32::from_be_bytes([frame[1], frame[2], frame[3], frame[4]]) as usize;
-        if size > MAX_FRAME_BYTES {
-            frame.zeroize();
-            return Err(LocalRequestError::Failed);
-        }
-        if frame.len() >= 5 + size {
-            let parsed =
-                serde_json::from_slice(&frame[5..5 + size]).map_err(|_| LocalRequestError::Failed);
-            frame.zeroize();
-            return parsed;
-        }
-    }
-}
-
-fn parse_activity(root: &Value) -> String {
-    let Some(object) = root.as_object() else {
-        return "unknown".into();
-    };
-    let summaries = ["updates", "trajectorySummaries", "summaries"]
-        .iter()
-        .find_map(|key| object.get(*key));
-    let Some(summaries) = summaries else {
-        return if object.is_empty() {
-            "idle".into()
-        } else {
-            "unknown".into()
-        };
-    };
-    let Some(summaries) = summaries.as_object() else {
-        return "unknown".into();
-    };
-    let mut unknown = false;
-    let mut waiting = false;
-    for item in summaries.values() {
-        let Some(item) = item.as_object() else {
-            unknown = true;
-            continue;
-        };
-        if item
-            .get("waitingSteps")
-            .and_then(Value::as_array)
-            .is_some_and(|steps| !steps.is_empty())
-        {
-            waiting = true;
-            continue;
-        }
-        let Some(status) = item.get("status") else {
-            if item.get("notFullyIdle") == Some(&Value::Bool(false)) {
-                continue;
-            }
-            unknown = true;
-            continue;
-        };
-        let status = status
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| status.to_string());
-        match status.as_str() {
-            "RUNNING"
-            | "BUSY"
-            | "CANCELING"
-            | "2"
-            | "3"
-            | "4"
-            | "CASCADE_RUN_STATUS_RUNNING"
-            | "CASCADE_RUN_STATUS_BUSY"
-            | "CASCADE_RUN_STATUS_CANCELING"
-            | "CASCADE_STATUS_RUNNING" => {
-                return "working".into();
-            }
-            "IDLE"
-            | "1"
-            | "CASCADE_RUN_STATUS_IDLE"
-            | "CASCADE_STATUS_IDLE"
-            | "CASCADE_STATUS_DONE"
-            | "CASCADE_STATUS_CANCELED" => {}
-            _ => unknown = true,
-        }
-    }
-    if waiting {
-        "waiting".into()
-    } else if unknown {
-        "unknown".into()
-    } else {
-        "idle".into()
-    }
-}
-
-fn parse_quota_summary(root: &Value) -> Vec<QuotaWindow> {
-    let Some(groups) = root
-        .get("response")
-        .and_then(|value| value.get("groups"))
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    let mut windows = Vec::new();
-    for group in groups {
-        let Some(group_name) = group.get("displayName").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(buckets) = group.get("buckets").and_then(Value::as_array) else {
-            continue;
-        };
-        let group_name = normalize_group_name(group_name);
-        for bucket in buckets {
-            let Some(remaining) = bucket
-                .get("remainingFraction")
-                .and_then(Value::as_f64)
-                .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
-            else {
-                continue;
-            };
-            let kind = bucket.get("window").and_then(Value::as_str).unwrap_or("");
-            let label = match kind {
-                "5h" => "5 horas".to_owned(),
-                "weekly" => "Semanal".to_owned(),
-                _ => bucket
-                    .get("displayName")
-                    .and_then(Value::as_str)
-                    .or_else(|| (!kind.is_empty()).then_some(kind))
-                    .unwrap_or("Limite")
-                    .to_owned(),
-            };
-            let resets_at = bucket.get("resetTime").and_then(parse_epoch);
-            windows.push(QuotaWindow {
-                label,
-                group: Some(group_name.clone()),
-                amount: None,
-                used_percent: (1.0 - remaining) * 100.0,
-                resets_at,
-            });
-        }
-    }
-    windows
-}
-
-fn parse_legacy_quota(root: &Value) -> Vec<QuotaWindow> {
-    let Some(models) = root
-        .get("userStatus")
-        .and_then(|value| value.get("cascadeModelConfigData"))
-        .and_then(|value| value.get("clientModelConfigs"))
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    let mut windows = Vec::new();
-    for model in models {
-        let Some(label) = model.get("label").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(quota) = model.get("quotaInfo") else {
-            continue;
-        };
-        let Some(remaining) = quota
-            .get("remainingFraction")
-            .and_then(Value::as_f64)
-            .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
-        else {
-            continue;
-        };
-        let resets_at = quota.get("resetTime").and_then(parse_epoch);
-        windows.push(QuotaWindow {
-            label: label.to_owned(),
-            group: None,
-            amount: None,
-            used_percent: (1.0 - remaining) * 100.0,
-            resets_at,
-        });
-    }
-    windows.sort_by(|left, right| {
-        right
-            .label
-            .starts_with("Gemini")
-            .cmp(&left.label.starts_with("Gemini"))
-            .then_with(|| left.label.cmp(&right.label))
-    });
-    windows
-}
-
 fn normalize_group_name(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     let trimmed = lower.strip_suffix(" models").map_or(name.trim(), |_| {
@@ -1010,7 +367,171 @@ fn unix_now() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
+    use super::*;
+    use std::task::{Context, Poll, Waker};
+
+    fn create_fixture_executable(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"fixture").unwrap();
+    }
+
+    #[test]
+    fn prefers_the_official_windows_install_over_the_legacy_location() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let home = root.join("profile");
+        let local = root.join("local");
+        let old = home.join(".gemini").join("bin").join("agy.exe");
+        let current = local.join("agy").join("bin").join("agy.exe");
+        create_fixture_executable(&old);
+        create_fixture_executable(&current);
+        assert_eq!(
+            installed_cli(&home, Some(&local), true),
+            Some(current.clone())
+        );
+        std::fs::remove_file(current).unwrap();
+        assert_eq!(installed_cli(&home, Some(&local), true), Some(old.clone()));
+        assert_eq!(
+            installed_cli(&home, Some(Path::new("relative")), true),
+            Some(old)
+        );
+    }
+
+    #[test]
+    fn discovers_the_standard_unix_install_without_searching_the_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let current = home.join(".local").join("bin").join("agy");
+        let old = home.join(".gemini").join("bin").join("agy");
+        create_fixture_executable(&old);
+        create_fixture_executable(&current);
+        assert_eq!(installed_cli(&home, None, false), Some(current.clone()));
+        std::fs::remove_file(current).unwrap();
+        assert_eq!(installed_cli(&home, None, false), Some(old));
+        assert_eq!(installed_cli(Path::new("relative"), None, false), None);
+    }
+
+    #[test]
+    fn whoever_asks_during_the_first_reading_gets_its_result() {
+        tauri::async_runtime::block_on(async {
+            let cache = AntigravityQuotaCache::default();
+            let first = cache.refresh_with(false, Instant::now(), async {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                Err(ReadError("sem resposta".into()))
+            });
+            let second = async {
+                cache.refresh_if_due(false, || true).await;
+                cache.snapshot().quota.error
+            };
+            let (_, seen) = tokio::join!(first, second);
+            assert!(seen.is_some());
+        });
+    }
+
+    #[test]
+    fn a_change_of_account_discards_the_cache_and_the_reading_in_flight() {
+        let login = std::cell::Cell::new(80.0);
+        let read = async || {
+            let used_percent = login.get();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            let mut sample = AntigravitySnapshot::default();
+            sample.quota.last_attempt_at = Some(100);
+            sample.quota.windows.push(QuotaWindow {
+                label: "Semanal".into(),
+                group: None,
+                amount: None,
+                used_percent,
+                resets_at: None,
+            });
+            Ok(sample)
+        };
+        tauri::async_runtime::block_on(async {
+            let cache = AntigravityQuotaCache::default();
+            let used = || {
+                let windows = cache.snapshot().quota.windows;
+                windows.first().map(|window| window.used_percent)
+            };
+            cache.refresh_until_read(false, || true, read).await;
+            login.set(10.0);
+            cache.refresh_until_read(true, || true, read).await;
+            assert_eq!(used(), Some(80.0));
+            cache.forget();
+            assert_eq!(used(), None);
+            let change = async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                login.set(33.0);
+                cache.forget();
+                cache.refresh_until_read(false, || true, read).await;
+                used()
+            };
+            let first = cache.refresh_until_read(false, || true, read);
+            assert_eq!(tokio::join!(first, change).1, Some(33.0));
+            assert_eq!(used(), Some(33.0));
+        });
+    }
+
+    #[test]
+    fn a_forced_refresh_cannot_start_while_the_first_process_is_pending() {
+        let cache = AntigravityQuotaCache::default();
+        let now = Instant::now();
+        let mut first = std::pin::pin!(cache.refresh_with(false, now, std::future::pending()));
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(first.as_mut().poll(&mut context), Poll::Pending);
+        let retry = now + crate::provider_core::FORCE_COOLDOWN;
+        let mut second = std::pin::pin!(cache.refresh_with(true, retry, std::future::pending()));
+        assert_eq!(second.as_mut().poll(&mut context), Poll::Ready(()));
+    }
+
+    #[test]
+    fn what_agents_need_does_not_wait_for_the_pace_of_the_panel() {
+        let cache = AntigravityQuotaCache::default();
+        let start = Instant::now();
+        let mut sample = AntigravitySnapshot::default();
+        sample.quota.windows.push(QuotaWindow {
+            label: "5 horas".into(),
+            group: None,
+            amount: None,
+            used_percent: 25.0,
+            resets_at: None,
+        });
+        let asked = |seconds: u64, works: bool| {
+            let asked = std::cell::Cell::new(false);
+            let read = async {
+                asked.set(true);
+                let failure = || ReadError("CLI indisponível".into());
+                works.then(|| sample.clone()).ok_or_else(failure)
+            };
+            let now = start + Duration::from_secs(seconds);
+            tauri::async_runtime::block_on(cache.refresh_with(false, now, read));
+            asked.get()
+        };
+        assert!(asked(0, true) && !asked(1, true));
+        cache.make_due();
+        assert!(asked(1, false));
+        // The rest after a failure, which may have taken all its time, stays.
+        cache.make_due();
+        assert!(!asked(4, true) && asked(6, true));
+    }
+
+    #[test]
+    fn windows_measured_before_their_reset_are_not_current() {
+        let window = |resets_at| QuotaWindow {
+            label: "5 horas".into(),
+            group: None,
+            amount: None,
+            used_percent: 50.0,
+            resets_at,
+        };
+        let kept = current_windows(
+            [Some(99), Some(100), Some(101), None].map(window).to_vec(),
+            100,
+        );
+        let resets: Vec<_> = kept.unwrap().iter().map(|w| w.resets_at).collect();
+        assert_eq!(resets, [Some(101), None]);
+        assert!(current_windows(vec![window(Some(100))], 100).is_err());
+        assert!(current_windows(Vec::new(), 100).is_err());
+    }
+
     #[test]
     fn cli_quota_accepts_percentages_and_keeps_an_unknown_reset() {
         let sample = serde_json::json!({"command": {"data": {"groups": [
@@ -1029,171 +550,54 @@ mod tests {
         assert_eq!(windows[1].used_percent, 100.0);
         assert_eq!(windows[1].resets_at, None);
     }
-    use super::*;
-    use serde_json::json;
 
     #[test]
-    fn macos_discovery_helpers_find_the_bundled_server_its_token_and_loopback_ports() {
-        let listing = "  101 /sbin/launchd\n 6269 /Applications/Antigravity.app/Contents/Resources/bin/language_server\n 6300 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)\n";
-        let rows = parse_process_listing(listing);
-        assert_eq!(rows.len(), 3);
-        assert_eq!(
-            rows[2].1,
-            "/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)"
-        );
-        let home = "/Users/someone";
-        assert!(is_antigravity_macos_path(&rows[1].1, home));
-        assert!(!is_antigravity_macos_path(&rows[2].1, home));
-        assert!(is_antigravity_macos_path(
-            &format!("{home}/Applications/Antigravity.app/Contents/Resources/bin/language_server"),
-            home
-        ));
-        assert!(is_antigravity_macos_path(
-            &format!("{home}/.gemini/bin/agy"),
-            home
-        ));
-        assert!(!is_antigravity_macos_path(
-            "/tmp/Antigravity.app/Contents/Resources/bin/language_server",
-            home
-        ));
-
-        assert_eq!(
-            csrf_from_command_line(
-                "language_server --standalone --csrf_token abc-123 --app_data_dir antigravity"
-            )
-            .as_deref(),
-            Some("abc-123")
-        );
-        assert_eq!(
-            csrf_from_command_line("agy --csrf_token=\"xyz\"").as_deref(),
-            Some("xyz")
-        );
-        assert_eq!(
-            csrf_from_command_line("language_server --read_host_bridge_token_from_stdin"),
-            None
-        );
-
-        let lsof = "p6269\nf14\nn127.0.0.1:65217\nf15\nn127.0.0.1:65216\nf16\nn*:7000\nf17\nn[::1]:65300\n";
-        assert_eq!(parse_lsof_listening_ports(lsof), vec![65216, 65217]);
-    }
-
-    #[test]
-    fn parses_grouped_limits_and_ignores_amount_buckets() {
-        let payload = json!({
-            "response": { "groups": [
-                { "displayName": "Gemini Models", "buckets": [
-                    { "window": "5h", "remainingFraction": 0.72, "resetTime": 1_900_000_000 },
-                    { "window": "weekly", "remainingFraction": 0.45 },
-                    { "window": "credits", "remainingAmount": 120 }
-                ]},
-                { "displayName": "Claude and GPT models", "buckets": [
-                    { "window": "weekly", "remainingFraction": 1.0 }
-                ]}
-            ]}
-        });
-        let windows = parse_quota_summary(&payload);
-        assert_eq!(windows.len(), 3);
-        assert_eq!(windows[0].label, "5 horas");
-        assert_eq!(windows[0].group.as_deref(), Some("Gemini"));
-        assert!((windows[0].used_percent - 28.0).abs() < f64::EPSILON * 64.0);
-        assert_eq!(windows[0].resets_at, Some(1_900_000_000));
-        assert_eq!(windows[2].label, "Semanal");
-        assert_eq!(windows[2].group.as_deref(), Some("Claude e GPT"));
-    }
-
-    #[test]
-    fn parses_legacy_model_limits_and_rejects_invalid_fractions() {
-        let payload = json!({
-            "userStatus": { "cascadeModelConfigData": { "clientModelConfigs": [
-                { "label": "Gemini 2.5 Pro", "quotaInfo": { "remainingFraction": 0.5 } },
-                { "label": "Invalid", "quotaInfo": { "remainingFraction": 1.2 } }
-            ]}}
-        });
-        let windows = parse_legacy_quota(&payload);
-        assert_eq!(windows.len(), 1);
-        assert_eq!(windows[0].label, "Gemini 2.5 Pro");
-        assert_eq!(windows[0].used_percent, 50.0);
-    }
-
-    #[test]
-    fn explains_a_token_protected_server_and_keeps_the_last_reading() {
+    fn keeps_the_last_measurement_through_a_failed_and_cancelled_refresh_then_recovers() {
+        let cache = AntigravityQuotaCache::default();
+        let mut context = Context::from_waker(Waker::noop());
+        let start = Instant::now();
+        let interval = crate::provider_core::FORCE_COOLDOWN;
         let mut snapshot = AntigravitySnapshot::default();
-        apply_result(&mut snapshot, Err(ReadError::TokenProtected));
-        assert_eq!(snapshot.source_state, SOURCE_TOKEN_PROTECTED);
-        assert_eq!(snapshot.quota.error.as_deref(), Some(PROTECTED_MESSAGE));
-        assert!(!snapshot.quota.stale);
-
-        let mut snapshot = AntigravitySnapshot::default();
+        snapshot.quota.checked_at = Some(100);
         snapshot.quota.windows.push(QuotaWindow {
             label: "Semanal".into(),
-            group: Some("Gemini".into()),
+            group: None,
             amount: None,
-            used_percent: 40.0,
+            used_percent: 25.0,
             resets_at: None,
         });
-        apply_result(&mut snapshot, Err(ReadError::TokenProtected));
-        assert!(snapshot.quota.stale);
-        assert_eq!(snapshot.quota.windows.len(), 1);
 
-        apply_result(&mut snapshot, Err(ReadError::Closed));
-        assert_eq!(snapshot.source_state, SOURCE_CLOSED);
-    }
+        let ok = std::future::ready(Ok(snapshot.clone()));
+        assert_eq!(
+            std::pin::pin!(cache.refresh_with(true, start, ok)).poll(&mut context),
+            Poll::Ready(())
+        );
+        let error = std::future::ready(Err(ReadError("CLI indisponível".into())));
+        assert_eq!(
+            std::pin::pin!(cache.refresh_with(true, start + interval, error)).poll(&mut context),
+            Poll::Ready(())
+        );
+        let previous = cache.snapshot();
+        assert_eq!(previous.source_state, SOURCE_ERROR);
+        assert!(previous.quota.stale);
+        assert_eq!(previous.quota.checked_at, Some(100));
+        assert_eq!(previous.quota.windows[0].used_percent, 25.0);
+        assert_eq!(previous.quota.error.as_deref(), Some("CLI indisponível"));
 
-    #[test]
-    fn host_bridge_rows_need_no_token_or_ports() {
-        let rows: Vec<DiscoveryRow> = serde_json::from_value(json!([
-            { "ProcessId": 7, "ExecutablePath": "x", "HostBridge": true },
-            { "ProcessId": 8, "ExecutablePath": "y", "HostBridge": false, "HubDiscovery": true, "Ports": [53972] }
-        ]))
-        .expect("host bridge and hub discovery rows");
-        assert!(rows[0].host_bridge);
-        assert!(!rows[0].hub_discovery);
-        assert!(rows[0].csrf_token.is_empty());
-        assert!(rows[0].ports.is_empty());
-        assert!(!rows[1].host_bridge);
-        assert!(rows[1].hub_discovery);
-        assert_eq!(rows[1].ports, vec![53972]);
-        assert!(is_discovery_filename("hub_53972.json"));
-        assert!(is_discovery_filename("ls_70753f9b73558f25.json"));
-        assert!(!is_discovery_filename("ls_70753f9b73558f25.log"));
-    }
-
-    #[test]
-    fn hub_file_counts_only_for_the_live_server_and_its_listening_port() {
-        let file = br#"{"pid":42,"httpsPort":5001,"httpPort":5002,"lsVersion":"2.36.0","csrfToken":"abc"}"#;
+        {
+            let waiting = std::future::pending();
+            let attempt = std::pin::pin!(cache.refresh_with(true, start + 2 * interval, waiting));
+            assert_eq!(attempt.poll(&mut context), Poll::Pending);
+        }
+        snapshot.quota.checked_at = Some(200);
+        let ok = std::future::ready(Ok(snapshot));
         assert_eq!(
-            parse_hub_file(file, 42, &[5001, 5002]),
-            Some(("abc".to_owned(), 5002))
+            std::pin::pin!(cache.refresh_with(true, start + 3 * interval, ok)).poll(&mut context),
+            Poll::Ready(())
         );
-        // Leftover file of an exited session, or a port the server does not own.
-        assert_eq!(parse_hub_file(file, 7, &[5002]), None);
-        assert_eq!(parse_hub_file(file, 42, &[9999]), None);
-        // Port list unavailable: trust the pid match.
-        assert_eq!(
-            parse_hub_file(file, 42, &[]),
-            Some(("abc".to_owned(), 5002))
-        );
-        assert_eq!(
-            parse_hub_file(br#"{"pid":42,"httpPort":5002,"csrfToken":""}"#, 42, &[]),
-            None
-        );
-        assert_eq!(parse_hub_file(b"not json", 42, &[]), None);
-    }
-
-    #[test]
-    fn maps_local_activity_states_for_the_voxel_room() {
-        assert_eq!(
-            parse_activity(&json!({"updates": {"run": {"status": "RUNNING"}}})),
-            "working"
-        );
-        assert_eq!(
-            parse_activity(&json!({"summaries": {"run": {"waitingSteps": [{}]}}})),
-            "waiting"
-        );
-        assert_eq!(parse_activity(&json!({"updates": {}})), "idle");
-        assert_eq!(
-            parse_activity(&json!({"updates": {"run": {"status": "FUTURE"}}})),
-            "unknown"
-        );
+        let current = cache.snapshot();
+        assert_eq!(current.quota.checked_at, Some(200));
+        assert!(!current.quota.stale);
+        assert!(current.quota.error.is_none());
     }
 }

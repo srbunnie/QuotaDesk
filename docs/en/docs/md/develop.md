@@ -9,7 +9,7 @@ The primary desktop application lives in `apps/desktop` (Tauri 2 + Rust under `s
 | Path | Role |
 |---|---|
 | `apps/desktop/src-tauri/src/{lib,main,startup}.rs` | Tauri entry point, single instance, tray, edge dock, Turing simulator and lifecycle |
-| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,cursor,kimi,opencode,figma,mcp}.rs` | quota readers, hooks, local discovery and OAuth/MCP |
+| `apps/desktop/src-tauri/src/{codex,claude,claude_hooks,antigravity,figma,mcp}.rs` | quota readers, hooks, and OAuth/MCP |
 | `apps/desktop/src-tauri/src/{connections,profile_storage,renewals,turing}.rs` | SQLite/DPAPI store, profile migration, reset alerts and Turing serial protocol |
 | `apps/desktop/ui/{index.html,loft.js,styles.css,dock.*,turing-model.js,turing-preview.*}` | Loft/Retro UI, minimal edge bar, settings and Turing simulator |
 | `apps/desktop/scripts/{test-windows.ps1,package-windows.ps1}` | Rust test runner and `.exe`, `.zip`, `-setup.exe` & `.msi` packaging into `dist/` |

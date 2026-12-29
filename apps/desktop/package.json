@@ -1,8 +1,8 @@
-﻿{
+{
     "name":  "quotadesk-desktop",
     "description":  "Desktop monitor for AI provider quotas and activity",
     "private":  true,
-    "version":  "0.5.1",
+    "version":  "0.6.0",
     "type":  "module",
     "scripts":  {
                     "tauri":  "tauri",
@@ -14,7 +14,8 @@
                     "prepare:assets":  "node prepare-assets.mjs",
                     "test:dock":  "node --test ./tests/dock-model.test.js",
                     "test:loft-animation":  "node --test ./tests/loft-animation.test.js",
-                    "test:ui":  "node --test ./tests/dock-model.test.js ./tests/loft-animation.test.js ./tests/monitor-model.test.js ./tests/sky-model.test.js ./tests/turing-model.test.js"
+                    "test:ui:windows": "node prepare-assets.mjs && node ./tests/windows-ui-smoke.mjs && node ./tests/windows-ui-layout.mjs",
+                    "test:ui":  "node --test ./tests/dock-model.test.js ./tests/loft-animation.test.js ./tests/monitor-model.test.js ./tests/sky-model.test.js ./tests/turing-model.test.js ./tests/settings-accessibility.test.js ./tests/provider-polling.test.js ./tests/settings-organization.test.js ./tests/menu-history-accessibility.test.js ./tests/privacy-routes.test.js ./tests/tray-model.test.js ./tests/ui-readability.test.js ./tests/onboarding-model.test.js ./tests/agent-access-model.test.js"
                 },
     "devDependencies":  {
                             "@tauri-apps/cli":  "^2"

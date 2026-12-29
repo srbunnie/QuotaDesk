@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuotaDesk — know how much of your AI you can still use</title>
-<meta name="description" content="QuotaDesk shows how much of Codex, Claude Code, Antigravity, OpenRouter, Magnific and Figma you can still use, warns you before a limit runs out and tells you when an agent is waiting for you. Free, open source, and nothing leaves your computer.">
+<meta name="description" content="QuotaDesk shows how much of Codex, Claude Code, Antigravity and OpenRouter you can still use, warns you before a limit runs out and tells you when an agent is waiting for you. Free, open source, and nothing leaves your computer.">
 <meta property="og:title" content="QuotaDesk">
 <meta property="og:description" content="Know how much of your AI you can still use, without opening any of it. A tiny animated office in your Windows tray.">
 <meta property="og:image" content="https://srbunnie.github.io/QuotaDesk/assets/screens/panel-working.png">
@@ -236,7 +236,7 @@
             <a class="btn primary" href="#instalar">Install for free</a>
             <a class="btn ghost" href="#telas">See it in action</a>
           </div>
-          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter, Magnific, Figma, Cursor, Kimi Code and OpenCode Go (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
+          <p class="note" style="text-align:left">Works with Codex, Claude Code, Antigravity, OpenRouter and Figma (version 0.5.0 built in <a href="docs/desktop.html">Tauri 2 + Rust</a>).</p>
         </div>
         <figure style="margin:0">
           <img class="shot" src="../assets/screens/panel-working.png" width="888" height="494"
@@ -256,7 +256,7 @@
       <h2>How it works</h2>
       <p class="sub">Install it and use your AIs as usual. QuotaDesk keeps track on its own. Each AI gets a room, a character and a card with what matters.</p>
       <div class="cards">
-        <div class="card"><span class="tag">What's left</span><p>How much you can still use in the next 5 hours and this week, and when the limit resets. For Magnific and OpenRouter, your credit balance.</p></div>
+        <div class="card"><span class="tag">What's left</span><p>How much you can still use in the next 5 hours and this week, and when the limit resets. For OpenRouter, your credit balance.</p></div>
         <div class="card"><span class="tag">When it runs out</span><p>QuotaDesk follows your pace and works out when the limit will run out. If that's before it resets, you'll know in time to switch AIs.</p></div>
         <div class="card"><span class="tag">Who needs you</span><p>When an agent asks for permission or has a question, its character calls you and Windows shows a notification. One click opens the list.</p></div>
       </div>
@@ -267,16 +267,15 @@
           <thead><tr><th scope="col">AI</th><th scope="col">What you see</th><th scope="col">What you do</th></tr></thead>
           <tbody>
             <tr><td>Codex</td><td>5-hour and weekly limits, what it's doing right now</td><td>nothing, if you already use Codex</td></tr>
-            <tr><td>Claude Code</td><td>5-hour and weekly limits, what it's doing, permission requests</td><td>a 5-minute setup</td></tr>
-            <tr><td>Antigravity</td><td>limit for each group of models</td><td>nothing, just keep it open</td></tr>
-            <tr><td>Magnific</td><td>credit balance and daily spend</td><td>sign in once</td></tr>
-            <tr><td>OpenRouter</td><td>balance in dollars and daily spend</td><td>sign in once</td></tr>
+            <tr><td>Claude Code</td><td>5-hour and weekly limits, what it's doing, permission requests</td><td>nothing, if you already use Claude Code</td></tr>
+            <tr><td>Antigravity</td><td>limit for each group of models</td><td>nothing, if you already use the CLI on Windows</td></tr>
+            <tr><td>OpenRouter</td><td>balance in dollars and daily spend</td><td>sign in once a week</td></tr>
             <tr><td>Figma</td><td>whether the service is up</td><td>nothing</td></tr>
-            <tr><td>Cursor / Kimi Code / OpenCode Go</td><td>usage limit and reset</td><td>local reader with protected credentials</td></tr>
+            <tr><td>Magnific / Cursor / Kimi Code / OpenCode Go</td><td>reading paused</td><td>nothing</td></tr>
           </tbody>
         </table>
       </div>
-      <p style="margin-top:14px;color:var(--muted)">When a number is an estimate, it shows a <code>~</code>. If an AI doesn't answer, its card says "no signal". QuotaDesk never makes up a number.</p>
+      <p style="margin-top:14px;color:var(--muted)">The <code>~</code> sign marks a forecast based on your pace. If an AI doesn't answer, its card says "no signal". QuotaDesk never makes up a number.</p>
     </div>
   </section>
 
@@ -346,7 +345,7 @@
           <span class="num">03</span>
           <h3>Pick the look that fits your desk</h3>
           <p>Switch in one click between the modern <strong>Office</strong>, the classic three-desk <strong>Retro</strong> look, or <strong>Cards only</strong> for a low-key compact strip.</p>
-          <p>For Magnific and OpenRouter, you see your balance, how much you spend per day and how long it will last.</p>
+          <p>For OpenRouter, you see your balance, how much you spend per day and how long it will last.</p>
         </div>
         <figure>
           <img class="shot" src="../assets/screens/panel-compact.png" width="888" height="350" loading="lazy"
@@ -380,14 +379,14 @@
   <section class="alt">
     <div class="wrap">
       <h2>An office that follows your day</h2>
-      <p class="sub">Pick your city and the windows show the real sky: sunrise, sunshine, rain, storms and the moon in its right phase. When the AIs stop, the characters take a coffee break.</p>
+      <p class="sub">The windows follow your computer's clock: sunrise, day, sunset and night. When the AIs stop, the characters take a coffee break.</p>
       <div class="gallery">
         <figure><img class="shot" src="../assets/screens/sky-sunset.png" width="888" height="494" loading="lazy" alt="The office at sunset."><figcaption>Sunset</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/sky-storm.png" width="888" height="494" loading="lazy" alt="The office during heavy rain."><figcaption>Storm</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/idle-sleep.png" width="888" height="494" loading="lazy" alt="Idle characters resting at night."><figcaption>After hours</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/sky-night.png" width="888" height="494" loading="lazy" alt="The office at night, with the moon."><figcaption>Night</figcaption></figure>
         <figure><img class="shot" src="../assets/screens/panel-no-signal.png" width="888" height="494" loading="lazy" alt="Tools with no signal, with characters looking for signal on their phones."><figcaption>No signal</figcaption></figure>
-        <figure><img class="shot" src="../assets/screens/settings.png" width="470" height="420" loading="lazy" alt="The v0.5.0 Settings dialog with six tabs: General, Connections, Monitors, Appearance, Alerts and Data (Portuguese UI)."><figcaption>Settings (6 tabs)</figcaption></figure>
+        <figure><img class="shot" src="../assets/screens/settings.png" width="780" height="468" loading="lazy" alt="Settings window on the Accounts tab, with the state and main action of each account (Portuguese UI)."><figcaption>Settings</figcaption></figure>
       </div>
     </div>
   </section>
@@ -397,6 +396,8 @@
       <h2>Install in a minute</h2>
       <p class="sub">Choose the installer for your system. On Windows, you can also use the PowerShell command.</p>
 
+      <p class="sub">QuotaDesk 0.6.0 for Windows also lets Claude Code, Codex and T3 Code check quotas and request a fresh reading through MCP. <a href="docs/agent-quotas.html">Set up quotas for agents</a>.</p>
+
       <div class="app-picker-bar">
         <div class="app-picker">
           <button type="button" class="app-trigger" id="download-picker-btn" aria-haspopup="true" aria-expanded="false" aria-controls="download-picker-menu">
@@ -404,7 +405,7 @@
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <div class="app-menu" id="download-picker-menu" role="menu" aria-label="Choose download package" hidden>
-            <a class="app-option is-suggested" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64-setup.exe">
+            <a class="app-option is-suggested" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64-setup.exe">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
               </span>
@@ -413,7 +414,7 @@
                 <small id="suggested-win-label">Suggested for your device (NSIS)</small>
               </span>
             </a>
-            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.5.0/QuotaDesk-0.5.0-win-x64.msi">
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.msi">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
               </span>
@@ -422,7 +423,7 @@
                 <small>Per-machine / enterprise installer</small>
               </span>
             </a>
-            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">
+            <a class="app-option" role="menuitem" href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip">
               <span class="app-option-icon" aria-hidden="true">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               </span>
@@ -460,7 +461,7 @@
             </a>
           </div>
         </div>
-        <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.0" target="_blank" rel="noopener">Releases v0.5.0 &amp; SHA256 ↗</a>
+        <a class="app-repo-pill" href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.6.0" target="_blank" rel="noopener">Releases v0.6.0 &amp; SHA256 ↗</a>
       </div>
       <p class="sub">The macOS preview is ad hoc signed and has yet to be notarized by Apple. <a href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.5.1-macos-preview.2">Preview release notes and SHA-256</a></p>
 
@@ -485,14 +486,14 @@
           </div>
         </div>
       </div>
-      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/latest">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/QuotaDesk-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
+      <p style="margin-top:18px"><a href="https://github.com/srbunnie/QuotaDesk/releases/tag/v0.6.0">View Releases (Setup .exe, .msi and .zip)</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/QuotaDesk-0.6.0-win-x64.zip">Download the .zip</a> · <a href="https://github.com/srbunnie/QuotaDesk/releases/download/v0.6.0/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/srbunnie/QuotaDesk/archive/refs/heads/main.zip">Download the code</a></p>
       <div class="warn"><strong>The first time</strong>, Windows may say "Windows protected your PC". This happens with new apps that don't have a digital signature yet. Click <strong>More info › Run anyway</strong>.</div>
 
       <h3 style="margin-top:44px">After you install</h3>
       <ol class="steps" style="margin-top:14px">
-        <li><h3>Codex and Antigravity show up on their own</h3><p>Just have them installed and signed in. Antigravity needs to be open.</p></li>
-        <li><h3>Connect Claude Code</h3><p>A 5-minute setup shows the exact limit and tells you when Claude Code asks for your permission.</p></li>
-        <li><h3>Sign in to Magnific and OpenRouter</h3><p>Click the QuotaDesk icon next to the clock, choose <strong>Connect</strong> and sign in to your account.</p></li>
+        <li><h3>Codex, Claude Code and Antigravity show up on their own</h3><p>Just have them installed and signed in. None of them needs to be open.</p></li>
+        <li><h3>Sign in to OpenRouter, if you use it</h3><p>In <strong>Settings › Accounts</strong> (<code>Contas</code>), click <strong>Connect</strong> (<code>Conectar</code>) and sign in to your account.</p></li>
+        <li><h3>Let your agents see the quotas</h3><p>Optional. Claude Code, Codex and T3 Code can check how much is left before they start a task. <a href="docs/agent-quotas.html">See how to turn it on</a>.</p></li>
       </ol>
       <p style="margin-top:14px"><a href="https://github.com/srbunnie/QuotaDesk/blob/main/tutorials/connect-tools.md">Step-by-step guide for each AI</a>, including what to do if something doesn't show up.</p>
     </div>
@@ -529,10 +530,10 @@
       <p class="sub">QuotaDesk runs entirely on your computer and only looks at what it needs to show limits and status.</p>
       <div class="cards">
         <div class="card"><span class="tag">Doesn't read your chats</span><p>It never reads or sends what you ask your AIs or what they answer. What the characters say comes only from the type of action, like "Ran the command".</p></div>
-        <div class="card"><span class="tag">Sign-ins kept safe</span><p>Your Magnific and OpenRouter sign-ins are encrypted by Windows. Only your account, on this computer, can open them.</p></div>
+        <div class="card"><span class="tag">Sign-ins kept safe</span><p>Your OpenRouter sign-in is encrypted by Windows. Only your account, on this computer, can open it.</p></div>
         <div class="card"><span class="tag">No open doors</span><p>The link to Claude Code only accepts calls from your own computer. Websites can't talk to it.</p></div>
       </div>
-      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your Magnific and OpenRouter balance, query optional Anthropic API spend, check whether Figma is up and get the weather (Open-Meteo / MET Norway), if you turn it on. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      <p style="margin-top:20px;color:var(--muted)">QuotaDesk only goes online to read your OpenRouter balance, query optional Anthropic API spend, check whether Figma is up and look for updates when you ask. Codex, Claude Code and Antigravity report the limits through their own programs, with the sign-in you already have. <a href="docs/privacy.html">See the details</a>. Found a security issue? See how to report it in <a href="https://github.com/srbunnie/QuotaDesk/blob/main/SECURITY.md">SECURITY.md</a>.</p>
     </div>
   </section>
 
@@ -541,7 +542,7 @@
       <h2>What's next</h2>
       <p class="sub">QuotaDesk runs on Tauri 2 + Rust. The Windows version and macOS preview are available, with Linux on the roadmap.</p>
       <div class="cards">
-        <div class="card"><span class="tag">Now · v0.5.0</span><p>Windows 10 and 11 in Tauri 2 + Rust, with NSIS/MSI installers, Retro look, instant edge bar and Turing Simulator.</p></div>
+        <div class="card"><span class="tag">Now · v0.6.0</span><p>Windows 10 and 11 in Tauri 2 + Rust, with NSIS/MSI installers, Retro look, instant edge bar and Turing Simulator.</p></div>
         <div class="card"><span class="tag">Next</span><p>Linux: panel, tray icon and AppImage / .deb packages on major desktop environments.</p></div>
         <div class="card"><span class="tag">Preview</span><p>macOS: menu bar icon and panel on Apple Silicon and Intel Macs.</p></div>
       </div>

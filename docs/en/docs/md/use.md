@@ -19,15 +19,15 @@ You can switch between the **Office** (default), **Retro** and **Cards only** lo
 
 ![Classic Retro look with three desks and large numeric cards (simulated data)](https://srbunnie.github.io/QuotaDesk/assets/screens/panel-retro.png)
 
-With **Real weather in the window** turned on in **Settings › Connections**, the office windows display your city's live sky (sunrise, sunshine, clouds, rain, storm, snow and moon phase) via **Open-Meteo** with **MET Norway** fallback.
+The office windows follow your local clock. Online weather is paused.
 
 ## The cards
 
-Each card shows configured windows (such as **5 HOURS** and **WEEKLY**, credit balance/spend for Magnific & OpenRouter, or 30-day Anthropic API spend), your spending pace and reset countdown.
+Each card shows configured windows (such as **5 HOURS** and **WEEKLY**, OpenRouter credit balance, or 30-day Anthropic API spend), your spending pace and reset countdown.
 
 - **Pace marker:** the vertical tick on each bar shows where usage would sit if you spent evenly until reset.
 - **`↻ N` (reset credits):** when the account reports extra reset credits available (such as Codex), a green badge next to the status shows how many remain and when they expire.
-- **`~`** marks estimated values, such as Claude's local desktop app history when no recent statusLine reading exists.
+- **`~`:** marks forecasts, such as *Runs out in ~2 h*. It is worked out from your pace, not a number from the tool.
 - **Stale reading:** when a source doesn't answer, the card preserves the last reading instead of inventing a number.
 - **Pending bell badge:** at the top of the panel, a counter on the bell icon tells you how many Claude Code sessions are waiting for permission or input.
 
@@ -36,12 +36,13 @@ Each card shows configured windows (such as **5 HOURS** and **WEEKLY**, credit b
 The **`⋯`** button in the corner of each card holds actions for that tool:
 
 - **Refresh usage:** reads the tool again now.
-- **Connect / Manage connections** or **How to connect…** (opens that tool's guide in these docs).
+- **Usage history…:** chart and table with the readings of the last 90 days.
+- **Switch account…** (OpenRouter) or **How to connect…**, which opens that tool's guide in these docs.
 - **See pending:** lists sessions waiting for you.
-- **Next group / model** (Antigravity) and quick switching for creative tools (Magnific).
+- **Next group / model** (Antigravity).
 - **Detail level:** icon only, icon + status or full data.
 - **Visible windows:** choose which windows stay shown on the card without disabling background alerts.
-- **Hide tool:** removes the card from the panel (can be re-enabled anytime in **Settings › Connections**).
+- **Hide this tool:** removes the card from the panel. To bring it back, use **Settings › Cards** (`Cartões`).
 
 ## Alerts
 
@@ -53,7 +54,7 @@ The **`⋯`** button in the corner of each card holds actions for that tool:
 
 ![Minimal edge bar with dual rings and Claude Code forecast bubble (simulated data)](https://srbunnie.github.io/QuotaDesk/assets/screens/notch.png)
 
-The edge bar docks to any edge of any monitor in two styles (**Settings › Appearance › Edge bar style**):
+The edge bar docks to any edge of any monitor in two styles (**Settings › Window › Edge bar style**):
 
 - **Minimal (notch style):** collapsed into a slim strip along the monitor edge; hovering opens dual rings instantly (zero animation delay) per tool — 5-hour outer ring, weekly inner ring — plus a forecast card with usage, pace, headroom and depletion time. Click the bubble to toggle between *Resets in* and *Runs out in*.
 - **Expanded:** a compact list with horizontal/vertical bars.
@@ -61,7 +62,7 @@ The edge bar docks to any edge of any monitor in two styles (**Settings › Appe
 
 ## The tray icon
 
-The tray icon near the clock shows colored gauges per tool and a right-click menu to open or minimize the panel, refresh now (`F5`), toggle the edge bar or mini monitor, and open these docs.
+The icon near the clock shows colored gauges for your tools. A right-click opens a menu with **Open QuotaDesk** (`Abrir QuotaDesk`), **Settings** (`Configurações`) and **Quit** (`Sair`).
 
 ## Mini monitor (3.5" Turing screen) & Simulator
 
@@ -70,9 +71,9 @@ The tray icon near the clock shows colored gauges per tool and a right-click men
 Plug in a 3.5" USB-C screen (Turing Smart Screen and compatible CH340 clones) as a permanent side display:
 
 1. Close the screen manufacturer's software first (only one app can hold the serial port).
-2. Open **Settings › Monitors** and turn on **Second screen (mini monitor)** — plus **USB screen on its side** if mounted landscape (`480×320` rotated 90°).
-3. Choose **Providers per screen** (`1`, `2` or `3`), hide characters or header, scale fonts for distance reading and select which providers appear on it.
-4. Click **Simulate screen on desktop › Open preview** to inspect and tune your layout live at `1×`, `1.5×` or `2×` zoom before sending to hardware.
+2. Open **Settings › USB screen** (`Tela USB`) and turn on **Turing USB screen** (`Tela USB Turing`). If it is mounted landscape, also turn on **USB screen on its side** (`480×320` rotated 90°).
+3. Choose **Tools per screen** (`1`, `2` or `3`), hide characters or header, enlarge the information for reading at a distance and pick which tools appear.
+4. Use **Simulate screen on this computer › Open preview** to inspect and tune your layout live at `1×`, `1.5×` or `2×` zoom before sending it to the hardware.
 
 ## Shortcuts
 

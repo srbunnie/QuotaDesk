@@ -1,37 +1,42 @@
 # Conectar o Claude Code
 
-Uma configuração única no `settings.json` do Claude Code liga a cota exata e o estado em tempo real de cada sessão.
+Basta ter o Claude Code instalado e logado: o QuotaDesk lê a cota sozinho, sem terminal aberto e sem gastar nada dela.
 
-**Mostra:** cotas de 5 horas e semanal (exatas), o estado em tempo real de cada sessão, os pedidos de permissão ou perguntas esperando por você e, opcionalmente, o custo de 30 dias da **Anthropic API**.
+**Mostra:** cotas de 5 horas e semanal, com o horário de renovação. Com um passo opcional, mostra também o estado de cada sessão e os pedidos esperando por você.
 
-## As fontes de leitura
+## Passo a passo
 
-**Se você usa o Claude pelo T3 Code:** em **Configurações › Conexões › Consumo**, selecione **Usar cota do T3 Code**. O QuotaDesk lê o cache local do perfil padrão, mostrando a hora da amostra registrada pelo T3 Code. O intervalo de atualização do QuotaDesk só controla a leitura do arquivo. Se você usa outra conta ou outro perfil no T3 Code, confira o perfil antes de ativar.
+1. Instale o Claude Code 2.1.273 ou mais novo pelo [instalador oficial](https://code.claude.com/docs/en/setup) e entre com a sua conta.
+2. No QuotaDesk, abra **Configurações › Contas**. Se o Claude não estiver na lista, clique em **+ Adicionar conta** e escolha **Assinatura Claude**.
+3. Clique em **Verificar agora**.
 
-1. **statusLine do Claude Code no terminal (exata):** após cada resposta no terminal, o Claude Code entrega os limites exatos da assinatura ao script do QuotaDesk, com validade de 30 minutos para leitura exata.
-2. **Histórico do app Claude (desktop):** quando o `statusLine` ainda não foi configurado ou tem mais de 30 min sem rodar, o QuotaDesk usa o histórico local como reserva e marca os valores com `~` (estimado). Ele fica em `%APPDATA%\Claude\plan-usage-history.json` no Windows e em `~/Library/Application Support/Claude/plan-usage-history.json` no macOS, e só recebe amostras enquanto o app Claude está aberto.
-3. **Hooks locais:** dizem em tempo real se a sessão está trabalhando, esperando você ou parada.
-4. **Anthropic API (opcional):** cadastrada em **Configurações › Conexões › + Adicionar** com uma chave Admin/Analytics própria para acompanhar gasto mensal em USD separadamente.
+Para ver a sua versão, rode `claude --version` no terminal.
 
-## 1. Localize o script `statusLine` do QuotaDesk
+## De onde vêm os dados
 
-No Windows e no macOS, abra **Configurações › Conexões › Consumo** na assinatura do Claude e clique em **Configurar linha de status**. Se o Claude já tiver uma linha de status personalizada, siga os passos manuais abaixo. Abra uma nova sessão interativa do Claude Code depois de configurar. O botão **Verificar consumo** lê a última amostra entregue pelo Claude.
+O QuotaDesk pergunta ao próprio Claude Code, com o comando oficial `/usage` em modo seguro:
 
-Ao abrir o QuotaDesk **v0.5.0**, ele cria e mantém o script automaticamente na pasta de perfil local:
+- a cada 5 minutos. Se falhar, tenta de novo em 1 minuto. Quando uma cota renova, pergunta a cada 15 segundos por até 2 minutos, e depois a cada minuto por mais 8, até ver a nova. Você, com `F5`, ou um agente autorizado podem pedir antes, até uma vez por minuto;
+- sem ferramentas, sem servidores MCP, sem gravar a sessão e fora das pastas dos seus projetos;
+- sem usar a sua cota. Se o Claude Code informar qualquer consumo, a consulta para até você reabrir o QuotaDesk.
 
-```text
-%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1
-```
+Só os percentuais e os horários são guardados. O resto da resposta é descartado, e o seu login nunca é lido.
 
-- Substitua `<seu-usuario>` pelo seu usuário do Windows ao montar o caminho completo (`C:\Users\<seu-usuario>\AppData\Local\com.quotadesk.opensource.dev\claude-statusline.ps1`).
-- Ao atualizar de uma versão anterior (como `.NET 10.0` / `0.4.0`), confira se o seu `settings.json` **não ficou apontando** para pastas antigas (`Desktop\Git Projects\...` ou `%LOCALAPPDATA%\Programs\QuotaDesk`), pois nesse caso o novo app não receberá as leituras exatas.
-- No macOS, o script é em `sh`, lê o JSON com o `plutil` do sistema e fica em `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`.
+## Outras fontes
 
-## 2. Edite o `settings.json` do Claude Code
+Se a consulta ficar 10 minutos sem resposta, o cartão usa a primeira destas fontes que tiver uma leitura mais nova que isso. Todas ficam no seu computador, e duas nunca são misturadas. Quando uma cota renova, o percentual antigo sai até a próxima leitura.
 
-1. Feche sessões abertas do Claude Code.
-2. Faça uma cópia de segurança de `%USERPROFILE%\.claude\settings.json`. Se não existir, crie `{}`.
-3. Adicione ou atualize a chave `statusLine` apontando para o script da v0.5.0 (com barras dobradas `\\`):
+| Fonte | Como ligar | O que esperar |
+|---|---|---|
+| **Cache do T3 Code** | **Mais opções** › **Usar cota do T3 Code** | O que o T3 Code leu por último no perfil padrão. Confira antes se é a mesma conta |
+| **Linha de status** | **Mais opções** › **Configurar linha de status** | Chega a cada resposta do Claude Code no terminal. Uma sessão parada pode repetir um número antigo |
+| **App Claude** | Nada, basta o app aberto | Aproximada. Uma amostra a cada 15 minutos, sem horário de renovação: sozinha, não percebe que a cota renovou. Pode ser de outra conta |
+
+As duas últimas aparecem só no cartão. Os [agentes](agent-quotas.md) recebem apenas a consulta oficial e o cache do T3 Code.
+
+**Configurar linha de status** acrescenta a chave `statusLine` ao `settings.json` do Claude Code e preserva os seus hooks. Se você já tem uma linha de status própria, ela fica como está. Depois, abra uma sessão nova do Claude Code.
+
+Para fazer à mão, aponte a chave para o script que o QuotaDesk mantém na pasta do perfil. No Windows, edite `%USERPROFILE%\.claude\settings.json` e troque `<seu-usuario>` pelo seu usuário:
 
 ```json
 "statusLine": {
@@ -49,23 +54,32 @@ No macOS, edite `~/.claude/settings.json`:
 }
 ```
 
-Se também quiser os avisos instantâneos de permissão/pergunta e animação em tempo real, mescle o bloco `hooks` de `claude-settings-additions.template.json` (porta local `127.0.0.1:32871`) sem apagar seus hooks existentes. O Claude Code aceita apenas um `statusLine`.
+Se você veio da versão 0.4.0, confira se a chave não aponta para a pasta antiga.
 
-## 3. Confira
+## Estado das sessões em tempo real (opcional)
 
-1. Com o QuotaDesk aberto, abra o Claude Code **no terminal** e envie qualquer mensagem.
-2. O card do Claude passa a exibir as cotas sem `~` (e sem sufixo antigo), gravando apenas timestamp, percentual e renovação em `claude-limits.json` na pasta do perfil (`%LOCALAPPDATA%\com.quotadesk.opensource.dev\` no Windows, `~/Library/Application Support/com.quotadesk.opensource.dev/` no macOS).
-3. Quando o Claude pede permissão ou faz uma pergunta, o ícone de sino no topo exibe a contagem de pendências e o Windows mostra a notificação.
+Com os hooks, o personagem trabalha quando o Claude trabalha, e o Windows avisa quando ele espera por você.
+
+1. Abra o [modelo de hooks](https://github.com/srbunnie/QuotaDesk/blob/main/apps/desktop/claude-code-hooks.template.json).
+2. Copie o bloco `hooks` para o `settings.json` do Claude Code, sem apagar os hooks que você já tem.
+3. Abra uma sessão nova do Claude Code.
+
+Os avisos vão só para `127.0.0.1:32871`, dentro do seu computador.
+
+## Custo da Anthropic API (opcional)
+
+Em **+ Adicionar conta**, escolha **Anthropic API** e cole uma chave Admin. O cartão passa a mostrar o gasto dos últimos 30 dias, separado da assinatura. A chave fica protegida pelo Windows.
 
 ## Se não aparecer
 
-| Sintoma | O que fazer |
+| O que aparece | O que fazer |
 |---|---|
-| *Sem dados de cota* ou valores com `~` | Confira se `statusLine` em `%USERPROFILE%\.claude\settings.json` aponta exatamente para `%LOCALAPPDATA%\com.quotadesk.opensource.dev\claude-statusline.ps1` e envie uma mensagem no Claude Code de terminal. No macOS, o caminho é `~/Library/Application Support/com.quotadesk.opensource.dev/claude-statusline.sh`. |
-| Caminho antigo após atualizar | Se você usava a versão `.NET 10.0` / pasta de código-fonte, troque o caminho antigo no `settings.json` do Claude pelo caminho em `com.quotadesk.opensource.dev`. |
-| *Porta local 32871 ocupada* | Outro processo usa a porta dos hooks ou há outra instância aberta. Feche a cópia duplicada e reabra. |
-| Estado de atividade nunca muda | Confirme se `hooks` está no `settings.json` e reinicie a sessão do Claude Code. |
+| *Claude Code não encontrado neste computador* | Instale pelo instalador oficial. O QuotaDesk procura o `claude.exe` em `%USERPROFILE%\.local\bin` e no `PATH`. |
+| *Esta versão do Claude Code não informa a cota* | Atualize para a 2.1.273 ou mais nova e clique em **Verificar agora**. |
+| *Consulta do Claude suspensa até reiniciar* | O Claude Code informou consumo durante a consulta. Feche e abra o QuotaDesk. |
+| *Porta local 32871 ocupada* | Outro programa, ou outra cópia do QuotaDesk, usa a porta dos hooks. Feche-o e reabra o QuotaDesk. |
+| O personagem nunca muda | Confira se o bloco `hooks` está no `settings.json` e abra uma sessão nova do Claude Code. |
 
 ## Privacidade
 
-O script `claude-statusline.ps1` (ou `claude-statusline.sh`, no macOS) grava apenas o horário, o percentual usado e o reset das janelas de 5 horas e semanal. Dos hooks, o QuotaDesk usa apenas id de sessão, nome de ferramenta, tipo de notificação e nome da pasta — nunca lê credenciais de login do Claude nem prompts/respostas.
+O QuotaDesk não lê o login, as conversas nem os projetos do Claude. Da consulta e da linha de status ficam só o horário, o percentual e a renovação. Dos hooks, só o id da sessão, o nome da ferramenta, o tipo de aviso e o nome da pasta, e apenas na memória. Veja [Privacidade](privacy.md).

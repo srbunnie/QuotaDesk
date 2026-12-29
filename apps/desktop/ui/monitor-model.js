@@ -133,6 +133,7 @@ export function quotaDetailText(row, nowSeconds = Date.now() / 1000) {
   if (row.resetAt == null) return "Renovação indisponível";
   const secondsLeft = row.resetAt - nowSeconds;
   if (secondsLeft <= 0) return "Renovação pendente · aguardando uma nova leitura";
+  if (row.status === "stale") return `Renova em ${formatDuration(secondsLeft)} · leitura antiga, sem previsão`;
   const duration = /5\s*h|5\s*hor/i.test(row.label) ? 5 * 3600
     : /seman|weekly/i.test(row.label) ? 7 * 86400
       : /24\s*h|24\s*hor/i.test(row.label) ? 24 * 3600 : null;
@@ -167,7 +168,49 @@ export function transitionPanelState(state, action) {
 }
 
 export function isSettingsPageVisible(page, activeTab) {
-  return ["geral", "conexoes", "monitores", "aparencia", "avisos", "sobre"].includes(page) && page === activeTab;
+  return ["geral", "conexoes", "cartoes", "tela-usb", "aparencia", "avisos", "sobre"].includes(page) && page === activeTab;
+}
+
+export function quotaReadingState(quota) {
+  if (!quota) return "pending";
+  if (quota.stale && quota.windows?.length) return "stale";
+  // An error next to current windows is a warning about something else, shown on the card.
+  if (quota.windows?.length) return "live";
+  return "offline";
+}
+
+/**
+ * Answers may arrive in another order than they left the app. The app numbers them; without a
+ * number (a failure to ask), the moment of the question decides. Nothing says whether an answer
+ * asked before a failure is from before it too, so it only counts after asking again.
+ * Returns "show", "old" or "confirm".
+ */
+export function createAnswerOrder() {
+  let asked = 0;
+  const last = new Map();
+  return {
+    ask(id) {
+      const turn = ++asked;
+      return (sequence) => {
+        const shown = last.get(id) ?? { turn: 0, sequence: 0, failed: 0 };
+        const numbered = Number.isFinite(sequence);
+        if (numbered ? sequence < shown.sequence : turn < shown.turn) return "old";
+        if (numbered && turn < shown.failed) return "confirm";
+        last.set(id, {
+          turn: Math.max(turn, shown.turn),
+          sequence: numbered ? sequence : shown.sequence,
+          failed: numbered ? shown.failed : turn,
+        });
+        return "show";
+      };
+    },
+  };
+}
+
+export function recordValidReading(readings, id, quota) {
+  const at = Number(quota?.checked_at);
+  if (!id || (quota?.error && quota.stale) || !quota?.windows?.length || !Number.isFinite(at) || at <= 0) return;
+  readings.set(id, Math.max(readings.get(id) ?? 0, at));
 }
 
 /** Reads "lat, lon" typed by the user (dot or comma decimals); returns null when it is a place name. */
@@ -184,4 +227,31 @@ export function parseCoordinates(text) {
 export function formatTemperature(celsius, unit = "c") {
   if (celsius == null || !Number.isFinite(Number(celsius))) return unit === "f" ? "--°F" : "--°C";
   return unit === "f" ? `${Math.round(Number(celsius) * 9 / 5 + 32)}°F` : `${Math.round(Number(celsius))}°C`;
+}
+
+export function menuNavigationIndex(key, current, count) {
+  if (count < 1) return -1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (current + 1) % count;
+  if (key === "ArrowUp") return current <= 0 ? count - 1 : current - 1;
+  return -1;
+}
+
+export function historySamplePage(points, requestedPage) {
+  const pageSize = 100;
+  const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
+  const page = Math.max(0, Math.min(pageCount - 1, requestedPage));
+  const end = points.length - page * pageSize;
+  return { page, pageCount, points: points.slice(Math.max(0, end - pageSize), end).reverse() };
+}
+
+/** Whether the scene file has what every room needs. Valid JSON may still be damaged. */
+export function isUsableOffice(manifest) {
+  const positive = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+  const rooms = manifest?.providers;
+  return positive(manifest?.height) && positive(manifest?.floorY)
+    && Array.isArray(rooms) && rooms.length > 1
+    && rooms.every((entry) => Array.isArray(entry?.room) && Number.isFinite(entry.room[0]) && positive(entry.room[1])
+      && (entry.screen == null || (Array.isArray(entry.screen) && entry.screen.length >= 4 && entry.screen.every(Number.isFinite))));
 }
